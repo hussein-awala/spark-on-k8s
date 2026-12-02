@@ -58,7 +58,7 @@ jobs:
         # osv-scanner exits non-zero when it finds vulnerabilities; the next step
         # still requires its results.
         continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
           scan-args: |-
             --format=sarif
@@ -91,7 +91,7 @@ jobs:
       - name: Upload findings to code scanning
         # Fork pull requests cannot write security events; they keep the artifact only.
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: osv-scanner.sarif
           category: osv-scanner-lockfiles
@@ -112,7 +112,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.7"
           # No shared cache in a job that can write security events.
@@ -137,7 +137,7 @@ jobs:
       - name: Build the API image without publishing
         run: docker build --tag spark-on-k8s-api:scan docker
       - name: Scan the API image
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: spark-on-k8s-api:scan
           # Findings never fail the step; a scanner error still does.
@@ -171,7 +171,7 @@ jobs:
       - name: Upload findings to code scanning
         # Fork pull requests cannot write security events; they keep the artifact only.
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: grype-api-image.sarif
           category: grype-api-image

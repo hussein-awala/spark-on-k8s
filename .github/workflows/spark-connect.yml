@@ -86,7 +86,7 @@ jobs:
           uv pip check --python .venv/bin/python
       - name: Test installed profiles and real client/server execution
         run: |
-          .venv/bin/python -I tests/run_installed_tests.py tests/test_connect.py
+          .venv/bin/python -I tests/run_installed_tests.py tests/test_connect.py tests/test_connect_server*.py
           server_home=$("$RUNNER_TEMP/server/bin/python" -I -c 'import pathlib,pyspark; print(pathlib.Path(pyspark.__file__).parent)')
           .venv/bin/python -I tests/integration/connect/run.py --spark-home "$server_home" \
             --java-home "$JAVA_HOME" --artifacts "$RUNNER_TEMP/connect-results"

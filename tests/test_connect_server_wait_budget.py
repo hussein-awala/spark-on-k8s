@@ -8,12 +8,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import spark_on_k8s
 from spark_on_k8s.connect import ConnectProfile
 from spark_on_k8s.connect_server import ConnectServerTimeout
 
 _SPEC = importlib.util.spec_from_file_location(
-    "server_tests", Path(spark_on_k8s.__file__).resolve().parents[1] / "tests" / "test_connect_server.py"
+    "server_tests", Path(__file__).with_name("test_connect_server.py")
 )
 server_tests = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(server_tests)
@@ -66,13 +65,8 @@ def test_wait_succeeds_when_the_default_check_would(cluster, monkeypatch, clock)
     assert profile.probe(expected_app_id=handle.run.app_id)["status"] == "ok"
     attempts.clear()
 
-    # Ten minutes is not enough for `connect server wait`: every attempt is cut at 5 seconds.
-    try:
-        result = sdk.wait_connect_server_ready(handle, profile=profile, timeout=600)
-    except ConnectServerTimeout:
-        pytest.fail(
-            f"{len(attempts)} attempts, longest {max(attempts)}s, none allowed the 6s the client needs"
-        )
+    result = sdk.wait_connect_server_ready(handle, profile=profile, timeout=600)
+    assert attempts == [15]
     assert result["query_ready"] is True
 
 
@@ -85,13 +79,8 @@ def test_wait_timeout_says_that_another_application_answered(cluster, monkeypatc
         "status": "error",
         "error": "The endpoint is not the expected Spark application",
     }
-    attempts = child(monkeypatch, clock, needs=1, answer=lambda request: (1, wrong))
+    child(monkeypatch, clock, needs=1, answer=lambda request: (1, wrong))
 
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ConnectServerTimeout, match="not the expected Spark application") as error:
         sdk.wait_connect_server_ready(handle, profile=profile, timeout=60)
-
-    # Today: ConnectServerTimeout after the whole budget, with no trace of the definitive answer
-    # that every attempt received (a tunnel or profile pointing at a different server).
-    assert "not the expected Spark application" in str(error.value), (
-        f"{len(attempts)} attempts all got a definitive answer; reported only: {error.value}"
-    )
+    assert error.value.handle == handle

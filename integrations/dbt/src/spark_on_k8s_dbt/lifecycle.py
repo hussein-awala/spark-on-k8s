@@ -418,9 +418,11 @@ connection = hive.Connection(host=sys.argv[1], port=int(sys.argv[2]), username='
 try:
     cursor = connection.cursor()
     cursor.execute('SELECT 1')
-    assert cursor.fetchall() == [(1,)]
+    if cursor.fetchall() != [(1,)]:
+        sys.exit(1)
     cursor.execute('SET spark.app.id')
-    assert cursor.fetchall() == [('spark.app.id', sys.argv[3])]
+    if cursor.fetchall() != [('spark.app.id', sys.argv[3])]:
+        sys.exit(1)
 finally:
     connection.close()
 """

@@ -17,9 +17,11 @@ import spark_on_k8s
 PACKAGE = Path(spark_on_k8s.__file__).resolve().parent
 
 FAKE_SESSION = """
+import os
+
 class _Frame:
     def count(self):
-        return 1
+        return int(os.environ.get("TEST_RANGE_COUNT", "1"))
 
 
 class _Conf:
@@ -172,3 +174,11 @@ def test_the_child_never_imports_from_the_working_directory(tmp_path):
 
     # The caller is isolated so that only the child could pick the planted modules up.
     assert run_caller(python, planted, "-P") == passed("9.9.9")
+
+
+def test_optimized_probe_checks_the_query_result(tmp_path):
+    python = environment_with_site_packages(tmp_path)
+    result = run_caller(python, tmp_path, PYTHONOPTIMIZE="1", TEST_RANGE_COUNT="0")
+    assert result["error"] == "ConnectError"
+    assert "unexpected row count" in result["message"]
+    assert run_caller(python, tmp_path, PYTHONOPTIMIZE="1") == passed("9.9.9")

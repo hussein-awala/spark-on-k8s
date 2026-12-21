@@ -398,3 +398,34 @@ def test_thrift_cleanup_polls_at_the_configured_interval(tmp_path):
     # Connect cleanup already honours compute.poll_interval; Thrift must too.
     owner.backend.wait_deleted.assert_called_once_with(server, timeout=30, poll_interval=7)
     assert json.loads(owner.receipt.read_text())["stage"] == "cleaned"
+
+
+def test_optimized_thrift_probe_requires_a_query_and_the_expected_application(tmp_path, monkeypatch):
+    import subprocess
+    import time
+
+    owner = InvocationOwner(tmp_path / "receipt")
+    owner.state.update(method="thrift", server={"run": {"app_id": "expected"}})
+    owner.config = SimpleNamespace(poll_interval=0)
+    answers = iter([(0, "expected"), (1, "other"), (1, "expected")])
+    attempts = []
+    run = subprocess.run
+
+    def optimized_probe(command, **kwargs):
+        value, app_id = next(answers)
+        # Execute the real probe under -O, with only the PyHive connection replaced.
+        setup = f"""import sys
+from unittest.mock import MagicMock
+sys.modules["pyhive"] = hive_module = MagicMock()
+cursor = hive_module.hive.Connection.return_value.cursor.return_value
+cursor.fetchall.side_effect = [[({value},)], [("spark.app.id", "{app_id}")]]
+"""
+        script = command.index("-c") + 1
+        command[script] = setup + command[script]
+        result = run([command[0], "-O", *command[1:]], **kwargs)
+        attempts.append(result.returncode)
+        return result
+
+    monkeypatch.setattr(subprocess, "run", optimized_probe)
+    assert owner._wait_thrift("localhost", 10000, time.monotonic() + 30) == 10000
+    assert attempts == [1, 1, 0]

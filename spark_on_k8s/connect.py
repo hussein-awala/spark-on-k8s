@@ -252,7 +252,8 @@ def _probe_worker():
                 app_id = session.conf.get("spark.app.id")
                 if app_id != expected_app_id:
                     raise ConnectError("The endpoint is not the expected Spark application")
-            assert session.range(1).count() == 1
+            if session.range(1).count() != 1:
+                raise ConnectError("Spark Connect check returned an unexpected row count.")
             version = session.version
         payload = {
             "schema_version": 1,

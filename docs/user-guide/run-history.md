@@ -11,9 +11,12 @@ collector, and `/runs/v1` and `/webserver/runs` return 404.
 
 ## Enable persistent metadata
 
-Provision a writable directory on a local or block-backed persistent filesystem, then configure the API:
+Provision a writable directory on a local or block-backed persistent filesystem.
+Include every recorder namespace in the API's scope. By default the API serves only
+its current namespace, so this two-namespace example sets both lists explicitly.
 
 ```bash
+export SPARK_ON_K8S_API_NAMESPACES=analytics,batch
 export SPARK_ON_K8S_RUN_HISTORY_ENABLED=true
 export SPARK_ON_K8S_RUN_HISTORY_PATH=/var/lib/spark-on-k8s/runs.sqlite3
 export SPARK_ON_K8S_RUN_HISTORY_NAMESPACES=analytics,batch

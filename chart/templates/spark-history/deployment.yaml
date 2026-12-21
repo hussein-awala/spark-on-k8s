@@ -29,7 +29,7 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "spark-on-k8s.sparkHistory.serviceAccountName" . }}
+      serviceAccountName: {{ include "spark-on-k8s.sparkHistory.serviceAccountName" . | quote }}
       securityContext:
         {{- toYaml .Values.sparkHistory.podSecurityContext | nindent 8 }}
       containers:

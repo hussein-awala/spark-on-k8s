@@ -9,7 +9,7 @@ import click
 from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import MaxRetryError, TimeoutError as HTTPTimeoutError
 
-from spark_on_k8s.utils.run import is_transport_timeout
+from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
 from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
 
 output_option = click.option(
@@ -114,6 +114,22 @@ def execution(operation: str, namespace: str, output: str):
         raise click.exceptions.Exit(code)
 
 
+def wait_for_status(manager, target: dict[str, str], deadline: WaitDeadline, **startup) -> SparkAppStatus:
+    """Keep the waiter's final observation even if the driver or the budget expires immediately."""
+    remaining = deadline.remaining()
+    status = manager.wait_for_app(
+        **target,
+        **startup,
+        should_print=True,
+        **({"timeout": remaining} if remaining is not None else {}),
+    )
+    if isinstance(status, SparkAppStatus):
+        return status
+    # Custom managers implementing the previous wait_for_app contract may return None.
+    remaining = deadline.remaining()
+    return manager.app_status(**target, **({"request_timeout": remaining} if remaining is not None else {}))
+
+
 def execute_submission(
     spark_client, kwargs: dict, output: str = "text", timeout: float | None = None, receipt_file=None
 ):
@@ -124,7 +140,6 @@ def execute_submission(
     """
     from spark_on_k8s.cli.receipts import receipt_writer
     from spark_on_k8s.utils.configuration import Configuration
-    from spark_on_k8s.utils.run import WaitDeadline
 
     options = dict(kwargs)
     waiter = options.pop("app_waiter", Configuration.SPARK_ON_K8S_APP_WAITER)
@@ -186,16 +201,6 @@ def execute_submission(
                     should_print=True,
                     **({"timeout": deadline.remaining()} if timeout is not None else {}),
                 )
-            spark_client.app_manager.wait_for_app(
-                **target,
-                **startup,
-                should_print=True,
-                **({"timeout": deadline.remaining()} if timeout is not None else {}),
-            )
-            # The deadline bounds the request; a status it returns is reported, not replaced by a timeout.
-            result["status"] = spark_client.app_manager.app_status(
-                **target,
-                **({"request_timeout": deadline.remaining()} if timeout is not None else {}),
-            )
+            result["status"] = wait_for_status(spark_client.app_manager, target, deadline, **startup)
             if output == "text":
                 click.echo(f"App {run.app_id} has terminated with status {result['status'].value}")

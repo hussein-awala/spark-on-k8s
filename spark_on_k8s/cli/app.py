@@ -10,6 +10,7 @@ from spark_on_k8s.cli.automation import (
     output_option,
     text_command_errors,
     timeout_option,
+    wait_for_status,
 )
 from spark_on_k8s.cli.options import (
     app_id_option,
@@ -120,22 +121,12 @@ def wait(app_id: str, namespace: str, output: str, timeout: float | None):
     from spark_on_k8s.utils.app_manager import SparkAppManager
     from spark_on_k8s.utils.run import WaitDeadline
 
-    app_manager = SparkAppManager()
     with execution("wait", namespace, output) as result:
         deadline = WaitDeadline(timeout)
         result["app_id"] = app_id
         result["status"] = None
-        app_manager.wait_for_app(
-            namespace=namespace,
-            app_id=app_id,
-            should_print=True,
-            **({"timeout": deadline.remaining()} if timeout is not None else {}),
-        )
-        # The deadline bounds the request; a status it returns is reported, not replaced by a timeout.
-        result["status"] = app_manager.app_status(
-            namespace=namespace,
-            app_id=app_id,
-            **({"request_timeout": deadline.remaining()} if timeout is not None else {}),
+        result["status"] = wait_for_status(
+            SparkAppManager(), {"namespace": namespace, "app_id": app_id}, deadline
         )
         if output == "text":
             click.echo(f"App {app_id} has terminated with status {result['status'].value}")

@@ -143,8 +143,8 @@ class SparkAppManager(LoggingMixin):
         should_print: bool = False,
         startup_timeout: float = 0,
         timeout: float | None = None,
-    ):
-        """Wait for a Spark app to finish.
+    ) -> SparkAppStatus:
+        """Wait for a Spark app to finish and return the observed status.
 
         Args:
             namespace (str): Namespace.
@@ -212,6 +212,7 @@ class SparkAppManager(LoggingMixin):
                 level=logging.INFO,
                 should_print=should_print,
             )
+            return status
 
     def stream_logs(
         self,

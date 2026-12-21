@@ -44,9 +44,12 @@ export function Runs({
 
   const load = useCallback(
     async (next?: string) => {
-      request.current?.abort();
-      const controller = new AbortController();
-      request.current = controller;
+      // Keep the collection status request alive across pages of the same listing.
+      if (!next || !request.current) {
+        request.current?.abort();
+        request.current = new AbortController();
+      }
+      const controller = request.current;
       if (!enabled || !transport.listRuns) return;
       setLoading(true);
       setError(null);

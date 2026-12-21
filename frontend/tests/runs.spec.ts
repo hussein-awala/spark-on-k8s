@@ -331,6 +331,45 @@ test("warns when the selected namespace's collection is stale", async ({
   ).toContainText("Last successful collection: never.");
 });
 
+test("loading another page keeps the pending collection status", async ({
+  page,
+}) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/runs\/v1\/config$/, async (route) => {
+    await held;
+    await route
+      .fulfill({
+        json: {
+          schema_version: 1,
+          namespaces: ["analytics"],
+          collection: [collection({ fresh: false })],
+        },
+      })
+      .catch(() => {});
+  });
+  await page.route(/\/runs\/v1\?/, (route) => {
+    const next = new URL(route.request().url()).searchParams.has("cursor");
+    return route.fulfill({
+      json: {
+        schema_version: 1,
+        items: [run({ uid: next ? "second" : "first" })],
+        next_cursor: next ? null : "page2",
+      },
+    });
+  });
+  await page.goto(fixture);
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(page.getByText("2 recorded runs loaded")).toBeVisible();
+  release();
+  await expect(
+    page.getByText("Collection for analytics is stale."),
+  ).toBeVisible();
+  await expect(page.getByText("2 recorded runs loaded")).toBeVisible();
+});
+
 test("an unavailable collection status never hides recorded runs", async ({
   page,
 }) => {

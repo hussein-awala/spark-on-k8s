@@ -10529,9 +10529,9 @@ function fe(e) {
 }
 function pe({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: r }) {
 	let [i, a] = (0, l.useState)(e.namespace), [o, s] = (0, l.useState)(""), [c, u] = (0, l.useState)("all"), [d, f] = (0, l.useState)([]), [p, m] = (0, l.useState)(null), [g, _] = (0, l.useState)(!1), [v, y] = (0, l.useState)(null), [b, S] = (0, l.useState)(), [C, w] = (0, l.useState)(null), [ee, te] = (0, l.useState)(null), ne = (0, l.useRef)(null), re = !!(e.runsEnabled && t.listRuns), ae = (0, l.useCallback)(async (n) => {
-		ne.current?.abort();
-		let r = new AbortController();
-		if (ne.current = r, re && t.listRuns) {
+		n && ne.current || (ne.current?.abort(), ne.current = new AbortController());
+		let r = ne.current;
+		if (re && t.listRuns) {
 			_(!0), y(null), !n && t.runsConfig && t.runsConfig(r.signal).then((t) => {
 				r.signal.aborted || te(t.collection?.find((t) => t.namespace === e.namespace) ?? null);
 			}).catch(() => {

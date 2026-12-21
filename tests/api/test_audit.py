@@ -153,6 +153,36 @@ def test_plans_and_policy_denials_are_recorded_without_a_run_identity(remote, ev
     api.create_namespaced_pod.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "error,status,code",
+    [
+        (ValueError("unexpected Kubernetes response"), 500, "operation_error"),
+        (ApiException(status=409), 409, "submission_error"),
+        (ApiException(status=503), 502, "submission_error"),
+    ],
+)
+def test_service_failure_after_driver_creation_keeps_the_confirmed_identity(
+    remote, events, caplog, error, status, code
+):
+    client, api = remote
+    api.create_namespaced_service.side_effect = error
+    response = client.post("/jobs/v1/submit", json=job())
+
+    api.create_namespaced_pod.assert_called_once()
+    api.create_namespaced_service.assert_called_once()
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+    assert "run" not in response.json()
+    assert "inspect existing runs" in response.json()["error"]["message"].lower()
+    assert "unexpected Kubernetes response" not in response.text + caplog.text
+    [event] = events()
+    pod = api.create_namespaced_pod.call_args.kwargs["body"]
+    assert (event["outcome"], event["code"]) == ("unknown", code)
+    assert event["driver_pod"] == pod.metadata.name
+    assert event["driver_uid"] == pod.metadata.uid == "driver-uid"
+    assert event["app_id"] == pod.metadata.labels["spark-app-id"]
+
+
 @pytest.mark.parametrize("status, http_status", [(500, 502), (409, 409)])
 def test_ambiguous_kubernetes_failure_records_the_intended_run_as_unknown(
     remote, events, caplog, status, http_status

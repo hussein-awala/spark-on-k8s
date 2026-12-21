@@ -125,8 +125,12 @@ def _execute(document, preview):
         return {"schema_version": 1, "operation": "plan", "plan": plan.to_dict(), "error": None}
     # Record the identity before creating resources: a failure can leave some of them behind.
     note(namespace=plan.namespace, app_id=plan.app_id, driver_pod=plan.driver_pod)
-    run = client.submit_run(**options)
-    note(driver_pod=run.driver_pod, driver_uid=run.driver_uid)
+    try:
+        run = client.submit_run(**options)
+    finally:
+        # The driver can be confirmed before a later Service request fails.
+        if (created := client.last_submitted_run) is not None:
+            note(driver_pod=created.driver_pod, driver_uid=created.driver_uid)
     return {"schema_version": 1, "operation": "submit", "run": run.to_dict(), "status": None, "error": None}
 
 
@@ -162,11 +166,14 @@ async def _handle(request: Request, preview: bool):
         return error_response(400, "client_disconnected", "The job document was not received.")
     except (ValueError, UnicodeError, RecursionError):
         return error_response(400, "invalid_json", "Send a JSON object with unique keys and finite values.")
+
+    from spark_on_k8s.jobs import JobValidationError
+
     try:
         result = await run_in_threadpool(_execute, document, preview)
     except AdmissionError as error:
         return error_response(403, "policy_denied", str(error))
-    except ValueError as error:
+    except JobValidationError as error:
         return error_response(422, "invalid_job", str(error))
     except ApiException as error:
         count_kubernetes_error(error)
@@ -177,8 +184,9 @@ async def _handle(request: Request, preview: bool):
             "The Kubernetes operation failed; submission may be partial. "
             "Inspect existing runs before retrying.",
         )
-    except Exception:
-        logger.exception("Remote job operation failed")
+    except Exception as error:
+        # Kubernetes response parsing errors can include the response body.
+        logger.error("Remote job operation failed (%s)", type(error).__name__)
         return error_response(
             500,
             "operation_error",

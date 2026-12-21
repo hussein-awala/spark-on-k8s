@@ -58,8 +58,8 @@ def test_waiting_by_application_id_names_the_application_not_a_missing_pod(capsy
     statuses = [SparkAppStatus.Running, SparkAppStatus.Succeeded]
     manager.app_status = AsyncMock(side_effect=statuses) if asynchronous else Mock(side_effect=statuses)
     call = manager.wait_for_app(namespace="spark", app_id="daily-job", poll_interval=0, should_print=True)
-    if asynchronous:
-        asyncio.run(call)
+    observed = asyncio.run(call) if asynchronous else call
+    assert observed is SparkAppStatus.Succeeded
     output = capsys.readouterr().out
     assert output == (
         "App daily-job status is Running, sleep 0s\nApp daily-job finished with status Succeeded\n"

@@ -157,14 +157,15 @@ def test_wait_reports_distinct_runtime_failures(cluster, monkeypatch, error, cod
 
 @pytest.mark.parametrize("phase,code", [("Succeeded", 0), ("Failed", 3), ("Running", 5)])
 @pytest.mark.parametrize("mode", ["wait", "submit-wait"])
+@pytest.mark.parametrize("first_read_seconds", [0.5, 1.0])
 def test_final_status_read_within_the_deadline_is_not_reported_as_timeout(
-    cluster, monkeypatch, phase, code, mode
+    cluster, monkeypatch, phase, code, mode, first_read_seconds
 ):
     clock = [0.0]
     monkeypatch.setattr(run_module, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=Mock()))
     cluster.pod.status.phase = phase
-    # The first read takes half the budget; later reads end exactly as the remaining budget expires.
-    durations = iter([0.5] + [10.0] * 10)
+    # The first read takes half or all of the budget. A running workload still times out.
+    durations = iter([first_read_seconds] + [10.0] * 10)
 
     def respond(result):
         def read(*args, **kwargs):
@@ -187,6 +188,30 @@ def test_final_status_read_within_the_deadline_is_not_reported_as_timeout(
     else:
         assert payload["error"] is None
         assert payload["status"] == phase
+
+
+@pytest.mark.parametrize("phase,code", [("Succeeded", 0), ("Failed", 3), ("Unknown", 6)])
+@pytest.mark.parametrize("mode", ["wait", "submit-wait", "submit-logs"])
+def test_observed_status_survives_driver_cleanup(cluster, phase, code, mode):
+    cluster.pod.status.phase = phase
+    missing = ApiException(status=404, reason="cleaned up after terminal observation")
+    if mode == "wait":
+        args = ["wait", "--namespace", "spark", "--app-id", "existing"]
+        read = cluster.api.list_namespaced_pod
+        responses = [SimpleNamespace(items=[cluster.pod])]
+    else:
+        args = submit_args("--wait" if mode == "submit-wait" else "--logs")
+        read = cluster.api.read_namespaced_pod
+        # --logs first resolves the driver container, then waits for the terminal state.
+        responses = [cluster.pod] * (2 if mode == "submit-logs" else 1)
+    read.side_effect = [*responses, missing]
+
+    result = CliRunner().invoke(app_cli, [*args, "--output", "json"])
+    assert result.exit_code == code, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] is None
+    assert payload["status"] == phase
+    assert read.call_count == len(responses)
 
 
 def test_waiting_submission_keeps_receipt_on_timeout(cluster, monkeypatch):
@@ -264,12 +289,12 @@ def test_text_wait_reports_failed_workload_with_nonzero_exit(cluster):
 def test_submission_logs_eof_does_not_imply_success(cluster, monkeypatch):
     cluster.pod.status.phase = "Running"
     final = k8s.V1Pod(status=k8s.V1PodStatus(phase="Failed"))
-    cluster.api.read_namespaced_pod.side_effect = [cluster.pod, cluster.pod, final, final]
+    cluster.api.read_namespaced_pod.side_effect = [cluster.pod, cluster.pod, final]
     monkeypatch.setattr(app_manager.time, "sleep", Mock())
     result = CliRunner().invoke(app_cli, submit_args("--logs", "--output", "json"))
     assert result.exit_code == 3
     assert json.loads(result.stdout)["status"] == "Failed"
-    assert cluster.api.read_namespaced_pod.call_count == 4
+    assert cluster.api.read_namespaced_pod.call_count == 3
 
 
 def test_api_error_json_does_not_expose_kubernetes_response_body(cluster):

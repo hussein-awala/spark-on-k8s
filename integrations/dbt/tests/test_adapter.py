@@ -411,6 +411,82 @@ def test_fail_fast_still_runs_on_run_end_hooks(tmp_path, monkeypatch):
     owner.close.assert_not_called()
 
 
+def run_clustered_models(tmp_path, monkeypatch, materialization, settings):
+    from dbt.cli.main import dbtRunner
+
+    owner = owner_mock()
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    session = Mock()
+    session.cursor.return_value = session
+    session.description = None
+    monkeypatch.setattr(
+        "dbt.adapters.spark_on_k8s.connections.ConnectConnectionWrapper", Mock(return_value=session)
+    )
+
+    def existing_table(adapter, database, schema, identifier):
+        return adapter.Relation.create(schema=schema, identifier=identifier, type="table")
+
+    monkeypatch.setattr(SparkOnK8SAdapter, "get_relation", existing_table)
+    (tmp_path / "models").mkdir()
+    (tmp_path / "dbt_project.yml").write_text("name: bucket_test\nversion: 1.0.0\nprofile: bucket_test\n")
+    (tmp_path / "profiles.yml").write_text(
+        "bucket_test:\n  target: dev\n  outputs:\n    dev:\n"
+        "      type: spark_on_k8s\n      method: connect\n      schema: analytics\n"
+        "      compute: {image: fixture}\n      threads: 1\n"
+    )
+    # Exercise multiple independent models in one real dbt invocation.
+    for index, (columns, buckets) in enumerate(settings):
+        (tmp_path / f"models/orders_{index}.sql").write_text(
+            "{{ config("
+            f"materialized={materialization!r}, clustered_by={columns!r}, buckets={buckets!r}, "
+            "pre_hook='select 77') }}\nselect 1 as id, 2 as amount\n"
+        )
+    with invocation_scope(owner):
+        result = dbtRunner().invoke(
+            [
+                "run",
+                "--project-dir",
+                str(tmp_path),
+                "--profiles-dir",
+                str(tmp_path),
+                "--no-partial-parse",
+                "--no-send-anonymous-usage-stats",
+                "--quiet",
+                "--full-refresh",
+            ]
+        )
+    assert result.exception is None, result.exception
+    assert len(result.result.results) == len(settings)
+    sql = "\n".join(" ".join(call.args[0].lower().split()) for call in session.execute.call_args_list)
+    return result, sql
+
+
+@pytest.mark.parametrize("materialization", ["table", "incremental"])
+@pytest.mark.parametrize(
+    "counts, expected_success",
+    [
+        ([1, 4, "4", "04", 2147483647, "2147483647"], True),
+        ([0, -1, "0", "two", True, False, 4.0, "4.0", "4e0", "４", "1_0", ""], False),
+        ([2147483648, "2147483648", 9223372036854775807, "99999999999"], False),
+    ],
+)
+def test_bucket_validation_precedes_hooks_and_drop(
+    tmp_path, monkeypatch, materialization, counts, expected_success
+):
+    settings = [("id", count) for count in counts]
+    result, sql = run_clustered_models(tmp_path, monkeypatch, materialization, settings)
+    if expected_success:
+        assert sql.count("drop table") == len(counts)
+        assert sql.count("select 77") == len(counts)
+        for index, count in enumerate(counts):
+            assert f"create table analytics.orders_{index} clustered by (id) into {count} buckets" in sql
+    else:
+        assert "drop table" not in sql
+        assert "select 77" not in sql
+        assert all("buckets" in node.message for node in result.result.results)
+    assert result.success is expected_success
+
+
 def test_cancel_targets_open_worker_connections_only():
     owner = owner_mock()
     profile = credentials(method="connect")

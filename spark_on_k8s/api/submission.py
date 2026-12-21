@@ -92,8 +92,12 @@ def _validate_metadata(plan, pod, options):
     labels.pop("spark-app-name", None)
     prefix = "spark.kubernetes.executor.label."
     args = pod["spec"]["containers"][0].get("args") or []
+    # Approved positional arguments can look like Spark --conf options.
+    application = [options["app_path"], *options["app_arguments"]]
+    if args[-len(application) :] != application:
+        raise AdmissionError("The generated application path or arguments differ from the approved job.")
     executor_labels = {}
-    for flag, value in pairwise(args):
+    for flag, value in pairwise(args[: -len(application)]):
         if flag == "--conf" and value.startswith(prefix):
             key, _, label = value[len(prefix) :].partition("=")
             executor_labels[key] = label

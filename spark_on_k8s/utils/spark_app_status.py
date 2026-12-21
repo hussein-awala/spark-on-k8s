@@ -22,6 +22,10 @@ class SparkAppDeletedError(LookupError):
     """The driver disappeared before a final status was observed, so the outcome is unknown."""
 
 
+class SparkAppStartupTimeoutError(TimeoutError):
+    """A Spark driver remained Pending beyond its startup deadline."""
+
+
 # Consecutive failed status reads a wait accepts when each failure may clear on its own
 # (throttling, a server error or a lost connection) before it reports the last one.
 TRANSIENT_STATUS_READ_ATTEMPTS = 5

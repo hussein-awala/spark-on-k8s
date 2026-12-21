@@ -5,6 +5,7 @@ import json
 from unittest import mock
 
 import pytest
+from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError
 
 from conftest import AIRFLOW_INSTALLED
 
@@ -192,6 +193,28 @@ def test_trigger_error_retains_diagnostics_after_deferred_cleanup(make_operator,
     manager.stream_logs.assert_not_called()
 
 
+@pytest.mark.parametrize("startup_timeout", [0, 30])
+@pytest.mark.parametrize(
+    "waiter,method", [("wait", "wait_for_app"), ("log", "stream_logs"), ("log", "wait_for_app")]
+)
+def test_synchronous_transport_timeout_leaves_driver_alone(
+    make_operator, task_context, app_manager, startup_timeout, waiter, method
+):
+    _, manager = app_manager
+    failure = TimeoutError("network request timed out")
+    getattr(manager, method).side_effect = failure
+    operator = make_operator(app_waiter=waiter, on_finish_action="keep", startup_timeout=startup_timeout)
+    with (
+        mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="application-driver"),
+        mock.patch.object(operator, "_log_failure_postmortem") as postmortem,
+        pytest.raises(TimeoutError) as raised,
+    ):
+        operator.execute(task_context)
+    assert raised.value is failure
+    postmortem.assert_not_called()
+    manager.delete_app.assert_not_called()
+
+
 @pytest.mark.parametrize("waiter", ["wait", "log"])
 def test_synchronous_startup_timeout_deletes_even_with_keep_policy(
     make_operator, task_context, app_manager, waiter
@@ -199,8 +222,8 @@ def test_synchronous_startup_timeout_deletes_even_with_keep_policy(
     from airflow.exceptions import AirflowException
 
     _, manager = app_manager
-    manager.wait_for_app.side_effect = TimeoutError("still pending")
-    manager.stream_logs.side_effect = TimeoutError("still pending")
+    manager.wait_for_app.side_effect = SparkAppStartupTimeoutError("still pending")
+    manager.stream_logs.side_effect = SparkAppStartupTimeoutError("still pending")
     operator = make_operator(app_waiter=waiter, on_finish_action="keep", startup_timeout=30)
     with (
         mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="application-driver"),
@@ -308,7 +331,7 @@ def test_synchronous_cleanup_failure_does_not_hide_startup_timeout(make_operator
     from kubernetes.client import ApiException
 
     _, manager = app_manager
-    manager.wait_for_app.side_effect = TimeoutError("still pending")
+    manager.wait_for_app.side_effect = SparkAppStartupTimeoutError("still pending")
     cleanup_error = ApiException(status=503, reason="Kubernetes unavailable")
     manager.delete_app.side_effect = cleanup_error
     operator = make_operator(startup_timeout=30, failure_diagnostics=False, failure_log_tail_lines=0)

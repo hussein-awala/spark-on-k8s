@@ -120,7 +120,7 @@ the driver stopped submits a new application with a new deadline. See
 | Spark fails | Task fails; `keep` and `keep_if_failed` retain it, `delete` deletes it |
 | Driver startup deadline expires | Task fails and deletes the application, including with `on_finish_action="keep"`; applies to synchronous and deferred waiting |
 | Deferred trigger reports an observation error | Task fails with the trigger error; `keep` retains the application, while `delete` and `keep_if_failed` delete it because an observation error is not a confirmed Spark `Failed` state |
-| Synchronous observation raises a non-timeout API/transport error | Error propagates before finish cleanup; no new submission or automatic cleanup is performed by that wait path |
+| A synchronous status or log request fails, including a network timeout | The error propagates. The operator leaves the driver in place because a failed request cannot establish that the driver exceeded its startup deadline. |
 | `app_waiter="no_wait"` | Returns after submission/adoption; no finish cleanup or completion assertion |
 | The driver disappears before a final status is observed | Task fails because the outcome is unknown; no log replay, postmortem or cleanup |
 | A retried or cleared attempt finds an earlier driver of the same task instance | One Pending or Running driver is adopted instead of submitting; a Succeeded one only with `reattach_succeeded=True`; ambiguous or uncertain findings fail the attempt. See [retries and reattachment](#retries-and-reattachment) |

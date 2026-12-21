@@ -19,6 +19,7 @@ from spark_on_k8s.utils.run import RunHandle, WaitDeadline
 from spark_on_k8s.utils.spark_app_status import (
     TRANSIENT_STATUS_READ_ATTEMPTS,
     SparkAppDeletedError,
+    SparkAppStartupTimeoutError,
     SparkAppStatus,
     driver_container_name,
     driver_pod_selector,
@@ -179,7 +180,7 @@ class SparkAppManager(LoggingMixin):
                     deadline.remaining()
                     if status == SparkAppStatus.Pending:
                         if startup_timeout and start_time + startup_timeout < time.time():
-                            raise TimeoutError("App startup timeout")
+                            raise SparkAppStartupTimeoutError("App startup timeout")
 
                 except (ApiException, HTTPError) as e:
                     if isinstance(e, ApiException) and e.status == 404:
@@ -258,7 +259,7 @@ class SparkAppManager(LoggingMixin):
                 if pod.status.phase != "Pending":
                     break
                 if startup_timeout and start_time + startup_timeout < time.time():
-                    raise TimeoutError("App startup timeout")
+                    raise SparkAppStartupTimeoutError("App startup timeout")
                 deadline.sleep(5)
             watcher = watch.Watch()
             expired = Event()

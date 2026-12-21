@@ -14,6 +14,7 @@ from mock.mock import MagicMock
 from spark_on_k8s import client as client_module
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S, default_app_id_suffix
 from spark_on_k8s.utils import configuration as configuration_module
+from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError
 from spark_on_k8s.utils.warnings import LongAppNameWarning
 
 if TYPE_CHECKING:
@@ -1264,7 +1265,7 @@ metadata:
         """Test the method submit_app"""
         mock_read_namespaced_pod.return_value = MagicMock(**{"status.phase": "Pending"})
         spark_client = SparkOnK8S()
-        with pytest.raises(TimeoutError, match="App startup timeout"):
+        with pytest.raises(SparkAppStartupTimeoutError, match="App startup timeout"):
             spark_client.submit_app(
                 image="pyspark-job",
                 app_path="local:///opt/spark/work-dir/job.py",

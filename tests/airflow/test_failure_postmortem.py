@@ -297,7 +297,7 @@ def kubernetes_failure():
 def run_failure_path(path, operator, context):
     """Run one non-success path to its end, returning the raised task error (if any)."""
     from airflow.exceptions import AirflowException
-    from spark_on_k8s.utils.spark_app_status import SparkAppStatus
+    from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError, SparkAppStatus
 
     manager = operator_manager()
     if path == "killed":
@@ -306,7 +306,7 @@ def run_failure_path(path, operator, context):
             operator.on_kill()
         return None
     if path == "sync_timeout":
-        manager.wait_for_app.side_effect = TimeoutError("still pending")
+        manager.wait_for_app.side_effect = SparkAppStartupTimeoutError("still pending")
         expected = "^Spark application startup timeout exceeded$"
     elif path == "sync_failed":
         manager.app_status.return_value = SparkAppStatus.Failed

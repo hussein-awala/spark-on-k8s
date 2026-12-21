@@ -749,13 +749,13 @@ class SparkOnK8SOperator(BaseOperator):
             )
         try:
             if self.app_waiter == AppWaiter.WAIT:
-                spark_app_manager.wait_for_app(
+                app_status = spark_app_manager.wait_for_app(
                     namespace=self.namespace,
                     pod_name=self._driver_pod_name,
                     poll_interval=self.poll_interval,
                     startup_timeout=self.startup_timeout,
                 )
-            elif self.app_waiter == AppWaiter.LOG:
+            else:  # AppWaiter.LOG
                 self._driver_log_streamed = True
                 spark_app_manager.stream_logs(
                     namespace=self.namespace,
@@ -763,7 +763,7 @@ class SparkOnK8SOperator(BaseOperator):
                     startup_timeout=self.startup_timeout,
                 )
                 # wait for termination status
-                spark_app_manager.wait_for_app(
+                app_status = spark_app_manager.wait_for_app(
                     namespace=self.namespace,
                     pod_name=self._driver_pod_name,
                     poll_interval=1,
@@ -784,10 +784,12 @@ class SparkOnK8SOperator(BaseOperator):
                 # As after a deferred wait: a failed deletion must not replace the timeout.
                 raise failure from cleanup_error
             raise failure from None
-        app_status = spark_app_manager.app_status(
-            namespace=self.namespace,
-            pod_name=self._driver_pod_name,
-        )
+        # As in the trigger, read again only for managers that did not return the final status.
+        if not isinstance(app_status, SparkAppStatus):
+            app_status = spark_app_manager.app_status(
+                namespace=self.namespace,
+                pod_name=self._driver_pod_name,
+            )
         self._persist_spark_history_ui_link(context)
         if app_status == SparkAppStatus.Succeeded:
             self._clean_up_after_success(spark_app_manager, app_status)

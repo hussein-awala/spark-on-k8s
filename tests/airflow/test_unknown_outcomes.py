@@ -121,3 +121,32 @@ def test_cleanup_failure_after_success_names_the_success(cluster, finish_action,
             task.execute(context())
 
     assert raised.value.__cause__ is cleanup_error
+
+
+@pytest.mark.parametrize("waiter", ["wait", "log"])
+@pytest.mark.parametrize("status", ["Succeeded", "Failed", "Unknown"])
+def test_synchronous_completion_keeps_status_observed_before_driver_disappears(waiter, status):
+    from airflow.exceptions import AirflowException
+    from kubernetes import client as k8s
+
+    task = operator(app_waiter=waiter, failure_log_tail_lines=0)
+    api = mock.Mock()
+    # Exercise the real waiter. Only the first status read can still see the driver.
+    api.read_namespaced_pod.side_effect = [
+        k8s.V1Pod(status=k8s.V1PodStatus(phase=status)),
+        k8s.ApiException(status=404),
+    ]
+    api.delete_namespaced_pod.side_effect = k8s.ApiException(status=404)
+    with (
+        mock.patch("spark_on_k8s.airflow.operators._AirflowKubernetesClientManager", mock.MagicMock()),
+        mock.patch("kubernetes.client.CoreV1Api", return_value=api),
+        mock.patch("spark_on_k8s.utils.app_manager.SparkAppManager.stream_logs"),
+        mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="application-driver"),
+    ):
+        if status == "Succeeded":
+            assert task.execute(context()) == status
+        else:
+            with pytest.raises(AirflowException, match=f"^The job finished with status: {status}$"):
+                task.execute(context())
+    api.read_namespaced_pod.assert_called_once_with(namespace="spark", name="application-driver")
+    api.delete_namespaced_pod.assert_called_once()

@@ -213,6 +213,22 @@ def test_client_configuration_failure_has_a_stable_error(console_client, route):
     }
 
 
+@pytest.mark.parametrize("name,annotation", [("driver", None), ("spark-main", "spark-main")])
+def test_driver_image_ignores_a_prepended_sidecar(console_client, name, annotation):
+    client, api, _ = console_client
+    pod = driver_pod()
+    pod.spec.containers[0].name = name
+    pod.spec.containers.insert(0, k8s.V1Container(name="sidecar", image="metrics"))
+    if annotation:
+        pod.metadata.annotations["kubectl.kubernetes.io/default-container"] = annotation
+    api.read_namespaced_pod.return_value = pod
+
+    response = client.get("/webserver/api/apps/analytics/pods/report-driver")
+
+    assert response.status_code == 200
+    assert response.json()["image"] == "registry.example/report:v1"
+
+
 def test_driver_lookup_preserves_actual_long_application_id(console_client):
     client, api, _ = console_client
     app_id = "a" * 63

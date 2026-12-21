@@ -12,6 +12,7 @@ from aiohttp import ClientError
 from kubernetes_asyncio.client import ApiException, CoreV1Api
 
 from spark_on_k8s.history.store import STATUSES, LostLease
+from spark_on_k8s.utils.spark_app_status import driver_container_image
 
 logger = logging.getLogger(__name__)
 _API_ERRORS = {401: "unauthorized", 403: "forbidden", 404: "not_found", 410: "pagination", 429: "throttled"}
@@ -50,11 +51,6 @@ def metadata_from_pod(pod, namespace):
     labels = metadata.labels or {}
     if labels.get("spark-role") != "driver":
         raise ValueError("Unexpected pod in driver snapshot")
-    containers = pod.spec.containers if pod.spec else []
-    selected = (metadata.annotations or {}).get("kubectl.kubernetes.io/default-container", "driver")
-    driver = next(
-        (item for item in containers if item.name == selected), containers[0] if containers else None
-    )
     phase = pod.status.phase if pod.status else None
     created = metadata.creation_timestamp
     return {
@@ -63,7 +59,7 @@ def metadata_from_pod(pod, namespace):
         "app_id": labels.get("spark-app-id"),
         "name": labels.get("spark-app-name") or labels.get("spark-app-id") or metadata.name,
         "driver_pod": metadata.name,
-        "image": driver.image if driver else None,
+        "image": driver_container_image(pod),
         "spark_version": labels.get("spark-version"),
         "status": phase if phase in STATUSES else "Unknown",
         "created_at": created.replace(tzinfo=created.tzinfo or UTC)

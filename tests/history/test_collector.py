@@ -280,12 +280,13 @@ def test_lost_lease_cannot_publish_an_inflight_snapshot(setup):
     assert collector.store.list_runs()["items"] == []
 
 
-def test_metadata_selects_annotated_driver_without_retaining_pod_payload():
+@pytest.mark.parametrize("annotation,name", [("spark-main", "spark-main"), ("missing", "driver")])
+def test_metadata_selects_driver_without_retaining_pod_payload(annotation, name):
     source = pod()
-    source.metadata.annotations["kubectl.kubernetes.io/default-container"] = "spark-main"
+    source.metadata.annotations["kubectl.kubernetes.io/default-container"] = annotation
     source.spec.containers = [
         k8s.V1Container(name="sidecar", image="metrics"),
-        k8s.V1Container(name="spark-main", image="approved"),
+        k8s.V1Container(name=name, image="approved"),
     ]
     result = metadata_from_pod(source, "analytics")
     assert result["image"] == "approved"

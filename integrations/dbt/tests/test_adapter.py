@@ -487,6 +487,29 @@ def test_bucket_validation_precedes_hooks_and_drop(
     assert result.success is expected_success
 
 
+@pytest.mark.parametrize("materialization", ["table", "incremental"])
+@pytest.mark.parametrize(
+    "columns, expected_success",
+    [
+        (["id", ["id", "amount"]], True),
+        (["", "  ", [], ["id", ""], [1], True, {"id": 1}], False),
+    ],
+)
+def test_clustered_by_validation_precedes_hooks_and_drop(
+    tmp_path, monkeypatch, materialization, columns, expected_success
+):
+    settings = [(value, 4) for value in columns]
+    result, sql = run_clustered_models(tmp_path, monkeypatch, materialization, settings)
+    if expected_success:
+        assert "clustered by (id) into 4 buckets" in sql
+        assert "clustered by (id,amount) into 4 buckets" in sql
+    else:
+        assert "drop table" not in sql
+        assert "select 77" not in sql
+        assert all("clustered_by" in node.message for node in result.result.results)
+    assert result.success is expected_success
+
+
 def test_cancel_targets_open_worker_connections_only():
     owner = owner_mock()
     profile = credentials(method="connect")

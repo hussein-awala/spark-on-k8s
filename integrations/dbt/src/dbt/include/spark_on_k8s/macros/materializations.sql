@@ -3,6 +3,17 @@
   {% set columns = config.get('clustered_by') %}
   {% set buckets = config.get('buckets') %}
   {% if columns is not none and buckets is not none %}
+    {% if columns is string %}
+      {% set columns = [columns] %}
+    {% endif %}
+    {% if columns is not sequence or columns is mapping or not columns %}
+      {{ exceptions.raise_compiler_error('clustered_by must contain one or more column names') }}
+    {% endif %}
+    {% for column in columns %}
+      {% if column is not string or not column|trim %}
+        {{ exceptions.raise_compiler_error('clustered_by column names must be nonblank strings') }}
+      {% endif %}
+    {% endfor %}
     {# Jinja's int filter also accepts floats. Convert only bounded ASCII decimal digits. #}
     {% if buckets is string and buckets.isascii() and buckets.isdecimal() %}
       {% set digits = buckets.lstrip('0') %}

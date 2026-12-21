@@ -11,7 +11,6 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 import httpx
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from kubernetes_asyncio.client import ApiException
-from starlette.background import BackgroundTask
 from starlette.requests import Request  # noqa: TCH002
 from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.templating import Jinja2Templates
@@ -115,6 +114,17 @@ def _with_upstream_cookies(response: Response, headers: httpx.Headers) -> Respon
     return response
 
 
+class _ProxyStream(StreamingResponse):
+    def __init__(self, upstream: httpx.Response, headers: httpx.Headers):
+        super().__init__(upstream.aiter_raw(), status_code=upstream.status_code, headers=headers)
+        self.upstream = upstream
+
+    async def __call__(self, scope, receive, send):
+        # Starlette can skip background tasks if sending headers or streaming the body fails.
+        async with aclosing(self.upstream):
+            await super().__call__(scope, receive, send)
+
+
 async def _relayed_response(
     response: httpx.Response, upstream: httpx.URL, request: Request, proxy_path: str
 ) -> Response:
@@ -161,15 +171,7 @@ async def _relayed_response(
         return _with_upstream_cookies(
             Response(content, status_code=response.status_code, headers=headers), headers
         )
-    return _with_upstream_cookies(
-        StreamingResponse(
-            response.aiter_raw(),
-            status_code=response.status_code,
-            headers=headers,
-            background=BackgroundTask(response.aclose),
-        ),
-        headers,
-    )
+    return _with_upstream_cookies(_ProxyStream(response, headers), headers)
 
 
 async def _proxy_response(

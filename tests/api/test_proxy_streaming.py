@@ -759,3 +759,34 @@ def test_proxy_keeps_repeated_upstream_cookies_as_separate_headers(root_path):
         assert body.closed
     finally:
         asyncio.run(transport.aclose())
+
+
+@pytest.mark.parametrize("failure", ["http.response.start", "http.response.body", "upstream"])
+def test_proxy_releases_the_upstream_when_streaming_fails(failure):
+    from spark_on_k8s.api.webserver import _proxy_response
+    from starlette.requests import ClientDisconnect, Request
+
+    class InterruptedBody(UpstreamBody):
+        async def __aiter__(self):
+            yield self.chunks[0]
+            if failure == "upstream":
+                raise httpx.ReadError("upstream disconnected")
+            yield self.chunks[1]
+
+    async def send(message):
+        if message["type"] == failure:
+            raise OSError("downstream disconnected")
+
+    async def relay():
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        body = InterruptedBody()
+        upstream = httpx.Response(200, stream=body)
+        response = await _proxy_response(
+            upstream, httpx.URL("http://history:18080/"), Request(scope), "/webserver/ui-history"
+        )
+        with pytest.raises(httpx.ReadError if failure == "upstream" else ClientDisconnect):
+            await response(scope, mock.AsyncMock(), send)
+        assert upstream.is_closed
+        assert body.closed
+
+    asyncio.run(relay())

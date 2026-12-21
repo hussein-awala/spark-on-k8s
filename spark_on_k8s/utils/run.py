@@ -34,6 +34,14 @@ class RunHandle:
         return result
 
 
+def is_transport_timeout(error: BaseException) -> bool:
+    """Kubernetes request timeouts arrive wrapped in MaxRetryError; refused connections are not timeouts."""
+    from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError as HTTPTimeoutError
+
+    reason = error.reason if isinstance(error, MaxRetryError) else error
+    return isinstance(reason, HTTPTimeoutError) and not isinstance(reason, NewConnectionError)
+
+
 class WaitDeadline:
     """A monotonic timeout shared by polling, requests, and log streaming."""
 

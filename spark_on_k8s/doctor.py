@@ -7,7 +7,7 @@ from typing import Any
 from kubernetes import client as k8s
 from urllib3.exceptions import TimeoutError as HTTPTimeoutError
 
-from spark_on_k8s.diagnostics import DiagnosticFinding, validate_target
+from spark_on_k8s.diagnostics import DiagnosticFinding, diagnostic_request, validate_target
 from spark_on_k8s.utils.run import WaitDeadline
 
 # Checks describe the authenticated submitter, never an impersonated driver identity.
@@ -80,7 +80,8 @@ def check_cluster(client, *, namespace: str, service_account: str, timeout: floa
     report = DoctorReport(namespace, service_account)
     api, authorization = k8s.CoreV1Api(client), k8s.AuthorizationV1Api(client)
     try:
-        account = api.read_namespaced_service_account(
+        account = diagnostic_request(
+            api.read_namespaced_service_account,
             name=service_account,
             namespace=namespace,
             **deadline.request_options(),
@@ -125,7 +126,8 @@ def check_cluster(client, *, namespace: str, service_account: str, timeout: floa
         name, _, subresource = resource.partition("/")
         check = {"resource": resource, "verb": verb, "allowed": None}
         try:
-            review = authorization.create_self_subject_access_review(
+            review = diagnostic_request(
+                authorization.create_self_subject_access_review,
                 body=k8s.V1SelfSubjectAccessReview(
                     spec=k8s.V1SelfSubjectAccessReviewSpec(
                         resource_attributes=k8s.V1ResourceAttributes(

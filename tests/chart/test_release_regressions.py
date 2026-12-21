@@ -147,6 +147,31 @@ def test_digit_only_release_name_namespace_and_secret_render_as_strings(tmp_path
     assert monitor["endpoints"][0]["authorization"]["credentials"] == {"name": "789", "key": "1"}
 
 
+@pytest.mark.parametrize("namespaces", ["analytics", "*"])
+def test_service_account_names_stay_strings_in_deployments_and_bindings(tmp_path, namespaces):
+    docs = render(
+        tmp_path,
+        {
+            "namespaces": namespaces,
+            "serviceAccount": {"name": "123"},
+            "sparkHistory": {
+                "enabled": True,
+                "image": {"tag": "fixture"},
+                "serviceAccount": {"name": "true"},
+            },
+        },
+    )
+    accounts = {d["metadata"]["name"] for d in docs if d["kind"] == "ServiceAccount"}
+    assert accounts == {"123", "true"}
+    pods = [d["spec"]["template"]["spec"] for d in docs if d["kind"] == "Deployment"]
+    assert {pod["containers"][0]["name"]: pod["serviceAccountName"] for pod in pods} == {
+        "spark-on-k8s": "123",
+        "spark-history": "true",
+    }
+    bindings = [d for d in docs if d["kind"] in ("RoleBinding", "ClusterRoleBinding")]
+    assert [subject["name"] for d in bindings for subject in d["subjects"]] == ["123"]
+
+
 def test_stop_permission_and_authenticated_health_hook(tmp_path):
     docs = render(tmp_path, {"namespaces": "analytics", "readOnly": False})
     role = next(d for d in docs if d["kind"] == "Role")

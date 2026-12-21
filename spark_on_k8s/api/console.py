@@ -20,7 +20,7 @@ from spark_on_k8s.utils.console_models import (
     ConsoleDiagnostics,
     ConsoleHistory,
 )
-from spark_on_k8s.utils.spark_app_status import SparkAppStatus, get_app_status
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus, driver_container_image, get_app_status
 
 router = APIRouter(prefix="/webserver/api", tags=["console"])
 
@@ -50,7 +50,6 @@ class _HistoryApplication(BaseModel):
 def _application_from_pod(pod: k8s.V1Pod, namespace: str) -> ConsoleApplication:
     labels = pod.metadata.labels or {}
     app_id = labels.get("spark-app-id")
-    containers = pod.spec.containers if pod.spec else []
     task_context = None
     annotation = (pod.metadata.annotations or {}).get(AIRFLOW_TASK_ANNOTATION)
     if annotation:
@@ -65,7 +64,7 @@ def _application_from_pod(pod: k8s.V1Pod, namespace: str) -> ConsoleApplication:
         status=get_app_status(pod) if pod.status else SparkAppStatus.Unknown,
         created_at=pod.metadata.creation_timestamp,
         driver_pod=pod.metadata.name,
-        image=containers[0].image if containers else None,
+        image=driver_container_image(pod),
         spark_version=labels.get("spark-version"),
         node_name=pod.spec.node_name if pod.spec else None,
         # Existing log/action endpoints target spark-app-id, not a pod-name fallback.

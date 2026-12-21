@@ -16,7 +16,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError a
 from spark_on_k8s.client import ExecutorInstances, PodResources
 from spark_on_k8s.connect import ConnectClientUnavailable, ConnectError, ConnectProfile
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, validate_max_runtime
-from spark_on_k8s.utils.spark_app_status import driver_container_name
+from spark_on_k8s.utils.spark_app_status import driver_container_image
 
 if TYPE_CHECKING:
     from spark_on_k8s.client import SparkOnK8S
@@ -826,8 +826,6 @@ def list_connect_servers(client: SparkOnK8S, namespace: str, *, timeout: float =
         if not labels.get("spark-app-id"):
             continue  # The helper always records an application ID on its driver.
         phase = pod.status.phase if pod.status else None
-        containers = (pod.spec.containers if pod.spec else None) or []
-        name = driver_container_name(pod) if containers else None
         created, age = _created(pod, now)
         servers.append(
             (
@@ -841,7 +839,7 @@ def list_connect_servers(client: SparkOnK8S, namespace: str, *, timeout: float =
                     "status": _driver_state(phase, pod.metadata.deletion_timestamp is not None),
                     "driver_phase": phase,
                     "spark_version": labels.get("spark-version"),
-                    "image": next((c.image for c in containers if c.name == name), None),
+                    "image": driver_container_image(pod),
                     "created_at": _timestamp(created),
                     "age_seconds": age,
                 },

@@ -73,3 +73,11 @@ def driver_container_name(pod: k8s.V1Pod | k8s_async.V1Pod) -> str:
         if candidate in names:
             return candidate
     return names[0]
+
+
+def driver_container_image(pod: k8s.V1Pod | k8s_async.V1Pod) -> str | None:
+    """Use the same driver as log streaming, allowing sparse display metadata."""
+    if not pod.spec or not pod.spec.containers:
+        return None
+    name = driver_container_name(pod)
+    return next(container.image for container in pod.spec.containers if container.name == name)

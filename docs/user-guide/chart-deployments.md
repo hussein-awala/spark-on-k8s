@@ -122,8 +122,18 @@ explicit namespace string creates them in each listed namespace.
 `namespaces: "*"` instead creates a ClusterRole with the same rules and binds it
 cluster-wide; the chart does not bind the built-in `view` or `edit` roles. The chart
 passes the same scope to the API as `SPARK_ON_K8S_API_NAMESPACES`, so the API refuses
-other namespaces even where Service DNS would reach them. Neither the namespace scope
-nor hiding UI buttons provides user or tenant authorization; use the
+other namespaces even where Service DNS would reach them.
+
+An explicit `SPARK_ON_K8S_API_DEFAULT_NAMESPACE` takes precedence. Otherwise
+the chart uses the first recorder namespace when `runHistory` is enabled.
+Without the recorder, overriding `SPARK_ON_K8S_API_NAMESPACES` keeps the chart
+default if the new list includes it or the override is `"*"`. If the list
+excludes that default or comes from `valueFrom`, the API chooses the first
+namespace at startup. For a wildcard supplied through `valueFrom`, set a
+default explicitly if the service account namespace file is unavailable.
+
+Neither the namespace scope nor hiding UI buttons provides user or tenant
+authorization. Use the
 [remote-submission security boundary](remote-submission.md).
 
 ## Decide who owns the account and permissions

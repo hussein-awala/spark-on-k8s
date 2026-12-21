@@ -156,6 +156,45 @@ def test_explicit_namespace_scope_environment_is_preserved_without_duplicates(tm
     assert environment(docs)["SPARK_ON_K8S_API_NAMESPACES"] == "analytics"
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"value": "batch"},
+        {"valueFrom": {"configMapKeyRef": {"name": "api", "key": "namespaces"}}},
+    ],
+)
+def test_namespace_override_leaves_the_default_to_the_api(tmp_path, setting):
+    # The API picks the first namespace at startup. Injecting "analytics" here would
+    # prevent startup whenever the override narrows the served namespaces to "batch".
+    override = {"name": "SPARK_ON_K8S_API_NAMESPACES", **setting}
+    values = {"namespaces": "analytics,batch", "env": [override]}
+    docs = resources(tmp_path, values)
+    assert override in container(docs)["env"]
+    assert "SPARK_ON_K8S_API_DEFAULT_NAMESPACE" not in environment(docs)
+    assert {d["metadata"]["namespace"] for d in docs if d["kind"] == "Role"} == {"analytics", "batch"}
+
+    explicit = {"name": "SPARK_ON_K8S_API_DEFAULT_NAMESPACE", "value": "batch"}
+    assert (
+        environment(resources(tmp_path, {**values, "env": [override, explicit]}))[explicit["name"]] == "batch"
+    )
+
+
+@pytest.mark.parametrize("scope", ["*", " batch , analytics "])
+def test_namespace_override_preserves_an_allowed_default_without_a_namespace_file(tmp_path, scope):
+    # A wildcard without a default would make the in-cluster API read the
+    # service account namespace file even when automount is disabled.
+    values = {
+        "namespaces": "analytics,batch",
+        "serviceAccount": {"automount": False},
+        "env": [{"name": "SPARK_ON_K8S_API_NAMESPACES", "value": scope}],
+    }
+    docs = resources(tmp_path, values)
+    env = environment(docs)
+    assert env["SPARK_ON_K8S_API_NAMESPACES"] == scope
+    assert env["SPARK_ON_K8S_API_DEFAULT_NAMESPACE"] == "analytics"
+    assert [item["name"] for item in container(docs)["env"]].count("SPARK_ON_K8S_API_DEFAULT_NAMESPACE") == 1
+
+
 def test_empty_tag_explicitly_opts_into_chart_app_version(tmp_path):
     docs = resources(tmp_path, {"image": {"tag": ""}})
     metadata = yaml.safe_load((CHART / "Chart.yaml").read_text())

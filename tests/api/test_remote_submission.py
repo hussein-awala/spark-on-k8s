@@ -129,6 +129,31 @@ def test_plan_uses_server_client_offline_and_submit_returns_actual_run(server, m
     assert result.headers["cache-control"] == "no-store"
 
 
+@pytest.mark.parametrize("with_labels", [False, True])
+def test_approved_application_flags_remain_positional_arguments(server, monkeypatch, with_labels):
+    client, api, manager, _ = server
+    arguments = ["--conf", "spark.kubernetes.executor.label.submitted-via=metrics"]
+    policy = label_policy() if with_labels else policy_document()
+    policy["applications"][0]["arguments"] = [arguments]
+    use_policy(monkeypatch, policy)
+    document = job_document()
+    document["spec"]["app_arguments"] = arguments
+    if with_labels:
+        document["spec"]["driver_labels"] = COST_LABELS
+
+    preview = client.post("/jobs/v1/plan", json=document)
+    assert preview.status_code == 200, preview.text
+    assert arguments[1] not in preview.text
+    manager.client.assert_not_called()
+    result = client.post("/jobs/v1/submit", json=document)
+    assert result.status_code == 201, result.text
+    args = api.create_namespaced_pod.call_args.kwargs["body"].spec.containers[0].args
+    assert args[-3:] == [document["spec"]["app_path"], *arguments]
+    assert arguments[1] not in args[:-3]
+    if with_labels:
+        assert "spark.kubernetes.executor.label.submitted-via=remote-api" in args[:-3]
+
+
 def test_repeated_long_names_create_distinct_valid_driver_identities(server):
     client, api, _, _ = server
     document = job_document()
@@ -405,7 +430,9 @@ def test_policy_cannot_admit_executable_or_credential_configuration(key):
         SubmissionPolicy.from_mapping(document)
 
 
-@pytest.mark.parametrize("change", ["host_volume", "extra_env", "command", "deadline"])
+@pytest.mark.parametrize(
+    "change", ["host_volume", "extra_env", "command", "deadline", "app_path", "argument"]
+)
 def test_generated_plan_cannot_introduce_unapproved_runtime_settings(server, change):
     from spark_on_k8s.planning import ApplicationPlan
 
@@ -423,6 +450,10 @@ def test_generated_plan_cannot_introduce_unapproved_runtime_settings(server, cha
             pod["containers"][0]["env"].append({"name": "JAVA_TOOL_OPTIONS", "value": "unapproved"})
         elif change == "deadline":
             pod["activeDeadlineSeconds"] = 1
+        elif change == "app_path":
+            pod["containers"][0]["args"][-1] = "local:///jobs/other.py"
+        elif change == "argument":
+            pod["containers"][0]["args"].append("extra")
         else:
             pod["containers"][0]["command"] = ["sh", "-c", "unapproved"]
         return ApplicationPlan(plan.namespace, plan.app_id, plan.driver_pod, resources)

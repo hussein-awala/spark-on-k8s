@@ -39,6 +39,8 @@ def resource_envelope(pod, conf):
         unknown.append("Driver requests cannot be quantified.")
     if len(spec.get("containers", [])) != 1 or spec.get("initContainers") or spec.get("overhead"):
         unknown.append("Driver sidecars, init containers or pod overhead require a separate capacity review.")
+    if spec.get("resources"):
+        unknown.append("Driver pod-level resources require a separate capacity review.")
     if "spark.kubernetes.executor.podTemplateFile" in conf:
         unknown.append("Executor template resources are not included in the executor estimate.")
     try:

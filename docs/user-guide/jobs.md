@@ -155,9 +155,10 @@ spark-on-k8s job plan job.yaml --profile production --output json \
 ```
 
 Optional budgets fail when a requested maximum exceeds the limit **or cannot be
-calculated**. Executor templates, driver sidecars/init containers, invalid
-resource settings and unbounded dynamic allocation are called out instead of
-being silently estimated. The manifest remains the source for detailed review.
+calculated**. If the driver template sets Pod-level resources in `spec.resources`,
+the plan preserves them and reports the total as unknown. The same applies to
+executor templates and driver sidecars or init containers. Invalid resource
+settings and unbounded dynamic allocation also prevent a passing budget.
 Admission mutation, quota availability, scheduling placement, storage, GPUs and
 runtime-created resource profiles are outside this estimate. This is a request
 budget check, not a pricing estimate or an admission controller.

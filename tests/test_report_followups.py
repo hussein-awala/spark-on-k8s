@@ -269,6 +269,28 @@ def test_budget_cli_fails_with_redacted_plan(tmp_path):
     assert json.loads(result.stdout)["budget"]["passed"] is False
 
 
+@pytest.mark.parametrize("requests", [{"cpu": "8"}, {"memory": "16Gi"}])
+def test_pod_level_driver_requests_cannot_pass_a_container_only_budget(tmp_path, requests):
+    document = job_document()
+    document["spec"]["driver_pod_template"] = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "spec": {"containers": [{"name": "driver"}], "resources": {"requests": requests}},
+    }
+    path = tmp_path / "job.yaml"
+    path.write_text(yaml.safe_dump(document))
+    result = CliRunner().invoke(
+        job_cli, ["plan", str(path), "--max-cpu", "4", "--max-memory-mib", "8192", "--output", "json"]
+    )
+    assert result.exit_code == 1
+    plan = json.loads(result.stdout)
+    assert plan["budget"]["passed"] is False
+    assert plan["capacity"]["total_requests"]["maximum"] is None
+    assert any("pod-level" in reason for reason in plan["capacity"]["unknown"])
+    pod = next(resource for resource in plan["resources"] if resource["kind"] == "Pod")
+    assert pod["spec"]["resources"]["requests"] == requests
+
+
 def test_sql_locations_preserve_file_name_and_multiline_statement_offsets(tmp_path):
     path = tmp_path / "queries.sql"
     path.write_text("\nSELECT 'a;b';\n\nSELECT 2;\nSELECT 3")

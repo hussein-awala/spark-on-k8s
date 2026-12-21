@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="a49c2bfd3cf66c5de004b4fb6ef2fb79b2933cf4">
+    <meta name="documentation-source" content="c84d70581d13e76c395832d0800730c6a7e32d94">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/a49c2bfd3cf66c5de004b4fb6ef2fb79b2933cf4"><code>a49c2bfd3cf6</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c84d70581d13e76c395832d0800730c6a7e32d94"><code>c84d70581d13</code></a>.
   
 
           </div>
@@ -5709,7 +5709,11 @@ and the standard library, with no Airflow or spark-on-k8s installation.</p>
 <span class="normal">63</span>
 <span class="normal">64</span>
 <span class="normal">65</span>
-<span class="normal">66</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_sql_configmap</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">allow_empty</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">source_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"&lt;inline&gt;"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ConfigMap</span><span class="p">:</span>
+<span class="normal">66</span>
+<span class="normal">67</span>
+<span class="normal">68</span>
+<span class="normal">69</span>
+<span class="normal">70</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_sql_configmap</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">allow_empty</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">source_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"&lt;inline&gt;"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ConfigMap</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Prepare SQL statements and the standalone runner for a managed ConfigMap.</span>
 
 <span class="sd">    Parsing happens on the submitting machine. The Spark image needs only PySpark</span>
@@ -5725,26 +5729,30 @@ and the standard library, with no Airflow or spark-on-k8s installation.</p>
     <span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="kn">import</span><span class="w"> </span><span class="nn">sqlparse</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">sqlparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">lexer</span><span class="p">,</span> <span class="n">tokens</span>
     <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
             <span class="s2">"SQL submission requires the 'sql' extra: pip install 'spark-on-k8s[sql]'"</span>
         <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
-    <span class="n">statements</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="n">statement</span>
-        <span class="k">for</span> <span class="n">statement</span> <span class="ow">in</span> <span class="n">sqlparse</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">strip_semicolon</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">sqlparse</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">strip_comments</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
-    <span class="p">]</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">statements</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">allow_empty</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"SQL must contain at least one statement"</span><span class="p">)</span>
     <span class="n">cursor</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="n">locations</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">number</span><span class="p">,</span> <span class="n">statement</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">statements</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+    <span class="n">statements</span><span class="p">,</span> <span class="n">locations</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">statement</span> <span class="ow">in</span> <span class="n">sqlparse</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">strip_semicolon</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+        <span class="c1"># Even a skipped comment can contain the next query's text.</span>
         <span class="n">offset</span> <span class="o">=</span> <span class="n">sql</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">cursor</span><span class="p">)</span>
-        <span class="n">locations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="p">{</span><span class="s2">"statement"</span><span class="p">:</span> <span class="n">number</span><span class="p">,</span> <span class="s2">"line"</span><span class="p">:</span> <span class="n">sql</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">offset</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">offset</span> <span class="o">&gt;=</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span><span class="p">}</span>
-        <span class="p">)</span>
         <span class="k">if</span> <span class="n">offset</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="n">cursor</span> <span class="o">=</span> <span class="n">offset</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">statement</span><span class="p">)</span>
+        <span class="c1"># A trailing comment can leave a bare delimiter after splitting.</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tokens</span><span class="o">.</span><span class="n">Comment</span> <span class="ow">and</span> <span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tokens</span><span class="o">.</span><span class="n">Whitespace</span> <span class="ow">and</span> <span class="n">text</span> <span class="o">!=</span> <span class="s2">";"</span>
+            <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">lexer</span><span class="o">.</span><span class="n">tokenize</span><span class="p">(</span><span class="n">statement</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="n">statements</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">statement</span><span class="p">)</span>
+        <span class="n">locations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="p">{</span><span class="s2">"statement"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">statements</span><span class="p">),</span> <span class="s2">"line"</span><span class="p">:</span> <span class="n">sql</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">offset</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">offset</span> <span class="o">&gt;=</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span><span class="p">}</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">statements</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">allow_empty</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"SQL must contain at least one statement"</span><span class="p">)</span>
     <span class="k">return</span> <span class="p">{</span>
         <span class="s2">"mount_path"</span><span class="p">:</span> <span class="n">SQL_MOUNT_PATH</span><span class="p">,</span>
         <span class="s2">"sources"</span><span class="p">:</span> <span class="p">[</span>
@@ -5778,11 +5786,7 @@ and the standard library, with no Airflow or spark-on-k8s installation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/sql/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 79</span>
-<span class="normal"> 80</span>
-<span class="normal"> 81</span>
-<span class="normal"> 82</span>
-<span class="normal"> 83</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 83</span>
 <span class="normal"> 84</span>
 <span class="normal"> 85</span>
 <span class="normal"> 86</span>
@@ -5830,7 +5834,11 @@ and the standard library, with no Airflow or spark-on-k8s installation.</p>
 <span class="normal">128</span>
 <span class="normal">129</span>
 <span class="normal">130</span>
-<span class="normal">131</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_sql_options</span><span class="p">(</span>
+<span class="normal">131</span>
+<span class="normal">132</span>
+<span class="normal">133</span>
+<span class="normal">134</span>
+<span class="normal">135</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_sql_options</span><span class="p">(</span>
     <span class="o">*</span><span class="p">,</span> <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">sql_file</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">submit_options</span><span class="p">:</span> <span class="n">Any</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return independent submit_app options for SQL, without contacting Kubernetes."""</span>
@@ -5907,14 +5915,14 @@ descendants conflict.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/sql/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">69</span>
-<span class="normal">70</span>
-<span class="normal">71</span>
-<span class="normal">72</span>
-<span class="normal">73</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">73</span>
 <span class="normal">74</span>
 <span class="normal">75</span>
-<span class="normal">76</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reserves_sql_mount</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">template</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="normal">76</span>
+<span class="normal">77</span>
+<span class="normal">78</span>
+<span class="normal">79</span>
+<span class="normal">80</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">reserves_sql_mount</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">template</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return whether a mount would replace or shadow the generated SQL ConfigMap.</span>
 
 <span class="sd">    Exact template mounts are replaced by the generated mount, so only their</span>
@@ -5955,7 +5963,7 @@ descendants conflict.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 20:19:16 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 20:49:53 UTC">December 21, 2026</span>
   </span>
 
     

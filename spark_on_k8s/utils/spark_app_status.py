@@ -64,6 +64,14 @@ def select_driver_pod(pods: list, app_id: str):
     return pods[0]
 
 
+def require_driver_uid(pod: k8s.V1Pod | k8s_async.V1Pod) -> str:
+    """Require the selected driver's identity before deleting it by name."""
+    uid = getattr(pod.metadata, "uid", None)
+    if not isinstance(uid, str) or not uid.strip():
+        raise ValueError("Deletion by application ID requires a driver UID")
+    return uid
+
+
 def driver_container_name(pod: k8s.V1Pod | k8s_async.V1Pod) -> str:
     """Name the submitted driver container, even if an admission webhook prepended a sidecar."""
     names = [container.name for container in pod.spec.containers]

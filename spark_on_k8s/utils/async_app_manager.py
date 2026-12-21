@@ -21,6 +21,7 @@ from spark_on_k8s.utils.spark_app_status import (
     driver_pod_selector,
     get_app_status,
     is_transient_status_code,
+    require_driver_uid,
     select_driver_pod,
 )
 
@@ -305,7 +306,7 @@ class AsyncSparkAppManager(LoggingMixin):
                 pod = select_driver_pod(pods, app_id)
                 pod_name = pod.metadata.name
                 # Delete exactly the selected driver, not a replacement created after the lookup.
-                preconditions = k8s_async.V1Preconditions(uid=pod.metadata.uid) if pod.metadata.uid else None
+                preconditions = k8s_async.V1Preconditions(uid=require_driver_uid(pod))
             await api.delete_namespaced_pod(
                 name=pod_name,
                 namespace=namespace,

@@ -226,6 +226,29 @@ def test_missing_sql_file_is_rejected_without_submission(tmp_path):
     submit.assert_not_called()
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("missing_file", [False, True])
+def test_sql_preparation_failure_clears_previous_run_only_for_real_submissions(
+    tmp_path, dry_run, missing_file
+):
+    from spark_on_k8s.utils.run import RunHandle
+
+    client = SparkOnK8S(k8s_client_manager=mock.MagicMock())
+    previous = RunHandle(namespace="spark", app_id="previous", driver_pod="previous-driver")
+    client.last_submitted_run = previous
+    client.last_submitted_app_id = previous.app_id
+    client.last_submission_phase = "resources_created"
+
+    options = {"sql_file": tmp_path / "missing.sql"} if missing_file else {"sql": ""}
+    with pytest.raises(FileNotFoundError if missing_file else ValueError):
+        client.submit_sql(**options, image="spark:test", dry_run=dry_run)
+
+    client.k8s_client_manager.client.assert_not_called()
+    assert client.last_submitted_run is (previous if dry_run else None)
+    assert client.last_submitted_app_id == (previous.app_id if dry_run else None)
+    assert client.last_submission_phase == ("resources_created" if dry_run else "preparing")
+
+
 def test_preparation_preserves_notset_identity_for_default_resolution():
     from spark_on_k8s.sql import prepare_sql_options
     from spark_on_k8s.utils.types import NOTSET

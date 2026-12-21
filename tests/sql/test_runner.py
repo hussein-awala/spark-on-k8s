@@ -50,6 +50,32 @@ def test_script_stops_session_when_query_fails(spark_session, monkeypatch, tmp_p
     spark_session.stop.assert_called_once_with()
 
 
+@pytest.mark.parametrize(
+    "failure, error, expected",
+    [
+        (None, RuntimeError, "stop failed"),
+        ("query", RuntimeError, "SQL statement 1 at <inline> failed"),
+        ("input", FileNotFoundError, "queries.json"),
+    ],
+)
+def test_session_stop_failure_preserves_the_original_error(
+    spark_session, monkeypatch, tmp_path, caplog, failure, error, expected
+):
+    query_file = tmp_path / "queries.json"
+    if failure != "input":
+        query_file.write_text(json.dumps(["SELECT 1"]))
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), str(query_file)])
+    if failure == "query":
+        spark_session.sql.side_effect = RuntimeError("query failed")
+    spark_session.stop.side_effect = RuntimeError("stop failed")
+
+    with pytest.raises(error, match=expected):
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    spark_session.stop.assert_called_once_with()
+    assert ("Spark session shutdown also failed." in caplog.text) is (failure is not None)
+    assert "stop failed" not in caplog.text
+
+
 def test_script_stops_session_when_input_cannot_be_read(spark_session, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), str(tmp_path / "missing.json")])
     with pytest.raises(FileNotFoundError):

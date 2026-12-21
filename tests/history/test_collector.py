@@ -45,8 +45,8 @@ def pod(uid="one", namespace="analytics", phase="Running"):
     )
 
 
-def page(items, cursor=None):
-    return k8s.V1PodList(items=items, metadata=k8s.V1ListMeta(_continue=cursor))
+def page(items, cursor=None, version=None):
+    return k8s.V1PodList(items=items, metadata=k8s.V1ListMeta(_continue=cursor, resource_version=version))
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def setup(tmp_path, monkeypatch):
 
 def test_complete_paginated_collection_stores_only_operational_metadata(setup):
     collector, api = setup
-    api.list_namespaced_pod.side_effect = [page([pod("a")], "second"), page([pod("b")])]
+    api.list_namespaced_pod.side_effect = [page([pod("a")], "second", "v1"), page([pod("b")], version="v1")]
     assert asyncio.run(collector.collect_once())
     items = collector.store.list_runs()["items"]
     assert {item["uid"] for item in items} == {"a", "b"}
@@ -87,6 +87,9 @@ def test_complete_paginated_collection_stores_only_operational_metadata(setup):
         ("repeat", "pagination"),
         ("invalid", "invalid_metadata"),
         ("duplicate", "invalid_metadata"),
+        ("missing_metadata", "invalid_metadata"),
+        ("changed_version", "invalid_metadata"),
+        ("lost_version", "invalid_metadata"),
     ],
 )
 def test_partial_failed_invalid_or_oversized_snapshot_never_disappears_existing_runs(
@@ -101,12 +104,16 @@ def test_partial_failed_invalid_or_oversized_snapshot_never_disappears_existing_
         "repeat": [page([pod("new")], "next"), page([pod("other")], "next")],
         "invalid": [page([pod("new", namespace="other")])],
         "duplicate": [page([pod("new"), pod("new")])],
+        "missing_metadata": [page([pod("new")], "next"), k8s.V1PodList(items=[])],
+        "changed_version": [page([pod("new")], "next", "v1"), page([pod("other")], version="v2")],
+        "lost_version": [page([pod("new")], "next", "v1"), page([])],
     }
     api.list_namespaced_pod.side_effect = failed_sequences[failure]
     asyncio.run(collector.collect_once())
     items = collector.store.list_runs()["items"]
     assert len(items) == 1 and items[0]["uid"] == "existing"
     assert items[0]["disappeared_at"] is None
+    assert collector.store.health()["analytics"]["successes"] == 1
     assert collector.store.health()["analytics"]["failures"] == 1
     assert collector.store.health()["analytics"]["last_error"] == category
 

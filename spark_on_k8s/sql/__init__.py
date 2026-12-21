@@ -33,26 +33,30 @@ def prepare_sql_configmap(sql: str, *, allow_empty: bool = False, source_name: s
     )
     try:
         import sqlparse
+        from sqlparse import lexer, tokens
     except ImportError as error:
         raise ImportError(
             "SQL submission requires the 'sql' extra: pip install 'spark-on-k8s[sql]'"
         ) from error
-    statements = [
-        statement
-        for statement in sqlparse.split(sql, strip_semicolon=True)
-        if sqlparse.format(statement, strip_comments=True).strip()
-    ]
-    if not statements and not allow_empty:
-        raise ValueError("SQL must contain at least one statement")
     cursor = 0
-    locations = []
-    for number, statement in enumerate(statements, 1):
+    statements, locations = [], []
+    for statement in sqlparse.split(sql, strip_semicolon=True):
+        # Even a skipped comment can contain the next query's text.
         offset = sql.find(statement, cursor)
-        locations.append(
-            {"statement": number, "line": sql.count("\n", 0, offset) + 1 if offset >= 0 else None}
-        )
         if offset >= 0:
             cursor = offset + len(statement)
+        # A trailing comment can leave a bare delimiter after splitting.
+        if not any(
+            kind not in tokens.Comment and kind not in tokens.Whitespace and text != ";"
+            for kind, text in lexer.tokenize(statement)
+        ):
+            continue
+        statements.append(statement)
+        locations.append(
+            {"statement": len(statements), "line": sql.count("\n", 0, offset) + 1 if offset >= 0 else None}
+        )
+    if not statements and not allow_empty:
+        raise ValueError("SQL must contain at least one statement")
     return {
         "mount_path": SQL_MOUNT_PATH,
         "sources": [

@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from spark_on_k8s.utils.run import WaitDeadline
+from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
 
 _NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 _POD_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
@@ -339,6 +339,18 @@ def _read_remediation(error):
     )
 
 
+def diagnostic_request(request, **kwargs):
+    """Treat a timed-out final retry like a direct timeout during evidence collection."""
+    from urllib3.exceptions import MaxRetryError
+
+    try:
+        return request(**kwargs)
+    except MaxRetryError as error:
+        if is_transport_timeout(error):
+            raise TimeoutError from error
+        raise
+
+
 def collect_diagnosis(api, driver, *, namespace: str, pod_limit=20, event_limit=100, timeout=10) -> Diagnosis:
     """Collect at most one executor page and one event page per inspected pod."""
     from kubernetes.client import ApiException
@@ -348,8 +360,10 @@ def collect_diagnosis(api, driver, *, namespace: str, pod_limit=20, event_limit=
     report = _report(driver, namespace)
     pods = [driver]
     try:
-        response = api.list_namespaced_pod(
-            **_executor_options(driver, report, pod_limit), **deadline.request_options()
+        response = diagnostic_request(
+            api.list_namespaced_pod,
+            **_executor_options(driver, report, pod_limit),
+            **deadline.request_options(),
         )
         pods.extend(_owned_executors(driver, response, report))
     except (ApiException, TimeoutError, HTTPTimeoutError) as error:
@@ -364,8 +378,10 @@ def collect_diagnosis(api, driver, *, namespace: str, pod_limit=20, event_limit=
         try:
             if not pod.metadata.uid:
                 raise ValueError("Pod UID is unavailable")
-            response = api.list_namespaced_event(
-                **_event_options(pod, namespace, event_limit), **deadline.request_options()
+            response = diagnostic_request(
+                api.list_namespaced_event,
+                **_event_options(pod, namespace, event_limit),
+                **deadline.request_options(),
             )
         except (ApiException, TimeoutError, HTTPTimeoutError, ValueError) as error:
             _incomplete(

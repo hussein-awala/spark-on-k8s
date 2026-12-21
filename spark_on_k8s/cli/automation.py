@@ -7,8 +7,9 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 
 import click
 from kubernetes.client.exceptions import ApiException
-from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError as HTTPTimeoutError
+from urllib3.exceptions import MaxRetryError, TimeoutError as HTTPTimeoutError
 
+from spark_on_k8s.utils.run import is_transport_timeout
 from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
 
 output_option = click.option(
@@ -47,12 +48,6 @@ timeout_option = click.option(
     default=None,
     help="Maximum seconds to wait for the application (does not stop or delete it).",
 )
-
-
-def is_transport_timeout(error: BaseException) -> bool:
-    """Kubernetes request timeouts arrive wrapped in MaxRetryError; refused connections are not timeouts."""
-    reason = error.reason if isinstance(error, MaxRetryError) else error
-    return isinstance(reason, HTTPTimeoutError) and not isinstance(reason, NewConnectionError)
 
 
 def report_warnings(warnings: list[dict[str, str]], output: str) -> None:

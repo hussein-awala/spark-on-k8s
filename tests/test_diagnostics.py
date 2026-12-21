@@ -328,6 +328,49 @@ def test_sync_http_timeout_is_a_partial_report():
     assert collect_diagnosis(api, pod(), namespace="spark").incomplete
 
 
+@pytest.mark.parametrize("method", ["list_namespaced_pod", "list_namespaced_event"])
+@pytest.mark.parametrize("timeout", [True, False])
+def test_retry_exhaustion_preserves_driver_evidence_only_for_timeouts(method, timeout):
+    from urllib3.exceptions import MaxRetryError, NewConnectionError, ReadTimeoutError
+
+    api = Mock()
+    api.list_namespaced_pod.return_value = k8s.V1PodList(items=[])
+    api.list_namespaced_event.return_value = k8s.CoreV1EventList(items=[])
+    driver = pod()
+    driver.status.reason = "DeadlineExceeded"
+    cause = (
+        ReadTimeoutError(None, "/pods", "private details") if timeout else NewConnectionError(None, "refused")
+    )
+    error = MaxRetryError(None, "/pods", reason=cause)
+    getattr(api, method).side_effect = error
+    if not timeout:
+        with pytest.raises(MaxRetryError) as raised:
+            collect_diagnosis(api, driver, namespace="spark")
+        assert raised.value is error
+        return
+
+    report = collect_diagnosis(api, driver, namespace="spark")
+    assert report.incomplete and report.inspected_pods == 1
+    assert {finding.code for finding in report.findings} == {"deadline_exceeded", "collection_incomplete"}
+    assert "private details" not in json.dumps(report.to_dict())
+
+
+def test_doctor_marks_timed_out_retries_as_unknown(monkeypatch):
+    from urllib3.exceptions import MaxRetryError, ReadTimeoutError
+
+    api, auth = Mock(), Mock()
+    monkeypatch.setattr(k8s, "CoreV1Api", Mock(return_value=api))
+    monkeypatch.setattr(k8s, "AuthorizationV1Api", Mock(return_value=auth))
+    for request in (api.read_namespaced_service_account, auth.create_self_subject_access_review):
+        request.side_effect = MaxRetryError(None, "/api", reason=ReadTimeoutError(None, "/api", "private"))
+
+    report = check_cluster(Mock(), namespace="spark", service_account="spark")
+    assert {f.code for f in report.findings} == {"service_account_unavailable", "caller_permission_unknown"}
+    assert len(report.caller_permissions) == len(CALLER_CHECKS)
+    assert all(check["allowed"] is None for check in report.caller_permissions)
+    assert "private" not in json.dumps(report.to_dict())
+
+
 @pytest.mark.parametrize("by_pod", [False, True])
 def test_sdk_lookup_preserves_identity_and_closes_client(monkeypatch, by_pod):
     manager, api = MagicMock(), Mock()

@@ -72,6 +72,10 @@ spark-on-k8s app status --namespace spark --app-id "$APP_ID" --output json
 spark-on-k8s apps list --namespace spark --output json
 ```
 
+Both `app status` and `app wait` look up the driver by application ID. They ignore
+executor pods with that ID. If multiple drivers match, the command returns
+`operation_error` (exit code 1) and leaves the outcome unknown.
+
 A `status` or `wait` document contains `schema_version`, `operation`, `namespace`,
 `app_id`, `status`, and `error`. A list document contains the same common fields
 plus `items`, an array of `{ "app_id": "...", "namespace": "..." }` objects;

@@ -40,7 +40,7 @@ def test_missing_app_id_raises_not_found(status_manager, use_supplied_client):
     assert raised.value.status == 404
     assert "missing-app" in raised.value.reason
     status_manager.api.list_namespaced_pod.assert_called_once_with(
-        namespace="spark", label_selector="spark-app-id=missing-app"
+        namespace="spark", label_selector="spark-app-id=missing-app,spark-role=driver"
     )
 
 
@@ -61,6 +61,30 @@ def test_existing_app_id_returns_status(status_manager):
     status_manager.api.list_namespaced_pod.return_value = SimpleNamespace(items=[pod])
 
     assert status_manager.call("app_status", app_id="running-app") == SparkAppStatus.Running
+
+
+def test_executor_status_cannot_finish_a_running_application(status_manager):
+    executor = SimpleNamespace(status=SimpleNamespace(phase="Failed"))
+    driver = SimpleNamespace(status=SimpleNamespace(phase="Running"))
+
+    def matching_pods(*, namespace, label_selector):
+        assert namespace == "spark"
+        if label_selector == "spark-app-id=report":
+            return SimpleNamespace(items=[executor, driver])
+        assert label_selector == "spark-app-id=report,spark-role=driver"
+        return SimpleNamespace(items=[driver])
+
+    status_manager.api.list_namespaced_pod.side_effect = matching_pods
+    assert status_manager.call("app_status", app_id="report") == SparkAppStatus.Running
+
+
+@pytest.mark.parametrize("method", ["app_status", "wait_for_app"])
+def test_ambiguous_driver_status_is_not_an_outcome(status_manager, method):
+    drivers = [SimpleNamespace(status=SimpleNamespace(phase=phase)) for phase in ("Succeeded", "Failed")]
+    status_manager.api.list_namespaced_pod.return_value = SimpleNamespace(items=drivers)
+
+    with pytest.raises(ValueError, match="Multiple driver pods found for app report"):
+        status_manager.call(method, app_id="report")
 
 
 @pytest.mark.parametrize("already_running", [False, True])

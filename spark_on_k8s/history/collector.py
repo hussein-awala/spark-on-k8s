@@ -121,6 +121,7 @@ class RunCollector:
         api = CoreV1Api(await self.client_provider())
         records, cursors = [], set()
         cursor = None
+        resource_version = None
         for _ in range(self.settings.max_pages):
             options = {
                 "namespace": namespace,
@@ -131,8 +132,13 @@ class RunCollector:
             if cursor:
                 options["_continue"] = cursor
             page = await api.list_namespaced_pod(**options)
+            if page.metadata is None:
+                raise ValueError("Missing driver list metadata")
+            if cursor and page.metadata.resource_version != resource_version:
+                raise ValueError("Inconsistent driver list resource version")
+            resource_version = page.metadata.resource_version
             records.extend(metadata_from_pod(pod, namespace) for pod in page.items)
-            cursor = page.metadata._continue if page.metadata else None
+            cursor = page.metadata._continue
             if not cursor:
                 return records
             if cursor in cursors:

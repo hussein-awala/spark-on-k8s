@@ -17,7 +17,12 @@ from spark_on_k8s.airflow.triggers import SparkOnK8STrigger
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.sql import SQL_MOUNT_PATH, prepare_sql_configmap, reserves_sql_mount
 from spark_on_k8s.utils.app_manager import SparkAppManager
-from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus, get_app_status
+from spark_on_k8s.utils.spark_app_status import (
+    SparkAppDeletedError,
+    SparkAppStartupTimeoutError,
+    SparkAppStatus,
+    get_app_status,
+)
 
 if TYPE_CHECKING:
     from typing import Literal
@@ -766,7 +771,7 @@ class SparkOnK8SOperator(BaseOperator):
         except SparkAppDeletedError as error:
             # Nothing is left to diagnose or clean up, and the outcome is unknown: fail rather than guess.
             raise AirflowException(f"{error}; failing the task") from None
-        except TimeoutError:
+        except SparkAppStartupTimeoutError:
             self._log_failure_postmortem(spark_app_manager, "startup_timeout", context)
             self.log.info("Deleting Spark application due to startup timeout...")
             failure = AirflowException("Spark application startup timeout exceeded")

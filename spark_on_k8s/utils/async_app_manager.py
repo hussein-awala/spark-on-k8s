@@ -15,6 +15,7 @@ from spark_on_k8s.utils.logging_mixin import LoggingMixin
 from spark_on_k8s.utils.spark_app_status import (
     TRANSIENT_STATUS_READ_ATTEMPTS,
     SparkAppDeletedError,
+    SparkAppStartupTimeoutError,
     SparkAppStatus,
     driver_container_name,
     driver_pod_selector,
@@ -22,10 +23,6 @@ from spark_on_k8s.utils.spark_app_status import (
     is_transient_status_code,
     select_driver_pod,
 )
-
-
-class SparkAppStartupTimeoutError(TimeoutError):
-    """A Spark driver remained Pending beyond its startup deadline."""
 
 
 class AsyncSparkAppManager(LoggingMixin):

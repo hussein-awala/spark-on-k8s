@@ -229,6 +229,20 @@ def test_delete_by_app_id_is_conditional_on_the_selected_driver_uid(manager_case
         assert preconditions is None
 
 
+@pytest.mark.parametrize("uid", [None, "", " "])
+@pytest.mark.parametrize("force", [False, True])
+def test_delete_by_app_id_refuses_to_delete_without_a_driver_uid(manager_case, uid, force):
+    selected = driver_pod()
+    selected.metadata.uid = uid
+    manager_case.api.list_namespaced_pod.return_value = SimpleNamespace(items=[selected])
+
+    with pytest.raises(ValueError, match="driver UID") as raised:
+        manager_case.call("delete_app", app_id="report-123", force=force)
+
+    manager_case.api.delete_namespaced_pod.assert_not_called()
+    manager_case.assert_closed(raised.value)
+
+
 @pytest.mark.parametrize(
     "method,api_method", [("kill_app", "read_namespaced_pod"), ("delete_app", "delete_namespaced_pod")]
 )

@@ -380,6 +380,52 @@ def test_unreadable_input_is_an_error(content, message):
     assert "secret-in-broken-yaml" not in str(error.value)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2024-02-30",
+        "!!timestamp bad-date",
+        "!!bool maybe",
+        "!!int invalid",
+        '!!int ""',
+        '!!float "_"',
+        "1:" * 200 + "1.1",
+        "!!map [first]",
+        "!!map []",
+        "!!map text",
+        "[" * 2000 + "]" * 2000,
+    ],
+    ids=[
+        "date",
+        "timestamp",
+        "boolean",
+        "integer",
+        "empty-integer",
+        "empty-float",
+        "overflow",
+        "sequence-as-map",
+        "empty-sequence-as-map",
+        "scalar-as-map",
+        "nesting",
+    ],
+)
+def test_invalid_yaml_values_return_a_redacted_operation_error(tmp_path, value):
+    source = tmp_path / "input.yaml"
+    source.write_text((FIXTURES / "pyspark-pi.yaml").read_text() + f"bad: {value}\nprivate: sentinel\n")
+    drafts = tmp_path / "drafts"
+    report = CliRunner().invoke(
+        job_cli, ["assess-operator", str(source), "--output", "json", "--draft-dir", str(drafts)]
+    )
+    assert report.exit_code == 1
+    result = json.loads(report.stdout)
+    assert result["error"]["code"] == "operation_error"
+    assert result["error"]["message"].startswith("Invalid YAML")
+    assert result["applications"] is None
+    assert result["migration_ready"] is False
+    assert "sentinel" not in report.output and value not in report.output
+    assert not drafts.exists()
+
+
 def test_cli_json_contract_and_exit_codes(tmp_path):
     runner = CliRunner()
     result = runner.invoke(

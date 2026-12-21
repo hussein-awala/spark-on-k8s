@@ -129,6 +129,8 @@ def test_cancel_cli_missing_receipt_is_a_usage_error(cancellation):
         ("corrupt", "Expecting property name"),
         ("oversize", "exceeds 64 KiB"),
         ("no_uid", "driver_uid"),
+        ("boolean_version", "version 1 run receipt"),
+        ("float_version", "version 1 run receipt"),
         ("unreadable", "receipt read denied"),
     ],
 )
@@ -139,6 +141,10 @@ def test_cancel_cli_rejects_unusable_receipts_before_cluster_access(
         cancellation.receipt.write_text("{invalid")
     elif invalid == "oversize":
         cancellation.receipt.write_bytes(b" " * 65537)
+    elif invalid in ("boolean_version", "float_version"):
+        document = json.loads(cancellation.receipt.read_text())
+        document["schema_version"] = True if invalid == "boolean_version" else 1.0
+        cancellation.receipt.write_text(json.dumps(document))
     elif invalid == "no_uid":
         run = cancellation.run.to_dict()
         run.pop("driver_uid")

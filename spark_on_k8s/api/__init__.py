@@ -31,6 +31,12 @@ class KubernetesClientSingleton:
             cls._client = await cls.client_manager.create_client()
         return cls._client
 
+    @classmethod
+    async def close(cls) -> None:
+        client, cls._client = cls._client, None
+        if client is not None:
+            await client.close()
+
 
 class AsyncHttpClientSingleton:
     """Async HTTP client singleton."""
@@ -42,3 +48,9 @@ class AsyncHttpClientSingleton:
         if not cls._client:
             cls._client = AsyncClient()
         return cls._client
+
+    @classmethod
+    async def close(cls) -> None:
+        client, cls._client = cls._client, None
+        if client is not None:
+            await client.aclose()

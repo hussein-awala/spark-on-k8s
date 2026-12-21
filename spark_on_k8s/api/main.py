@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import AsyncExitStack
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -33,15 +34,21 @@ async def on_start_up() -> None:
     if (history := get_history_settings()).enabled:
         scope.require_configured(history.namespaces, "SPARK_ON_K8S_RUN_HISTORY_NAMESPACES")
     configure_audit_log()
-    await KubernetesClientSingleton.client()
-    AsyncHttpClientSingleton.client()
-    await start_history()
+    try:
+        await KubernetesClientSingleton.client()
+        AsyncHttpClientSingleton.client()
+        await start_history()
+    except BaseException:
+        # A failed startup does not receive a matching ASGI shutdown event.
+        await on_shutdown()
+        raise
 
 
 async def on_shutdown() -> None:
-    await stop_history()
-    await (await KubernetesClientSingleton.client()).close()
-    await AsyncHttpClientSingleton.client().aclose()
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_callback(AsyncHttpClientSingleton.close)
+        cleanup.push_async_callback(KubernetesClientSingleton.close)
+        await stop_history()
 
 
 app = FastAPI(

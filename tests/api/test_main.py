@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 from importlib.metadata import version
 from unittest import mock
 
+import pytest
 from fastapi.testclient import TestClient
 from kubernetes_asyncio import client as k8s
 from spark_on_k8s.api import AsyncHttpClientSingleton, KubernetesClientSingleton
-from spark_on_k8s.api.main import app
+from spark_on_k8s.api.main import app, on_shutdown
 
 
 def test_real_application_lifecycle_routes_and_assets(monkeypatch):
@@ -52,3 +54,49 @@ def test_real_application_lifecycle_routes_and_assets(monkeypatch):
         http_factory.assert_called_once_with()
     kubernetes_client.close.assert_awaited_once_with()
     http_client.aclose.assert_awaited_once_with()
+
+
+@pytest.fixture
+def clients(monkeypatch):
+    kubernetes = [mock.Mock(close=mock.AsyncMock()) for _ in range(2)]
+    http = [mock.Mock(aclose=mock.AsyncMock()) for _ in range(2)]
+    monkeypatch.setattr(KubernetesClientSingleton, "_client", None)
+    monkeypatch.setattr(AsyncHttpClientSingleton, "_client", None)
+    monkeypatch.setattr(
+        KubernetesClientSingleton.client_manager, "create_client", mock.AsyncMock(side_effect=kubernetes)
+    )
+    monkeypatch.setattr("spark_on_k8s.api.AsyncClient", mock.Mock(side_effect=http))
+    return kubernetes, http
+
+
+def test_restarting_the_api_creates_fresh_clients(clients):
+    kubernetes, http = clients
+    for index in range(2):
+        with TestClient(app):
+            assert KubernetesClientSingleton._client is kubernetes[index]
+            assert AsyncHttpClientSingleton.client() is http[index]
+        kubernetes[index].close.assert_awaited_once_with()
+        http[index].aclose.assert_awaited_once_with()
+    asyncio.run(on_shutdown())
+    for client in kubernetes:
+        client.close.assert_awaited_once_with()
+    for client in http:
+        client.aclose.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize("failure", ["start_history", "stop_history", "close"])
+def test_failed_lifespan_releases_both_clients(clients, monkeypatch, failure):
+    kubernetes, http = clients
+    error = RuntimeError(failure)
+    if failure == "close":
+        kubernetes[0].close.side_effect = error
+    else:
+        monkeypatch.setattr(f"spark_on_k8s.api.main.{failure}", mock.AsyncMock(side_effect=error))
+
+    with pytest.raises(RuntimeError, match=failure), TestClient(app):
+        pass
+
+    kubernetes[0].close.assert_awaited_once_with()
+    http[0].aclose.assert_awaited_once_with()
+    assert KubernetesClientSingleton._client is None
+    assert AsyncHttpClientSingleton._client is None

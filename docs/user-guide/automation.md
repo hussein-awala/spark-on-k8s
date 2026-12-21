@@ -182,8 +182,8 @@ spark-on-k8s job submit job.yaml --profile production \
   --receipt-file run.json --output json > result.json
 ```
 
-The file contains `schema_version: 1` and `run` with namespace, application ID,
-driver name and Kubernetes UID. Use its namespace and application ID with
+The file contains `schema_version` (the JSON integer `1`) and `run` with namespace,
+application ID, driver name and Kubernetes UID. Use its namespace and application ID with
 `app wait` to resume observation from another process using the same cluster.
 Receipts contain no credentials, kubeconfig or cluster endpoint. Select the
 correct cluster explicitly; a receipt is an identity, not authorization.

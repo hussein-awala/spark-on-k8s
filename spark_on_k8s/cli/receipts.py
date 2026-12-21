@@ -51,7 +51,11 @@ def read_receipt(path: Path) -> RunHandle:
     if len(data) > 65536:
         raise ValueError("Run receipt exceeds 64 KiB")
     document = json.loads(data)
-    if not isinstance(document, dict) or document.get("schema_version") != 1:
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schema_version")) is not int
+        or document["schema_version"] != 1
+    ):
         raise ValueError("Expected a version 1 run receipt")
     run = document.get("run")
     fields = {"namespace", "app_id", "driver_pod", "driver_uid"}

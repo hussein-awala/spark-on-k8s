@@ -171,6 +171,37 @@ def test_pyhive_wrapper_preserves_numeric_precision_and_fetch_limit():
     raw.cursor.return_value.fetchone.assert_called_once_with()
 
 
+@pytest.mark.parametrize(
+    "names, expected",
+    [
+        (["id", "id", "id_2"], ("id", "id_3", "id_2")),
+        (["id", "id_2", "id"], ("id", "id_2", "id_3")),
+        (["id", "id", "id_2", "id", "id_3"], ("id", "id_4", "id_2", "id_5", "id_3")),
+        (["id", "id"], ("id", "id_2")),
+    ],
+)
+def test_result_columns_preserve_explicit_aliases_and_all_values(names, expected):
+    cursor = Mock()
+    cursor.description = [(name,) for name in names]
+    values = tuple(range(1, len(names) + 1))
+    cursor.fetchall.return_value = [values]
+    result = SparkOnK8SConnectionManager.get_result_from_cursor(cursor, limit=None)
+    assert result.rows[0].values() == values
+    assert result.column_names == expected
+
+
+def test_limited_fetch_keeps_result_aliases_when_cursor_is_exhausted():
+    cursor = Mock()
+    cursor.description = [("id",), ("id",), ("id_2",)]
+    cursor.fetchmany.side_effect = [[(1, 2, 3)], []]
+    first = SparkOnK8SConnectionManager.get_result_from_cursor(cursor, limit=1)
+    last = SparkOnK8SConnectionManager.get_result_from_cursor(cursor, limit=1)
+    assert first.column_names == last.column_names == ("id", "id_3", "id_2")
+    assert first.rows[0].values() == (1, 2, 3)
+    assert not last.rows
+    assert cursor.description == [("id",), ("id",), ("id_2",)]
+
+
 def test_python_models_are_explicitly_rejected():
     adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
     with pytest.raises(DbtRuntimeError, match="SQL models only"):

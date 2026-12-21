@@ -87,6 +87,24 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
         if pending.is_set() or self.owner.cancelled:
             raise DbtRuntimeError("The managed dbt invocation was cancelled")
 
+    @classmethod
+    def process_results(cls, column_names, rows):
+        # dbt builds a dict per row. Reserve every explicit alias before
+        # suffixing duplicates so a generated name cannot overwrite a value.
+        reserved = set(column_names)
+        next_suffix = {}
+        for index, name in enumerate(column_names):
+            if name not in next_suffix:
+                next_suffix[name] = 2
+                continue
+            suffix = next_suffix[name]
+            while f"{name}_{suffix}" in reserved:
+                suffix += 1
+            column_names[index] = f"{name}_{suffix}"
+            reserved.add(column_names[index])
+            next_suffix[name] = suffix + 1
+        return super().process_results(column_names, rows)
+
     def cancel_open(self):
         names = []
         this_connection = self.get_if_exists()

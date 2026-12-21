@@ -124,6 +124,11 @@ class SparkOnK8S(LoggingMixin):
         self.last_submission_phase: str | None = None
         self.app_manager = SparkAppManager(k8s_client_manager=self.k8s_client_manager)
 
+    def _begin_submission(self) -> None:
+        self.last_submitted_run = None
+        self.last_submitted_app_id = None
+        self.last_submission_phase = "preparing"
+
     def submit_run(self, **kwargs) -> RunHandle:
         """Submit using the same arguments as submit_app, returning a structured run identity."""
         if kwargs.get("dry_run"):
@@ -195,6 +200,9 @@ class SparkOnK8S(LoggingMixin):
         """
         from spark_on_k8s.sql import prepare_sql_options
 
+        # SQL file loading and parsing can fail before submit_app receives the options.
+        if not submit_options.get("dry_run"):
+            self._begin_submission()
         return self.submit_app(**prepare_sql_options(sql=sql, sql_file=sql_file, **submit_options))
 
     def diagnose_app(
@@ -389,9 +397,7 @@ class SparkOnK8S(LoggingMixin):
         It does not stop or delete the application. None preserves unlimited waiting.
         """
         if not dry_run:
-            self.last_submitted_run = None
-            self.last_submitted_app_id = None
-            self.last_submission_phase = "preparing"
+            self._begin_submission()
         WaitDeadline(wait_timeout)
         validate_max_runtime(max_runtime)
         if driver_container_name is not None and driver_pod_template is None:

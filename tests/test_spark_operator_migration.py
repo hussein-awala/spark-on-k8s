@@ -421,6 +421,23 @@ def test_cli_json_contract_and_exit_codes(tmp_path):
     assert missing.exit_code == 2
 
 
+def test_invalid_enum_values_do_not_interrupt_other_operator_assessments(tmp_path):
+    invalid = load("pyspark-pi.yaml")
+    invalid["metadata"]["name"] = "invalid"
+    invalid["spec"]["imagePullPolicy"] = [SENTINELS[0]]
+    invalid["spec"]["driver"]["secrets"] = [{"name": "s", "path": "/s", "secretType": {"x": SENTINELS[1]}}]
+    source = tmp_path / "jobs.yaml"
+    source.write_text(yaml.safe_dump_all([invalid, load("pyspark-pi.yaml")]))
+    result = CliRunner().invoke(job_cli, ["assess-operator", str(source), "--output", "json"])
+    assert result.exit_code == 0, result.output
+    assert all(value not in result.stdout for value in SENTINELS)
+    first, second = json.loads(result.stdout)["applications"]
+    assert first["migration_ready"] is False
+    assert findings(first)["spec.imagePullPolicy"]["status"] == "unsupported"
+    assert findings(first)["spec.driver.secrets[0]"]["status"] == "unsupported"
+    assert second["migration_ready"] is True
+
+
 def test_cli_creates_a_missing_draft_directory(tmp_path):
     # The migration guide passes a new directory, as in `--draft-dir drafts/`.
     drafts = tmp_path / "drafts" / "nested"
@@ -773,6 +790,8 @@ INVALID = [
     (spec(driver="x"), "spec.driver"),
     (spec(image=""), "spec.image"),
     (spec(imagePullPolicy="Sometimes"), "spec.imagePullPolicy"),
+    (spec(imagePullPolicy=["Always"]), "spec.imagePullPolicy"),
+    (spec(imagePullPolicy={"policy": "Always"}), "spec.imagePullPolicy"),
     (spec(imagePullSecrets="regcred"), "spec.imagePullSecrets"),
     (spec(mainClass=5), "spec.mainClass"),
     (spec(mainApplicationFile=""), "spec.mainApplicationFile"),
@@ -814,6 +833,8 @@ INVALID = [
     (driver(configMaps=[{"name": "cfg"}]), "spec.driver.configMaps[0]"),
     (driver(secrets="s"), "spec.driver.secrets"),
     (driver(secrets=[{"name": "s", "path": "/s", "secretType": "Other"}]), "spec.driver.secrets[0]"),
+    (driver(secrets=[{"name": "s", "path": "/s", "secretType": ["Generic"]}]), "spec.driver.secrets[0]"),
+    (executor(secrets=[{"name": "s", "path": "/s", "secretType": {}}]), "spec.executor.secrets[0]"),
     (driver(env="A=1"), "spec.driver.env"),
     (driver(env=[{"value": "x"}]), "spec.driver.env[0]"),
     (driver(envVars={"A": 1}), "spec.driver.envVars"),

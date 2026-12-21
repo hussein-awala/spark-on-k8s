@@ -487,7 +487,7 @@ def _pod_field(spec, role, field):
 
 def _choice(target, choices):
     def handler(a, path, value, spec):
-        if value not in choices:
+        if not isinstance(value, str) or value not in choices:
             return a.invalid(path, f"one of {', '.join(sorted(choices))}")
         a.assign(path, [(target, value)])
 
@@ -982,6 +982,7 @@ def _pod_secrets(a, path, value, context):
             or set(item) - {"name", "path", "secretType"}
             or not _text(item.get("name"))
             or not _text(item.get("path"))
+            or not isinstance(kind, str)
             or kind not in {"Generic", "GCPServiceAccount", "HadoopDelegationToken"}
         ):
             a.invalid(item_path, "an object with name, path and an optional supported secretType")

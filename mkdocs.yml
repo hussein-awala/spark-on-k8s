@@ -68,6 +68,8 @@ plugins:
             show_source: true
   - git-revision-date-localized:
       fallback_to_build_date: true
+      # helm-mkdocs generates these pages outside the Git history.
+      exclude: ["helm-chart/*"]
   - mike:
       alias_type: symlink
       redirect_template: null

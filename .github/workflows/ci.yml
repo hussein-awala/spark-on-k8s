@@ -393,9 +393,9 @@ jobs:
           test -s coverage-data/.coverage.core-api
           test -s coverage-data/.coverage.airflow-3.4.0
           test -s coverage-data/.coverage.airflow-2.11.2
-          uv tool run --from coverage==7.17.2 coverage combine coverage-data
-          uv tool run --from coverage==7.17.2 coverage report
-          uv tool run --from coverage==7.17.2 coverage xml
+          uv tool run --from coverage==7.18.0 coverage combine coverage-data
+          uv tool run --from coverage==7.18.0 coverage report
+          uv tool run --from coverage==7.18.0 coverage xml
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

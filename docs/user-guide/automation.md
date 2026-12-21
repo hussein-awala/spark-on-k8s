@@ -46,11 +46,15 @@ a confirmed driver UID immediately after receiving its creation response. Result
 include `submission_phase` (`preparing`, `creating_resources`, `driver_created`,
 `resources_created`) so a later owner-reference or Service failure can still return
 the known driver identity. If creation itself has an ambiguous transport result,
-no confirmed receipt is invented. Inspect the cluster before retrying. When the API
-server definitively rejects the driver Pod or a ConfigMap (a 4xx response other
-than 408), the client deletes only the Secret and ConfigMaps it created earlier in
-that submission, using their creation UIDs as preconditions. Server errors, timeouts
-and interruptions keep them because the driver may exist.
+no confirmed receipt is invented. Inspect the cluster before retrying.
+
+If a ConfigMap request fails before the client requests a driver Pod, the client
+rolls back earlier Secret and ConfigMap creations from that submission. It uses
+the confirmed creation UIDs as deletion preconditions. A ConfigMap whose response
+was lost may still exist. Once the client requests the driver, it rolls back only
+on a definitive rejection (a 4xx response other than 408). Server errors, timeouts
+and interruptions during driver creation leave the resources in place because
+the driver may exist.
 
 `--timeout` takes positive, finite seconds and requires a wait or log waiter on
 submission. It limits observation after submission, including a running job and

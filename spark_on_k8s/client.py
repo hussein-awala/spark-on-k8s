@@ -757,6 +757,12 @@ class SparkOnK8S(LoggingMixin):
                 for configmap in application_configmaps_volumes:
                     response = api.create_namespaced_config_map(namespace=namespace, body=configmap)
                     created.append(("config_map", configmap.metadata.name, response))
+            except Exception as error:
+                # No driver creation was attempted. Even if this request timed out, the
+                # earlier, confirmed creations have no driver to own them.
+                self._delete_unowned_resources(api, namespace, created, error, should_print)
+                raise
+            try:
                 pod = api.create_namespaced_pod(
                     namespace=namespace,
                     body=pod,
@@ -843,7 +849,7 @@ class SparkOnK8S(LoggingMixin):
         error: Exception,
         should_print: bool,
     ) -> None:
-        """Delete objects created by a submission whose driver was definitively rejected.
+        """Delete objects when driver creation was never attempted or was definitively rejected.
 
         Only objects whose creation response carried a UID are deleted, with that UID as a
         precondition so a replacement is never removed. Rollback failures are attached to the
@@ -869,15 +875,15 @@ class SparkOnK8S(LoggingMixin):
                     if isinstance(cleanup_error, k8s.ApiException)
                     else type(cleanup_error).__name__
                 )
-                error.add_note(f"Could not delete {description} (uid {uid}) after the rejection: {reason}")
+                error.add_note(f"Could not delete {description} (uid {uid}) during rollback: {reason}")
                 self.log(
-                    msg=f"Could not delete {description} created for the rejected driver: {reason}",
+                    msg=f"Could not delete {description} during rollback: {reason}",
                     level=logging.WARNING,
                     should_print=should_print,
                 )
             else:
                 self.log(
-                    msg=f"Deleted {description} created for the rejected driver",
+                    msg=f"Deleted {description} during rollback",
                     level=logging.INFO,
                     should_print=should_print,
                 )

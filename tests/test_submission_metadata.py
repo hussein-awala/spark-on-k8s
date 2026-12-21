@@ -128,12 +128,13 @@ def test_rejected_driver_deletes_only_resources_created_by_the_same_submission(s
 @pytest.mark.parametrize(
     "failure",
     [
+        ApiException(status=408, reason="Timeout"),
         ApiException(status=500, reason="Internal error"),
         ApiException(status=504, reason="Timeout"),
         MaxRetryError(None, "/api/v1/namespaces/spark/pods", ReadTimeoutError(None, "/", "read timed out")),
         KeyboardInterrupt(),
     ],
-    ids=["500", "504", "transport-timeout", "interrupted"],
+    ids=["408", "500", "504", "transport-timeout", "interrupted"],
 )
 def test_ambiguous_driver_creation_keeps_resources_the_driver_may_use(failure):
     api = mock.Mock()
@@ -147,25 +148,35 @@ def test_ambiguous_driver_creation_keeps_resources_the_driver_may_use(failure):
     api.delete_namespaced_pod.assert_not_called()
 
 
-def test_rejected_configmap_keeps_the_existing_object_and_removes_earlier_creations():
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ApiException(status=408, reason="Timeout"),
+        ApiException(status=409, reason="AlreadyExists"),
+        ApiException(status=503, reason="Unavailable"),
+        MaxRetryError(None, "/", ReadTimeoutError(None, "/", "read timed out")),
+    ],
+    ids=["408", "409", "503", "transport-timeout"],
+)
+def test_configmap_creation_failure_rolls_back_prior_creations_before_any_driver_request(failure):
     api = mock.Mock()
-    conflict = ApiException(status=409, reason="AlreadyExists")
     api.create_namespaced_config_map.side_effect = [
         k8s.V1ConfigMap(metadata=k8s.V1ObjectMeta(name="job-0", uid="job-0-uid")),
-        conflict,
+        failure,
     ]
 
-    with pytest.raises(ApiException) as raised:
+    with pytest.raises(type(failure)) as raised:
         _submit_with_created_resources(api)
 
-    assert raised.value is conflict
+    assert raised.value is failure
+    api.create_namespaced_pod.assert_not_called()
     api.delete_namespaced_secret.assert_called_once_with(
         name="job", namespace="spark", body=_uid_delete("secret-uid")
     )
+    # The second ConfigMap may exist, but its identity was never confirmed.
     api.delete_namespaced_config_map.assert_called_once_with(
         name="job-0", namespace="spark", body=_uid_delete("job-0-uid")
     )
-    api.create_namespaced_pod.assert_not_called()
 
 
 def test_failed_rollback_preserves_the_rejection_and_continues_with_other_resources():

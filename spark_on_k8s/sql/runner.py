@@ -95,5 +95,11 @@ if __name__ == "__main__":
     try:
         sql_commands = read_sql_file(sql_file_path)
         execute_sql_commands(_spark_session, sql_commands, read_locations(sql_file_path))
-    finally:
+    except BaseException:
+        try:
+            _spark_session.stop()
+        except Exception:
+            logger.warning("Spark session shutdown also failed.")
+        raise
+    else:
         _spark_session.stop()

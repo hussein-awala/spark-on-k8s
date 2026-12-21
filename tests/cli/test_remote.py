@@ -283,6 +283,32 @@ def test_client_rejects_unbounded_or_invalid_deadlines(timeout):
         RemoteClient("https://example.com", TOKEN, timeout=timeout)
 
 
+@pytest.mark.parametrize("operation", ["plan", "submit"])
+@pytest.mark.parametrize(
+    "section",
+    [
+        {"profiles": {"production": {"spec": {"namespace": "prod"}}}},
+        {"profiles": {}},
+        {"kubernetes": {}},
+        {"profiles": {}, "spec": {**DOCUMENT["spec"], "driver_pod_template": "missing.yaml"}},
+    ],
+)
+def test_remote_cli_rejects_job_sections_unsupported_by_the_api(tmp_path, monkeypatch, operation, section):
+    from unittest.mock import Mock
+
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(DOCUMENT | section))
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", TOKEN)
+    request = Mock(return_value=RECEIPT)
+    monkeypatch.setattr(RemoteClient, "request", request)
+    result = CliRunner().invoke(remote_cli, [operation, str(file), "--api-url", "https://example.test"])
+    assert result.exit_code == 2, result.output
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "invalid_request"
+    assert ("profiles" if "profiles" in section else "kubernetes") in error["message"].lower()
+    request.assert_not_called()
+
+
 def test_remote_cli_rejects_local_credentials_before_sending(http_server, tmp_path, monkeypatch):
     url, _, requests = http_server
     file = tmp_path / "job.json"

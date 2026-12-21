@@ -6,7 +6,7 @@ from pathlib import Path
 
 import click
 
-from spark_on_k8s.jobs import API_VERSION, JobSpec
+from spark_on_k8s.jobs import JobSpec
 from spark_on_k8s.remote import RemoteClient, RemoteError
 
 
@@ -56,17 +56,11 @@ def _execute(operation, file, api_url, token_file, timeout, output):
         else:
             token = os.environ.get("SPARK_ON_K8S_API_TOKEN", "")
         client = RemoteClient(api_url, token, timeout=timeout)
-        job = JobSpec.from_file(file)
-        if job.kubernetes:
-            raise ValueError(
-                "Remote jobs cannot supply Kubernetes credentials; the server selects its credentials."
-            )
-        document = {
-            "apiVersion": API_VERSION,
-            "kind": "SparkJob",
-            "metadata": {"name": job.name},
-            "spec": job.spec,
-        }
+        # Inspect the original job before profile selection or local file resolution.
+        _, document = JobSpec._read_file(file)
+        if isinstance(document, dict) and ("profiles" in document or "kubernetes" in document):
+            raise ValueError("Remote jobs cannot select profiles or Kubernetes credentials.")
+        JobSpec.from_mapping(document)
         result = client.request(operation, document)
     except KeyboardInterrupt:
         code, error = (

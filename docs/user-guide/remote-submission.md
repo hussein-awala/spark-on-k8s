@@ -17,8 +17,11 @@ Install the `api` extra and configure the server's Kubernetes credentials as usu
 cannot supply a kubeconfig, context, client configuration or cluster endpoint.
 Create a random token, store it in a restricted file or Kubernetes Secret, and mount a policy
 file. Do not commit either deployment credentials or tokens to source control.
+Include every policy namespace in the API's scope. The example policy below uses
+only `analytics`. If you also enable run history, include its namespaces in the same list.
 
 ```bash
+export SPARK_ON_K8S_API_NAMESPACES=analytics
 export SPARK_ON_K8S_SUBMISSION_ENABLED=true
 export SPARK_ON_K8S_SUBMISSION_TOKEN_FILE=/run/secrets/submission-token
 export SPARK_ON_K8S_SUBMISSION_POLICY_FILE=/etc/spark-on-k8s/submission-policy.json

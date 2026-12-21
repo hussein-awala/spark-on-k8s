@@ -31,10 +31,29 @@ def test_sql_statement_boundaries(sql, expected):
     assert runner.is_file() and runner.parent.name == "sql"
 
 
-@pytest.mark.parametrize("sql", ["", " ", "-- only a comment;", "/* no query */; ;"])
+@pytest.mark.parametrize(
+    "sql", ["", " ", "-- only a comment;", "/* no query */; ;", "/* empty */; -- only", "; -- empty"]
+)
 def test_empty_submission_is_rejected(sql):
     with pytest.raises(ValueError, match="at least one statement"):
         prepare_sql_configmap(sql)
+
+
+def test_empty_delimiters_do_not_change_query_text_or_statement_locations():
+    sql = "; -- empty\nSELECT /*+ REPARTITION(1) */ ';';\n/* empty */; -- trailing"
+    sources = prepare_sql_configmap(sql)["sources"]
+    assert json.loads(sources[1]["text"]) == ["SELECT /*+ REPARTITION(1) */ ';'"]
+    assert json.loads(sources[2]["text"])["statements"] == [{"statement": 1, "line": 2}]
+
+
+def test_skipped_sql_comment_cannot_supply_the_next_query_location():
+    sql = "; -- SELECT 1\nSELECT 1;\nSELECT 1;"
+    sources = prepare_sql_configmap(sql)["sources"]
+    assert json.loads(sources[1]["text"]) == ["SELECT 1", "SELECT 1"]
+    assert json.loads(sources[2]["text"])["statements"] == [
+        {"statement": 1, "line": 2},
+        {"statement": 2, "line": 3},
+    ]
 
 
 def test_missing_optional_parser_has_actionable_message(monkeypatch):
@@ -264,8 +283,9 @@ def test_preparation_preserves_notset_identity_for_default_resolution():
     assert len(prepared["driver_ephemeral_configmaps_volumes"]) == 1
 
 
-def test_empty_sql_compatibility_mode_preserves_airflow_noop():
-    configmap = prepare_sql_configmap("/* only comments */;", allow_empty=True)
+@pytest.mark.parametrize("sql", ["/* only comments */;", "/* only comments */; -- still empty"])
+def test_empty_sql_compatibility_mode_preserves_airflow_noop(sql):
+    configmap = prepare_sql_configmap(sql, allow_empty=True)
     assert json.loads(configmap["sources"][1]["text"]) == []
 
 

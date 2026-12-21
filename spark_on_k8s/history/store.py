@@ -263,8 +263,11 @@ class RunStore:
             items.append(item)
         return {"schema_version": 1, "items": items, "next_cursor": next_cursor}
 
-    def health(self):
+    def health(self, *, check_runs=False):
         with self.connection() as db:
+            if check_runs:
+                # A fresh collection timestamp can outlive access to the recorded rows.
+                db.execute("SELECT uid FROM runs LIMIT 1").fetchone()
             return {row["namespace"]: dict(row) for row in db.execute("SELECT * FROM collection")}
 
     def counts(self):

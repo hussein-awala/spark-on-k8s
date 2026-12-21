@@ -345,6 +345,17 @@ def test_unavailable_database_returns_generic_history_and_metrics_errors(api):
     assert response.json()["detail"]["code"] == "history_unavailable"
     assert str(store.path) not in response.text
     assert client.get("/metrics").status_code == 503
+    # The last collection is still fresh, but the server cannot read the recorded runs.
+    response = client.get("/ready")
+    assert response.status_code == 503 and response.json() == {"status": "not_ready"}
+    assert client.head("/ready").status_code == 503
+
+
+def test_readiness_accepts_an_empty_runs_table(api):
+    client, store, *_ = api
+    with sqlite3.connect(store.path) as db:
+        db.execute("DELETE FROM runs")
+    assert client.get("/ready").json() == {"status": "ready"}
 
 
 def test_disabled_history_and_metrics_do_not_create_a_store(monkeypatch):

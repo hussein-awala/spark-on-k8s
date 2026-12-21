@@ -156,7 +156,7 @@ async def _check_ready():
     if not settings.enabled:
         return []
     try:
-        health = await asyncio.to_thread(_store().health)
+        health = await asyncio.to_thread(_store().health, check_runs=True)
     except Exception as error:
         raise NotReady("the run-history store is unavailable") from error
     now = time.time()

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="097dec00ececb7a72805a290809918e472de0d35">
+    <meta name="documentation-source" content="e761c77de44bc3f1c0937c3edd3b885eda23809a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/097dec00ececb7a72805a290809918e472de0d35"><code>097dec00ecec</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e761c77de44bc3f1c0937c3edd3b885eda23809a"><code>e761c77de44b</code></a>.
   
 
           </div>
@@ -3564,17 +3564,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#spark_on_k8s.cli.automation.is_transport_timeout" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        is_transport_timeout
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#spark_on_k8s.cli.automation.report_warnings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5599,17 +5588,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#spark_on_k8s.cli.automation.is_transport_timeout" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        is_transport_timeout
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#spark_on_k8s.cli.automation.report_warnings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5705,7 +5683,12 @@ A timeout limits observation after submission, never deletes the application.</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/automation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">122</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">117</span>
+<span class="normal">118</span>
+<span class="normal">119</span>
+<span class="normal">120</span>
+<span class="normal">121</span>
+<span class="normal">122</span>
 <span class="normal">123</span>
 <span class="normal">124</span>
 <span class="normal">125</span>
@@ -5784,12 +5767,7 @@ A timeout limits observation after submission, never deletes the application.</p
 <span class="normal">198</span>
 <span class="normal">199</span>
 <span class="normal">200</span>
-<span class="normal">201</span>
-<span class="normal">202</span>
-<span class="normal">203</span>
-<span class="normal">204</span>
-<span class="normal">205</span>
-<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">execute_submission</span><span class="p">(</span>
+<span class="normal">201</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">execute_submission</span><span class="p">(</span>
     <span class="n">spark_client</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">output</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"text"</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">receipt_file</span><span class="o">=</span><span class="kc">None</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Submit and observe a run using the CLI v1 output and exit-code contract.</span>
@@ -5896,7 +5874,12 @@ A timeout limits observation after submission, never deletes the application.</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/automation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 71</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 66</span>
+<span class="normal"> 67</span>
+<span class="normal"> 68</span>
+<span class="normal"> 69</span>
+<span class="normal"> 70</span>
+<span class="normal"> 71</span>
 <span class="normal"> 72</span>
 <span class="normal"> 73</span>
 <span class="normal"> 74</span>
@@ -5939,12 +5922,7 @@ A timeout limits observation after submission, never deletes the application.</p
 <span class="normal">111</span>
 <span class="normal">112</span>
 <span class="normal">113</span>
-<span class="normal">114</span>
-<span class="normal">115</span>
-<span class="normal">116</span>
-<span class="normal">117</span>
-<span class="normal">118</span>
-<span class="normal">119</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
+<span class="normal">114</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">execution</span><span class="p">(</span><span class="n">operation</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">output</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Keep JSON stdout to one versioned document, including runtime failures."""</span>
     <span class="n">result</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"schema_version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"operation"</span><span class="p">:</span> <span class="n">operation</span><span class="p">,</span> <span class="s2">"namespace"</span><span class="p">:</span> <span class="n">namespace</span><span class="p">,</span> <span class="s2">"error"</span><span class="p">:</span> <span class="kc">None</span><span class="p">}</span>
@@ -6002,35 +5980,6 @@ A timeout limits observation after submission, never deletes the application.</p
 <div class="doc doc-object doc-function">
 
 
-<h2 id="spark_on_k8s.cli.automation.is_transport_timeout" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">is_transport_timeout</span><span class="p">(</span><span class="n">error</span><span class="p">)</span></code>
-
-<a href="#spark_on_k8s.cli.automation.is_transport_timeout" class="headerlink" title="Permanent link">&para;</a></h2>
-
-
-    <div class="doc doc-contents ">
-
-        <p>Kubernetes request timeouts arrive wrapped in MaxRetryError; refused connections are not timeouts.</p>
-
-
-            <details class="mkdocstrings-source">
-              <summary>Source code in <code>spark_on_k8s/cli/automation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">52</span>
-<span class="normal">53</span>
-<span class="normal">54</span>
-<span class="normal">55</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">is_transport_timeout</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="ne">BaseException</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Kubernetes request timeouts arrive wrapped in MaxRetryError; refused connections are not timeouts."""</span>
-    <span class="n">reason</span> <span class="o">=</span> <span class="n">error</span><span class="o">.</span><span class="n">reason</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="n">MaxRetryError</span><span class="p">)</span> <span class="k">else</span> <span class="n">error</span>
-    <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reason</span><span class="p">,</span> <span class="n">HTTPTimeoutError</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reason</span><span class="p">,</span> <span class="n">NewConnectionError</span><span class="p">)</span>
-</code></pre></div></td></tr></table></div>
-            </details>
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
 <h2 id="spark_on_k8s.cli.automation.report_warnings" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">report_warnings</span><span class="p">(</span><span class="n">warnings</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span></code>
 
@@ -6044,11 +5993,11 @@ A timeout limits observation after submission, never deletes the application.</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/automation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">58</span>
-<span class="normal">59</span>
-<span class="normal">60</span>
-<span class="normal">61</span>
-<span class="normal">62</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">report_warnings</span><span class="p">(</span><span class="n">warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span> <span class="n">output</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">53</span>
+<span class="normal">54</span>
+<span class="normal">55</span>
+<span class="normal">56</span>
+<span class="normal">57</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">report_warnings</span><span class="p">(</span><span class="n">warnings</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span> <span class="n">output</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Advisory warnings never change exit codes; JSON results carry them in ``warnings``."""</span>
     <span class="k">if</span> <span class="n">output</span> <span class="o">==</span> <span class="s2">"text"</span><span class="p">:</span>
         <span class="k">for</span> <span class="n">warning</span> <span class="ow">in</span> <span class="n">warnings</span><span class="p">:</span>
@@ -6075,8 +6024,7 @@ A timeout limits observation after submission, never deletes the application.</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/automation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">25</span>
-<span class="normal">26</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">26</span>
 <span class="normal">27</span>
 <span class="normal">28</span>
 <span class="normal">29</span>
@@ -6090,7 +6038,8 @@ A timeout limits observation after submission, never deletes the application.</p
 <span class="normal">37</span>
 <span class="normal">38</span>
 <span class="normal">39</span>
-<span class="normal">40</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
+<span class="normal">40</span>
+<span class="normal">41</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">text_command_errors</span><span class="p">():</span>
 <span class="w">    </span><span class="sd">"""End a text-only command with one `Error:` line and exit code 1 instead of a traceback."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">kubernetes.client</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApiException</span>
@@ -6139,7 +6088,7 @@ A timeout limits observation after submission, never deletes the application.</p
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 13:05:38 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 13:39:28 UTC">December 21, 2026</span>
   </span>
 
     

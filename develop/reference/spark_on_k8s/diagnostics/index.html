@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="097dec00ececb7a72805a290809918e472de0d35">
+    <meta name="documentation-source" content="e761c77de44bc3f1c0937c3edd3b885eda23809a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/097dec00ececb7a72805a290809918e472de0d35"><code>097dec00ecec</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e761c77de44bc3f1c0937c3edd3b885eda23809a"><code>e761c77de44b</code></a>.
   
 
           </div>
@@ -2295,6 +2295,17 @@
     <span class="md-ellipsis">
       
         collect_diagnosis_async
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#spark_on_k8s.diagnostics.diagnostic_request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        diagnostic_request
       
     </span>
   </a>
@@ -6083,6 +6094,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#spark_on_k8s.diagnostics.diagnostic_request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        diagnostic_request
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#spark_on_k8s.diagnostics.validate_target" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7012,19 +7034,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/diagnostics.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">342</span>
-<span class="normal">343</span>
-<span class="normal">344</span>
-<span class="normal">345</span>
-<span class="normal">346</span>
-<span class="normal">347</span>
-<span class="normal">348</span>
-<span class="normal">349</span>
-<span class="normal">350</span>
-<span class="normal">351</span>
-<span class="normal">352</span>
-<span class="normal">353</span>
-<span class="normal">354</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">354</span>
 <span class="normal">355</span>
 <span class="normal">356</span>
 <span class="normal">357</span>
@@ -7048,7 +7058,23 @@
 <span class="normal">375</span>
 <span class="normal">376</span>
 <span class="normal">377</span>
-<span class="normal">378</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">collect_diagnosis</span><span class="p">(</span><span class="n">api</span><span class="p">,</span> <span class="n">driver</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">pod_limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">event_limit</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Diagnosis</span><span class="p">:</span>
+<span class="normal">378</span>
+<span class="normal">379</span>
+<span class="normal">380</span>
+<span class="normal">381</span>
+<span class="normal">382</span>
+<span class="normal">383</span>
+<span class="normal">384</span>
+<span class="normal">385</span>
+<span class="normal">386</span>
+<span class="normal">387</span>
+<span class="normal">388</span>
+<span class="normal">389</span>
+<span class="normal">390</span>
+<span class="normal">391</span>
+<span class="normal">392</span>
+<span class="normal">393</span>
+<span class="normal">394</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">collect_diagnosis</span><span class="p">(</span><span class="n">api</span><span class="p">,</span> <span class="n">driver</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">pod_limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">event_limit</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Diagnosis</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Collect at most one executor page and one event page per inspected pod."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">kubernetes.client</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApiException</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">urllib3.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="ne">TimeoutError</span> <span class="k">as</span> <span class="n">HTTPTimeoutError</span>
@@ -7057,8 +7083,10 @@
     <span class="n">report</span> <span class="o">=</span> <span class="n">_report</span><span class="p">(</span><span class="n">driver</span><span class="p">,</span> <span class="n">namespace</span><span class="p">)</span>
     <span class="n">pods</span> <span class="o">=</span> <span class="p">[</span><span class="n">driver</span><span class="p">]</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">response</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">list_namespaced_pod</span><span class="p">(</span>
-            <span class="o">**</span><span class="n">_executor_options</span><span class="p">(</span><span class="n">driver</span><span class="p">,</span> <span class="n">report</span><span class="p">,</span> <span class="n">pod_limit</span><span class="p">),</span> <span class="o">**</span><span class="n">deadline</span><span class="o">.</span><span class="n">request_options</span><span class="p">()</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="n">diagnostic_request</span><span class="p">(</span>
+            <span class="n">api</span><span class="o">.</span><span class="n">list_namespaced_pod</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">_executor_options</span><span class="p">(</span><span class="n">driver</span><span class="p">,</span> <span class="n">report</span><span class="p">,</span> <span class="n">pod_limit</span><span class="p">),</span>
+            <span class="o">**</span><span class="n">deadline</span><span class="o">.</span><span class="n">request_options</span><span class="p">(),</span>
         <span class="p">)</span>
         <span class="n">pods</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">_owned_executors</span><span class="p">(</span><span class="n">driver</span><span class="p">,</span> <span class="n">response</span><span class="p">,</span> <span class="n">report</span><span class="p">))</span>
     <span class="k">except</span> <span class="p">(</span><span class="n">ApiException</span><span class="p">,</span> <span class="ne">TimeoutError</span><span class="p">,</span> <span class="n">HTTPTimeoutError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
@@ -7073,8 +7101,10 @@
         <span class="k">try</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">uid</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Pod UID is unavailable"</span><span class="p">)</span>
-            <span class="n">response</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">list_namespaced_event</span><span class="p">(</span>
-                <span class="o">**</span><span class="n">_event_options</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">event_limit</span><span class="p">),</span> <span class="o">**</span><span class="n">deadline</span><span class="o">.</span><span class="n">request_options</span><span class="p">()</span>
+            <span class="n">response</span> <span class="o">=</span> <span class="n">diagnostic_request</span><span class="p">(</span>
+                <span class="n">api</span><span class="o">.</span><span class="n">list_namespaced_event</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">_event_options</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">event_limit</span><span class="p">),</span>
+                <span class="o">**</span><span class="n">deadline</span><span class="o">.</span><span class="n">request_options</span><span class="p">(),</span>
             <span class="p">)</span>
         <span class="k">except</span> <span class="p">(</span><span class="n">ApiException</span><span class="p">,</span> <span class="ne">TimeoutError</span><span class="p">,</span> <span class="n">HTTPTimeoutError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
             <span class="n">_incomplete</span><span class="p">(</span>
@@ -7111,23 +7141,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/diagnostics.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">381</span>
-<span class="normal">382</span>
-<span class="normal">383</span>
-<span class="normal">384</span>
-<span class="normal">385</span>
-<span class="normal">386</span>
-<span class="normal">387</span>
-<span class="normal">388</span>
-<span class="normal">389</span>
-<span class="normal">390</span>
-<span class="normal">391</span>
-<span class="normal">392</span>
-<span class="normal">393</span>
-<span class="normal">394</span>
-<span class="normal">395</span>
-<span class="normal">396</span>
-<span class="normal">397</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">397</span>
 <span class="normal">398</span>
 <span class="normal">399</span>
 <span class="normal">400</span>
@@ -7148,7 +7162,23 @@
 <span class="normal">415</span>
 <span class="normal">416</span>
 <span class="normal">417</span>
-<span class="normal">418</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">collect_diagnosis_async</span><span class="p">(</span>
+<span class="normal">418</span>
+<span class="normal">419</span>
+<span class="normal">420</span>
+<span class="normal">421</span>
+<span class="normal">422</span>
+<span class="normal">423</span>
+<span class="normal">424</span>
+<span class="normal">425</span>
+<span class="normal">426</span>
+<span class="normal">427</span>
+<span class="normal">428</span>
+<span class="normal">429</span>
+<span class="normal">430</span>
+<span class="normal">431</span>
+<span class="normal">432</span>
+<span class="normal">433</span>
+<span class="normal">434</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">collect_diagnosis_async</span><span class="p">(</span>
     <span class="n">api</span><span class="p">,</span> <span class="n">driver</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">pod_limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">event_limit</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">10</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Diagnosis</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Async transport for the same classifier and bounded collection policy."""</span>
@@ -7186,6 +7216,47 @@
             <span class="p">)</span>
         <span class="n">_record</span><span class="p">(</span><span class="n">report</span><span class="p">,</span> <span class="n">pod</span><span class="p">,</span> <span class="n">response</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">report</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="spark_on_k8s.diagnostics.diagnostic_request" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">diagnostic_request</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+
+<a href="#spark_on_k8s.diagnostics.diagnostic_request" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Treat a timed-out final retry like a direct timeout during evidence collection.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>spark_on_k8s/diagnostics.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">342</span>
+<span class="normal">343</span>
+<span class="normal">344</span>
+<span class="normal">345</span>
+<span class="normal">346</span>
+<span class="normal">347</span>
+<span class="normal">348</span>
+<span class="normal">349</span>
+<span class="normal">350</span>
+<span class="normal">351</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">diagnostic_request</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Treat a timed-out final retry like a direct timeout during evidence collection."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">urllib3.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">MaxRetryError</span>
+
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">request</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">MaxRetryError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">is_transport_timeout</span><span class="p">(</span><span class="n">error</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TimeoutError</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+        <span class="k">raise</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -7250,7 +7321,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 13:05:37 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 13:39:28 UTC">December 21, 2026</span>
   </span>
 
     

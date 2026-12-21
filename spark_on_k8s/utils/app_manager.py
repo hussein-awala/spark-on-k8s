@@ -103,7 +103,7 @@ class SparkAppManager(LoggingMixin):
             SparkAppStatus: App status.
 
         Raises:
-            ValueError: If neither pod_name nor app_id is provided.
+            ValueError: If neither identifier is provided or the app ID matches multiple drivers.
             ApiException: If no matching pod exists (404), or the Kubernetes request fails.
         """
 
@@ -119,12 +119,12 @@ class SparkAppManager(LoggingMixin):
             else:
                 pods = _client.list_namespaced_pod(
                     namespace=namespace,
-                    label_selector=f"spark-app-id={app_id}",
+                    label_selector=driver_pod_selector(app_id),
                     **({"_request_timeout": request_timeout} if request_timeout is not None else {}),
                 ).items
                 if not pods:
                     raise ApiException(status=404, reason=f"No pods found for app {app_id}")
-                _pod = pods[0]
+                _pod = select_driver_pod(pods, app_id)
             return get_app_status(_pod)
 
         if client is None:

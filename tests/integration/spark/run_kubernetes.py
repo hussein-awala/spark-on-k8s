@@ -168,6 +168,10 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     pod = api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT)
     assert pod.metadata.uid == run.driver_uid
     assert observer.app_manager.app_status(namespace=namespace, pod_name=pod_name).value == pod.status.phase
+    by_id = observer.app_manager.app_status(
+        namespace=namespace, app_id=run.app_id, request_timeout=REQUEST_TIMEOUT
+    )
+    assert by_id.value == pod.status.phase
     logs = read_logs(api, namespace, pod_name, container="driver")
     (args.artifacts / f"{scenario}.log").write_text(logs)
     executors = owned_executors(api, namespace, pod.metadata.uid)

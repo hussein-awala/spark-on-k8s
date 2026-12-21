@@ -83,6 +83,22 @@ def test_missing_running_pod_is_not_failed_and_reappearance_clears_missing(datab
     assert store.list_runs()["items"][0]["status"] == "Succeeded"
 
 
+def test_later_observation_fills_in_missing_creation_time_once(database):
+    store, clock, lease = database
+    initial = {**record(status="Succeeded"), "created_at": None}
+    store.snapshot("analytics", [initial], lease)
+    first = store.list_runs()["items"][0]
+    assert first["created_at"] is None
+
+    for created in (record()["created_at"], None, "2026-11-08T12:00:00Z"):
+        clock[0] += 1
+        store.snapshot("analytics", [{**record(), "created_at": created}], lease)
+        row = store.list_runs()["items"][0]
+        assert row["created_at"] == record()["created_at"]
+        assert row["first_seen"] == first["first_seen"]
+        assert row["status"] == "Succeeded"
+
+
 def test_failed_collection_never_marks_existing_records_missing(database):
     store, clock, lease = database
     store.snapshot("analytics", [record()], lease)

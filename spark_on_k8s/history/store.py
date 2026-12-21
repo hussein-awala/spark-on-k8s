@@ -136,14 +136,16 @@ class RunStore:
                 if record["namespace"] != namespace or record["status"] not in STATUSES:
                     raise ValueError("Invalid run metadata")
                 db.execute("INSERT INTO seen VALUES(?)", (record["uid"],))
-                db.execute(
+                result = db.execute(
                     """INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)
                     ON CONFLICT(uid) DO UPDATE SET
-                    app_id=excluded.app_id,name=excluded.name,driver_pod=excluded.driver_pod,
+                    app_id=excluded.app_id,name=excluded.name,
                     image=excluded.image,spark_version=excluded.spark_version,
+                    created_at=COALESCE(runs.created_at,excluded.created_at),
                     status=CASE WHEN runs.status IN ('Succeeded','Failed')
                     THEN runs.status ELSE excluded.status END,
-                    last_seen=excluded.last_seen,disappeared_at=NULL""",
+                    last_seen=excluded.last_seen,disappeared_at=NULL
+                    WHERE runs.namespace=excluded.namespace AND runs.driver_pod=excluded.driver_pod""",
                     tuple(
                         record[key]
                         for key in (
@@ -160,6 +162,8 @@ class RunStore:
                     )
                     + (now, now),
                 )
+                if result.rowcount == 0:
+                    raise ValueError("Driver UID conflicts with the recorded namespace or pod name")
             db.execute(
                 """UPDATE runs SET disappeared_at=? WHERE namespace=? AND disappeared_at IS NULL
                         AND uid NOT IN (SELECT uid FROM seen)""",

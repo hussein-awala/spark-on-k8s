@@ -153,7 +153,7 @@ def test_staleness_is_logged_once_per_transition_without_error_text(setup, caplo
     async def listing(**kwargs):
         if kwargs["namespace"] == "batch" and failing:
             raise k8s.ApiException(status=403, reason="Bearer secret-token denied")
-        return page([pod(namespace=kwargs["namespace"])])
+        return page([pod(uid=kwargs["namespace"], namespace=kwargs["namespace"])])
 
     failing = True
     api.list_namespaced_pod.side_effect = listing
@@ -200,6 +200,31 @@ def test_namespace_skipped_by_the_collection_budget_is_reported_as_not_attempted
         "Run-history collection for namespace analytics is stale: last success never; last error: timeout",
         "Run-history collection for namespace other is stale: last success never; last error: not_attempted",
     ]
+
+
+@pytest.mark.parametrize("conflict", ["namespace", "driver_pod"])
+def test_conflicting_uid_rolls_back_the_entire_incoming_snapshot(setup, conflict):
+    collector, api = setup
+    store = collector.store
+    namespace = "batch" if conflict == "namespace" else "analytics"
+    lease = store.acquire("initial", 30)
+    store.snapshot("analytics", [metadata_from_pod(pod("shared"), "analytics")], lease)
+    store.release(lease)
+    before = store.list_runs()["items"]
+    object.__setattr__(collector.settings, "namespaces", (namespace,))
+    new = pod("new", namespace)
+    new.metadata.name = "new-driver"
+    conflicting = pod("shared", namespace, phase="Failed")
+    if conflict == "driver_pod":
+        conflicting.metadata.name = "another-driver"
+    api.list_namespaced_pod.return_value = page([new, conflicting])
+
+    assert asyncio.run(collector.collect_once())
+
+    assert store.list_runs()["items"] == before
+    state = store.health()[namespace]
+    assert state["last_error"] == "invalid_metadata" and state["failures"] == 1
+    assert state["successes"] == (1 if namespace == "analytics" else 0)
 
 
 def test_active_other_worker_prevents_duplicate_polling(setup):

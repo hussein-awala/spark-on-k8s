@@ -437,6 +437,8 @@ class SparkOnK8S(LoggingMixin):
             app_id_suffix = default_app_id_suffix
         if app_waiter is NOTSET:
             app_waiter = Configuration.SPARK_ON_K8S_APP_WAITER
+        if app_waiter not in tuple(SparkAppWait):
+            raise ValueError(f"app_waiter must be one of {', '.join(SparkAppWait)}")
         if image_pull_policy is NOTSET:
             image_pull_policy = Configuration.SPARK_ON_K8S_IMAGE_PULL_POLICY
         if ui_reverse_proxy is NOTSET:

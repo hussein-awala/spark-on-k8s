@@ -1299,3 +1299,34 @@ def test_default_app_id_suffix_uses_utc(monkeypatch):
 
     monkeypatch.setattr(client, "datetime", Clock)
     assert default_app_id_suffix() == "-20261025013000"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("waiter", ["logs", "Wait", "", None, []])
+def test_invalid_app_waiter_is_rejected_before_submission(waiter, dry_run):
+    clients = mock.MagicMock()
+    spark = SparkOnK8S(k8s_client_manager=clients)
+
+    with pytest.raises(ValueError, match="app_waiter must be one of"):
+        spark.submit_app(
+            image="spark:test",
+            app_path="local:///app.py",
+            app_waiter=waiter,
+            dry_run=dry_run,
+        )
+
+    clients.client.assert_not_called()
+    assert spark.last_submitted_run is None
+
+
+def test_invalid_default_app_waiter_does_not_override_an_explicit_choice(monkeypatch):
+    monkeypatch.setattr(client_module.Configuration, "SPARK_ON_K8S_APP_WAITER", "logs")
+    clients = mock.MagicMock()
+    spark = SparkOnK8S(k8s_client_manager=clients)
+    options = {"image": "spark:test", "app_path": "local:///app.py"}
+
+    with pytest.raises(ValueError, match="app_waiter must be one of"):
+        spark.submit_run(**options)
+
+    clients.client.assert_not_called()
+    assert spark.plan_app(**options, app_waiter=client_module.SparkAppWait.NO_WAIT).driver_pod

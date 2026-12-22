@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SnapshotAge } from "./SnapshotAge";
 import { errorMessage } from "./client";
 import type { ConsoleApplication, ConsoleTransport, Diagnosis } from "./types";
@@ -21,9 +21,9 @@ export function Diagnostics({
     !!app.driver_pod &&
     !!app.namespace &&
     !!transport.diagnoseApp;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    const key = `${app.namespace}/${app.app_id}/${app.driver_pod}`;
+    const key = `${app.namespace}/${app.app_id}/${app.driver_pod}/${app.created_at}/${app.driver_logs}/${app.source}`;
     if (identity.current !== key) {
       setReport(null);
       setFetchedAt(null);
@@ -51,8 +51,11 @@ export function Diagnostics({
     return () => controller.abort();
   }, [
     app.app_id,
+    app.created_at,
+    app.driver_logs,
     app.driver_pod,
     app.namespace,
+    app.source,
     supported,
     transport,
     attempt,

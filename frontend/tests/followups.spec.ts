@@ -3,6 +3,10 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { application } from "./data";
 
 const diagnosis = {
+  schema_version: 1,
+  namespace: "analytics",
+  app_id: "report-1",
+  driver_pod: "report-1-driver",
   findings: [],
   inspected_pods: 1,
   inspected_events: 0,
@@ -156,7 +160,7 @@ test("details show fetch age and paused polling; explicit refresh preserves focu
     });
   });
   await page.route("**/diagnostics", (route) =>
-    route.fulfill({ json: { diagnosis } }),
+    route.fulfill({ json: { application: application(), diagnosis } }),
   );
   await page.goto("/tests/fixture.html?history=false&refresh=1");
   await page
@@ -223,7 +227,7 @@ test("details of an application that leaves the list close and resume polling", 
     });
   });
   await page.route("**/diagnostics", (route) =>
-    route.fulfill({ json: { diagnosis } }),
+    route.fulfill({ json: { application: application(), diagnosis } }),
   );
   await page.goto("/tests/fixture.html?history=false&refresh=1");
   await page
@@ -264,7 +268,7 @@ for (const origin of ["row", "dialog"] as const) {
         route.fulfill({ json: { items, next_cursor: null } }),
       );
       await page.route("**/diagnostics", (route) =>
-        route.fulfill({ json: { diagnosis } }),
+        route.fulfill({ json: { application: application(), diagnosis } }),
       );
       await page.routeWebSocket("**/webserver/ws/logs/**", () => {});
       await page.goto("/tests/fixture.html?history=false&embedded=true");
@@ -360,7 +364,7 @@ test("a successful diagnostic snapshot can refresh and stays visible after refre
     route.fulfill(
       fail
         ? { status: 503, json: { detail: { message: "Temporary failure" } } }
-        : { json: { diagnosis } },
+        : { json: { application: application(), diagnosis } },
     ),
   );
   await page.goto("/tests/fixture.html?history=false");

@@ -376,6 +376,24 @@ def test_metric_families_are_single_groups_for_multiple_namespaces(api, monkeypa
     ]
 
 
+@pytest.mark.parametrize("invalid", ["invalid", float("inf"), 253402300800])
+def test_valid_snapshot_repairs_unreadable_last_seen(api, invalid):
+    client, store, lease, *_ = api
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE runs SET last_seen=?", (invalid,))
+
+    observed = store.clock() + 1
+    store.clock = lambda: observed
+    store.snapshot("analytics", [record(phase="Succeeded")], lease)
+
+    response = client.get("/runs/v1")
+    assert response.status_code == 200
+    (item,) = response.json()["items"]
+    assert item["last_seen"] == run_history.timestamp(observed)
+    assert item["status"] == "Succeeded"
+    assert item["disappeared_at"] is None
+
+
 def test_unavailable_database_returns_generic_history_and_metrics_errors(api):
     client, store, _, _, _ = api
     with sqlite3.connect(store.path) as db:

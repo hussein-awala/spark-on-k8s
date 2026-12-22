@@ -71,22 +71,21 @@ def submit(
 
     if (sql is None) == (sql_file is None):
         raise click.UsageError("Provide exactly one of --sql or --file")
-    logs, wait = options.pop("logs"), options.pop("wait")
-    waiter = submission_waiter(wait=wait, logs=logs)
-    options["app_name"] = options.pop("name")
-    for role in ("driver", "executor"):
-        options[f"{role}_resources"] = PodResources(
-            cpu=options.pop(f"{role}_cpu"),
-            memory=options.pop(f"{role}_memory"),
-            memory_overhead=options.pop(f"{role}_memory_overhead"),
-        )
-    options["executor_instances"] = ExecutorInstances(initial=options.pop("executor_initial_instances"))
     try:
+        waiter = submission_waiter(wait=options.pop("wait"), logs=options.pop("logs"))
+        options["app_name"] = options.pop("name")
+        for role in ("driver", "executor"):
+            options[f"{role}_resources"] = PodResources(
+                cpu=options.pop(f"{role}_cpu"),
+                memory=options.pop(f"{role}_memory"),
+                memory_overhead=options.pop(f"{role}_memory_overhead"),
+            )
+        options["executor_instances"] = ExecutorInstances(initial=options.pop("executor_initial_instances"))
         prepared = prepare_sql_options(sql=sql, sql_file=sql_file, app_waiter=waiter, **options)
-    except (ImportError, OSError, ValueError, TypeError):
+        spark_client = SparkOnK8S()
+    except (KeyboardInterrupt, ImportError, OSError, ValueError, TypeError):
         # Preserve the same single-document runtime error format as other submissions.
         with execution("submit", options["namespace"], output) as result:
             result.update(run=None, status=None)
             raise
-    else:
-        execute_submission(SparkOnK8S(), prepared, output=output, timeout=timeout, receipt_file=receipt_file)
+    execute_submission(spark_client, prepared, output=output, timeout=timeout, receipt_file=receipt_file)

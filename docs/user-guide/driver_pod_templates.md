@@ -114,7 +114,12 @@ setting override the client's configured default. Input mappings are not modifie
 | Tolerations | Template entries followed by explicit driver entries, without exact duplicates. |
 | Other pod/container fields | Preserved, including security contexts, affinity, image pull secrets and sidecar settings. |
 
-Lists with duplicate merge keys are rejected rather than resolved by position.
+Lists with duplicate merge keys are rejected. If a generated ConfigMap volume
+name matches a template volume, validation fails before submission. This also
+applies to the ConfigMap for a local executor template. Rename the template volume
+and update its mounts, or give an ephemeral ConfigMap an explicit name to replace
+the volume deliberately.
+
 Server-assigned metadata, owner references, `generateName`, and `status` are not
 accepted. Templates cannot supply annotations in the reserved `spark-on-k8s.io/`
 namespace. Keep that namespace available for project-managed ownership metadata;

@@ -107,6 +107,57 @@ def test_values_reused_from_an_older_release_render_without_new_settings(tmp_pat
     assert {item["kind"] for item in docs} >= NEW_OBJECTS
 
 
+def test_api_port_override_routes_the_service_probes_and_network_policy_to_the_listener(tmp_path):
+    values = {
+        "service": {"port": 80},
+        "env": [{"name": "SPARK_ON_K8S_API_PORT", "value": "9080"}],
+        "networkPolicy": {"enabled": True, "egress": {"enabled": True}},
+    }
+    docs = resources(tmp_path, values)
+    [service] = kinds(docs, "Service")
+    [port] = service["spec"]["ports"]
+    assert port["port"] == 80
+    [container] = api_pod(docs)["spec"]["containers"]
+    [listener] = container["ports"]
+    assert listener["containerPort"] == int(environment(docs)["SPARK_ON_K8S_API_PORT"]) == 9080
+    assert listener["name"] == port["targetPort"] == "http"
+    for probe in ("livenessProbe", "readinessProbe"):
+        assert container[probe]["httpGet"]["port"] == listener["name"]
+    [policy] = kinds(docs, "NetworkPolicy")
+    for rule in (policy["spec"]["ingress"][0], policy["spec"]["egress"][-1]):
+        assert rule["ports"] == [{"port": 9080, "protocol": "TCP"}]
+    [hook] = kinds(docs, "Pod")
+    assert ":80/ready" in hook["spec"]["containers"][0]["args"][-1]
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"valueFrom": {"configMapKeyRef": {"name": "api", "key": "port"}}},
+        {"value": "$(LISTEN_PORT)"},
+    ],
+)
+def test_api_port_from_an_external_source_keeps_the_service_port_as_the_target(tmp_path, setting):
+    override = {"name": "SPARK_ON_K8S_API_PORT", **setting}
+    docs = resources(tmp_path, {"service": {"port": 8100}, "env": [override]})
+    [container] = api_pod(docs)["spec"]["containers"]
+    assert container["ports"][0]["containerPort"] == 8100
+    assert override in container["env"]
+
+
+@pytest.mark.parametrize("port", ["1", "08080", "65535"])
+def test_api_port_override_uses_decimal_listener_ports(tmp_path, port):
+    docs = resources(tmp_path, {"env": [{"name": "SPARK_ON_K8S_API_PORT", "value": port}]})
+    [container] = api_pod(docs)["spec"]["containers"]
+    assert container["ports"][0]["containerPort"] == int(port, 10)
+
+
+@pytest.mark.parametrize("port", ["-1", "0", "65536", "http"])
+def test_api_port_override_with_an_invalid_literal_is_rejected(tmp_path, port):
+    values = {"env": [{"name": "SPARK_ON_K8S_API_PORT", "value": port}]}
+    assert "SPARK_ON_K8S_API_PORT" in rejected(tmp_path, values)
+
+
 def test_network_policy_admits_listed_peers_and_this_release_to_the_api_port(tmp_path):
     peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "ingress-nginx"}}}
     docs = resources(

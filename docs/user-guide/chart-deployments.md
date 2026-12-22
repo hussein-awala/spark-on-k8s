@@ -226,10 +226,18 @@ remote-submission token or policy, or a kubeconfig selected with
 `SPARK_ON_K8S_CONFIG_FILE`. The chart sets `SPARK_ON_K8S_IN_CLUSTER=true` unless
 `env` sets `SPARK_ON_K8S_IN_CLUSTER` or `SPARK_ON_K8S_CONFIG_FILE`, so a selected
 kubeconfig is used instead of the pod's service account. Its home directory is `/home/spark-on-k8s`; `/root`
-is not readable. Keep `service.port` at 1024 or above, because some container
-runtimes do not let a non-root process bind lower ports. Mount a remote-submission
-Secret as a directory rather than with `subPath`, so a
+is not readable.
+
+The API listens on `service.port` by default. Some container runtimes require a
+non-root process to use port 1024 or above. To expose port 80 on the Service,
+set `service.port` to `80` and give `SPARK_ON_K8S_API_PORT` a literal string value
+such as `"8080"` in `env`. The Service target, probes and NetworkPolicy follow the
+listener. For a runtime value such as `valueFrom`, set `service.port` to match
+the resolved port because Helm cannot read that value.
+
+Mount a remote-submission Secret as a directory so that
 [token rotation](remote-submission.md#rotate-the-token) reaches running pods.
+Avoid `subPath` for this mount.
 
 A run-history claim written by an earlier root API process holds root-owned
 files. On volume types that support `fsGroup`, such as most block-storage CSI

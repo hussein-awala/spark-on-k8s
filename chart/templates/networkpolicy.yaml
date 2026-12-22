@@ -27,7 +27,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       ports:
-        - port: {{ .Values.service.port }}
+        - port: {{ include "spark-on-k8s.apiPort" . }}
           protocol: TCP
   {{- if $egress.enabled }}
   egress:
@@ -64,7 +64,7 @@ spec:
             matchLabels:
               {{- include "spark-on-k8s.selectorLabels" . | nindent 14 }}
       ports:
-        - port: {{ .Values.service.port }}
+        - port: {{ include "spark-on-k8s.apiPort" . }}
           protocol: TCP
     {{- if .Values.sparkHistory.enabled }}
     - to:

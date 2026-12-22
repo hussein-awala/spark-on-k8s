@@ -129,7 +129,7 @@ spec:
             {{- end }}
           ports:
             - name: http
-              containerPort: {{ .Values.service.port }}
+              containerPort: {{ include "spark-on-k8s.apiPort" . }}
               protocol: TCP
           livenessProbe:
             httpGet:

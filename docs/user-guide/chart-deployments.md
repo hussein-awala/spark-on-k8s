@@ -321,6 +321,14 @@ comma-separated string; `runHistory.namespaces` is a YAML list. Kubernetes
 passthrough objects, such as affinity, resources and security contexts, remain
 open so normal cluster-specific fields are accepted.
 
+Each container needs distinct volume mount paths. The API reserves
+`/var/lib/spark-on-k8s` for `runHistory` and `remote.mountPath` for remote
+submission when those features are enabled. The History Server reserves
+`config-volume` and mounts its configuration at
+`/opt/spark/conf/spark-defaults.conf`. You can mount that volume again at
+another path. The chart checks custom mounts against these reserved paths
+within each container after cleaning redundant slashes and dot segments.
+
 Rendering checks do not validate cloud permissions, image availability, storage
 access or API server admission. Raw `env` overrides still take precedence over
 chart-generated environment settings and remain the operator's responsibility.

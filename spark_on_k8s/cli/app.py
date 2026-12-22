@@ -84,13 +84,26 @@ def status(app_id: str, namespace: str, output: str):
             click.echo(result["status"].value)
 
 
+def _startup_options() -> dict[str, int]:
+    from spark_on_k8s.utils.configuration import Configuration
+
+    timeout = Configuration.SPARK_ON_K8S_STARTUP_TIMEOUT
+    return {"startup_timeout": timeout} if timeout else {}
+
+
 @app_cli.command(cls=SparkAppCommand, help="Stream the logs of a Spark application.")
 def logs(app_id: str, namespace: str):
     from spark_on_k8s.utils.app_manager import SparkAppManager
+    from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError
 
     with text_command_errors():
-        app_manager = SparkAppManager()
-        app_manager.stream_logs(namespace=namespace, app_id=app_id, should_print=True)
+        try:
+            SparkAppManager().stream_logs(
+                namespace=namespace, app_id=app_id, should_print=True, **_startup_options()
+            )
+        except SparkAppStartupTimeoutError as error:
+            click.echo(f"Error: {error}", err=True)
+            raise click.exceptions.Exit(5) from None
 
 
 @app_cli.command(cls=SparkAppCommand, help="Kill a Spark application.")
@@ -127,7 +140,7 @@ def wait(app_id: str, namespace: str, output: str, timeout: float | None):
         result["app_id"] = app_id
         result["status"] = None
         result["status"] = wait_for_status(
-            SparkAppManager(), {"namespace": namespace, "app_id": app_id}, deadline
+            SparkAppManager(), {"namespace": namespace, "app_id": app_id}, deadline, **_startup_options()
         )
         if output == "text":
             click.echo(f"App {app_id} has terminated with status {result['status'].value}")

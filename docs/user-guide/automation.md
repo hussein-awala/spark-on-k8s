@@ -66,6 +66,9 @@ submission. It limits observation after submission, including a running job and
 a quiet log stream. It does not bound initial resource creation or an external
 Kubernetes credential plugin. The default is unlimited observation. The existing
 `SPARK_ON_K8S_STARTUP_TIMEOUT` remains a separate limit for a pending driver.
+It also applies when you run `app wait` or `app logs` on an existing application.
+Both commands exit with code 5 if startup times out. Set the value to `0` to
+disable this limit.
 Neither timeout nor interruption automatically kills or deletes the application.
 The deadline is checked before each status or log request and each poll sleep. A
 status returned by a request that started within the budget is reported: a final

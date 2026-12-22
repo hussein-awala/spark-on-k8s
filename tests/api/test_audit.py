@@ -212,6 +212,7 @@ def test_ambiguous_kubernetes_failure_records_the_intended_run_as_unknown(
         (AsyncApiException(status=404, reason="private body"), 404, "rejected", "application_not_found"),
         (AsyncApiException(status=403, reason="private body"), 403, "denied", "forbidden"),
         (ValueError("Pod private-driver is not running"), 409, "rejected", "application_state"),
+        (AsyncApiException(status=429, reason="private body"), 429, "rejected", "too_many_requests"),
         # The signal or deletion may have reached Kubernetes before the failure.
         (AsyncApiException(status=503, reason="private body"), 500, "unknown", "internal_error"),
         (RuntimeError("private failure"), 500, "unknown", "internal_error"),

@@ -258,6 +258,23 @@ def plan(output, **settings):
             click.echo(yaml.safe_dump(shown, sort_keys=False), nl=False)
 
 
+def _save_partial_receipt(save, handle, result, output):
+    result["server"] = handle.to_dict()
+    try:
+        save(handle)
+    except OSError:
+        result["receipt_error"] = {
+            "code": "receipt_write_error",
+            "message": "Partial receipt could not be saved; retain the returned identity.",
+        }
+        if output == "text":
+            click.echo(
+                "Partial receipt could not be saved. Copy this JSON line to a new file for server status.",
+                err=True,
+            )
+            click.echo(json.dumps({"schema_version": 1, "server": result["server"]}), err=True)
+
+
 @server_cli.command(
     name="create", help="Create a server and save its identity; query readiness is a separate step."
 )
@@ -297,14 +314,7 @@ def create(receipt_file, kubeconfig, context, output, **settings):
                         click.echo(f"Cleanup: {json.dumps(result['cleanup'])}", err=True)
                 handle = getattr(error, "handle", None)
                 if handle is not None:
-                    result["server"] = handle.to_dict()
-                    try:
-                        save(handle)
-                    except OSError:
-                        result["receipt_error"] = {
-                            "code": "receipt_write_error",
-                            "message": "Partial receipt could not be saved; retain the returned identity.",
-                        }
+                    _save_partial_receipt(save, handle, result, output)
                 raise
             except ConnectServerCreateError as error:
                 result.update(phase=error.phase, cleanup=error.cleanup)
@@ -319,14 +329,7 @@ def create(receipt_file, kubeconfig, context, output, **settings):
                         click.echo(f"Partial run identity: {json.dumps(error.run.to_dict())}", err=True)
                         click.echo(f"Cleanup: {json.dumps(error.cleanup)}", err=True)
                 if error.handle is not None:
-                    result["server"] = error.handle.to_dict()
-                    try:
-                        save(error.handle)
-                    except OSError:
-                        result["receipt_error"] = {
-                            "code": "receipt_write_error",
-                            "message": "Partial receipt could not be saved; retain the returned identity.",
-                        }
+                    _save_partial_receipt(save, error.handle, result, output)
                 raise
             result.update(server=handle.to_dict(), endpoint=handle.endpoint)
             try:

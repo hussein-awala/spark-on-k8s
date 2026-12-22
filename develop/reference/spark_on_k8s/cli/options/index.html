@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="5b896fe2220b13ade599a5de282ffb89d72169f9">
+    <meta name="documentation-source" content="75b595f9c44b3edab31ae54989c92159bf539e62">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/5b896fe2220b13ade599a5de282ffb89d72169f9"><code>5b896fe2220b</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/75b595f9c44b3edab31ae54989c92159bf539e62"><code>75b595f9c44b</code></a>.
   
 
           </div>
@@ -3709,6 +3709,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#spark_on_k8s.cli.options.submission_waiter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        submission_waiter
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -5521,6 +5532,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#spark_on_k8s.cli.options.submission_waiter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        submission_waiter
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -5577,6 +5599,47 @@
 
 
 
+<div class="doc doc-object doc-function">
+
+
+<h2 id="spark_on_k8s.cli.options.submission_waiter" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">submission_waiter</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">wait</span><span class="p">,</span> <span class="n">logs</span><span class="p">)</span></code>
+
+<a href="#spark_on_k8s.cli.options.submission_waiter" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Explicit flags override the configured waiter. Explicit --logs also waits.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>spark_on_k8s/cli/options.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">46</span>
+<span class="normal">47</span>
+<span class="normal">48</span>
+<span class="normal">49</span>
+<span class="normal">50</span>
+<span class="normal">51</span>
+<span class="normal">52</span>
+<span class="normal">53</span>
+<span class="normal">54</span>
+<span class="normal">55</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">submission_waiter</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">wait</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span> <span class="n">logs</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Explicit flags override the configured waiter. Explicit --logs also waits."""</span>
+    <span class="k">if</span> <span class="n">wait</span> <span class="ow">and</span> <span class="n">logs</span><span class="p">:</span>
+        <span class="c1"># Click orders parameter sources from most explicit to least explicit.</span>
+        <span class="n">ctx</span> <span class="o">=</span> <span class="n">click</span><span class="o">.</span><span class="n">get_current_context</span><span class="p">()</span>
+        <span class="n">wait_source</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">get_parameter_source</span><span class="p">(</span><span class="s2">"wait"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ParameterSource</span><span class="o">.</span><span class="n">DEFAULT</span>
+        <span class="n">logs_source</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">get_parameter_source</span><span class="p">(</span><span class="s2">"logs"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ParameterSource</span><span class="o">.</span><span class="n">DEFAULT</span>
+        <span class="k">if</span> <span class="n">wait_source</span> <span class="o">&lt;</span> <span class="n">logs_source</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s2">"wait"</span>
+    <span class="k">return</span> <span class="s2">"log"</span> <span class="k">if</span> <span class="n">logs</span> <span class="k">else</span> <span class="s2">"wait"</span> <span class="k">if</span> <span class="n">wait</span> <span class="k">else</span> <span class="s2">"no_wait"</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
 
 
   </div>
@@ -5604,7 +5667,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 02:43:32 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 03:00:13 UTC">December 22, 2026</span>
   </span>
 
     

@@ -15,7 +15,7 @@ from spark_on_k8s.api.audit import metric_lines
 from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.history.collector import RunCollector, error_category
 from spark_on_k8s.history.settings import HistorySettings
-from spark_on_k8s.history.store import STATUSES, RunStore, timestamp
+from spark_on_k8s.history.store import STATUSES, InvalidRunCursor, RunStore, timestamp
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Run history and operational health"])
@@ -119,7 +119,7 @@ async def list_runs(
             cursor=cursor,
             allowed_namespaces=settings.namespaces,
         )
-    except ValueError as error:
+    except InvalidRunCursor as error:
         raise HTTPException(
             400, detail={"code": "invalid_cursor", "message": "Invalid run-list cursor."}
         ) from error

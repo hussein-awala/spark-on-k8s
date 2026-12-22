@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import json
 import logging
 import re
 import sqlite3
@@ -109,6 +110,45 @@ def test_out_of_range_cursor_is_not_reported_as_history_unavailability(api, firs
     assert response.status_code == status
     if status == 400:
         assert response.json()["detail"]["code"] == "invalid_cursor"
+
+
+def test_empty_cursor_does_not_silently_repeat_the_first_page(api):
+    client = api[0]
+    assert client.get("/runs/v1").status_code == 200
+    response = client.get("/runs/v1", params={"cursor": ""})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "invalid_cursor"
+
+
+@pytest.mark.parametrize("uid", ["\ud800", "\udfff"], ids=["lone-high-surrogate", "lone-low-surrogate"])
+def test_unencodable_cursor_uid_is_a_client_error(api, uid):
+    payload = json.dumps({"first": 1, "uid": uid, "filters": [None, None, "all", ["analytics"]]})
+    cursor = base64.urlsafe_b64encode(payload.encode()).decode()
+    response = api[0].get("/runs/v1", params={"cursor": cursor})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "invalid_cursor"
+
+
+def test_valid_unicode_uid_round_trips_in_a_run_cursor(api):
+    client, store, lease, *_ = api
+    # JSON escapes a supplementary character as a pair of surrogates.
+    store.snapshot("analytics", [record("run-\U0001f680"), record("run-a")], lease)
+    params = {"presence": "present", "limit": 1}
+    page = client.get("/runs/v1", params=params).json()
+    assert [row["uid"] for row in page["items"]] == ["run-\U0001f680"]
+    response = client.get("/runs/v1", params={**params, "cursor": page["next_cursor"]})
+    assert response.status_code == 200
+    assert [row["uid"] for row in response.json()["items"]] == ["run-a"]
+
+
+def test_invalid_stored_timestamp_is_not_reported_as_client_cursor_error(api):
+    client, store, *_ = api
+    with sqlite3.connect(store.path) as db:
+        # The first second beyond datetime's supported year range.
+        db.execute("UPDATE runs SET last_seen=253402300800")
+    response = client.get("/runs/v1", params={"namespace": "analytics", "presence": "present"})
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "history_unavailable"
 
 
 def test_deeply_nested_cursor_is_not_reported_as_history_unavailability(api):

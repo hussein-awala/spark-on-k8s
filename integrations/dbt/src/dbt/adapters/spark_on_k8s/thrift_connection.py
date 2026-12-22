@@ -128,8 +128,11 @@ class _GuardedCursor:
         if self.guard.cancelled.is_set() or self.guard.broken.is_set():
             return
         with self.guard.exchange():
-            self.cursor.close()
-            self.submitted = False
+            try:
+                self.cursor.close()
+            finally:
+                # PyHive clears the handle even if CloseOperation reports an error.
+                self.submitted = False
 
     def __getattr__(self, name):
         return getattr(self.cursor, name)
@@ -143,7 +146,19 @@ class ManagedPyhiveConnectionWrapper(PyhiveConnectionWrapper):
         self._guard = _RpcGuard(transport if transport is not None else handle._transport, lock_timeout)
         handle._client = _SerializedClient(handle.client, self._guard)
 
+    def _close_cursor(self):
+        if self._cursor is not None:
+            try:
+                self._cursor.close()
+            except Exception as error:
+                # A CloseOperation error cannot change the statement's outcome.
+                # A broken transport still prevents any subsequent RPC.
+                logger.debug(f"Exception while closing cursor: {error}")
+
     def cursor(self):
+        # dbt requests a cursor per statement. PyHive cannot close the old
+        # operation on the next execute if we discard its cursor first.
+        self._close_cursor()
         with self._guard.exchange():
             self._cursor = _GuardedCursor(self.handle.cursor(), self._guard)
         return self
@@ -165,17 +180,9 @@ class ManagedPyhiveConnectionWrapper(PyhiveConnectionWrapper):
             self._guard.abort()
             return
         try:
-            if self._cursor is not None:
-                try:
-                    self._cursor.close()
-                except Exception as error:
-                    # execute() already reported the statement's outcome. Like
-                    # dbt-spark, a failed CloseOperation must not fail the node.
-                    logger.debug(f"Exception while closing cursor: {error}")
-                    if self._guard.cancelled.is_set() or self._guard.broken.is_set():
-                        # An aborted stream cannot carry CloseSession. The local
-                        # transport is closed instead; compute is deleted at exit.
-                        return
+            self._close_cursor()
+            if self._guard.cancelled.is_set() or self._guard.broken.is_set():
+                return
             # Match pinned PyHive Connection.close's RPC, but keep ALL local
             # transport closure in the once-only guard. Calling raw.close would
             # perform an unguarded close after releasing the RPC lock.

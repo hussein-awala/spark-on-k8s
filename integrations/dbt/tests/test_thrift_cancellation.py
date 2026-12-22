@@ -328,6 +328,66 @@ def test_custom_open_preserves_retry_username_and_session_parameters(monkeypatch
     assert wrapper.query_retries == 0
 
 
+@pytest.mark.parametrize("failure", [None, "status"])
+def test_replacing_cursor_releases_previous_thrift_operation(failure):
+    client = FakeClient()
+    client.state = ttypes.TOperationState.FINISHED_STATE
+    wrapper, transport = wrapper_for(client)
+    wrapper.execute("SELECT 1")
+    client.close_operation_failure = failure
+    wrapper.cursor().execute("SELECT 2")
+    client.close_operation_failure = None
+    wrapper.close()
+    assert client.calls == [
+        "execute",
+        "poll",
+        "close_operation",
+        "execute",
+        "poll",
+        "close_operation",
+        "close_session",
+    ]
+    transport.close.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", [None, "status"])
+def test_cancel_during_cursor_replacement_never_reuses_a_released_handle(failure):
+    client = FakeClient("close_operation")
+    client.state = ttypes.TOperationState.FINISHED_STATE
+    client.close_operation_failure = failure
+    wrapper, transport = wrapper_for(client)
+    wrapper.execute("SELECT 1")
+    errors = []
+    worker = start_thread(lambda: wrapper.cursor().execute("SELECT 2"), errors)
+    canceller = None
+    try:
+        assert client.entered.wait(1)
+        canceller = start_thread(wrapper.cancel, errors)
+        assert wrapper._guard.cancelled.wait(1)
+    finally:
+        client.release.set()
+        worker.join(3)
+        if canceller is not None:
+            canceller.join(3)
+    assert not worker.is_alive() and not canceller.is_alive()
+    assert client.calls == ["execute", "poll", "close_operation"]
+    assert len(errors) == 1 and isinstance(errors[0], DbtRuntimeError)
+    transport.close.assert_called_once()
+
+
+def test_broken_stream_on_cursor_replacement_stops_the_next_statement():
+    client = FakeClient()
+    client.state = ttypes.TOperationState.FINISHED_STATE
+    wrapper, transport = wrapper_for(client)
+    wrapper.execute("SELECT 1")
+    client.close_operation_failure = "transport"
+    with pytest.raises(DbtRuntimeError, match="unusable"):
+        wrapper.cursor().execute("INSERT INTO t VALUES (1)")
+    wrapper.close()
+    assert client.calls == ["execute", "poll", "close_operation"]
+    transport.close.assert_called_once()
+
+
 def test_normal_close_uses_session_rpc_and_only_guarded_local_transport_close():
     client = FakeClient()
     wrapper, transport = wrapper_for(client)

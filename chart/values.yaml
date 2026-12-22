@@ -52,7 +52,7 @@ rbac:
 # Annotations to be added to the Spark-on-K8S deployment pods
 podAnnotations: {}
 
-# Labels to be added to the Spark-on-K8S deployment pods
+# Extra API pod labels. The chart reserves app.kubernetes.io/name and app.kubernetes.io/instance for selectors.
 podLabels: {}
 
 # The pod security context for the Spark-on-K8S deployment. The defaults meet Pod Security
@@ -189,7 +189,7 @@ sparkHistory:
     volumes: []
     # Annotations to be added to the Spark History Server pods
     podAnnotations: {}
-    # Labels to be added to the Spark History Server pods
+    # Extra History Server pod labels. The same two selector labels are reserved as for the API.
     podLabels: {}
     # The pod security context for the Spark History Server
     podSecurityContext: {}

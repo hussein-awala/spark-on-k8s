@@ -8,10 +8,10 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from threading import Event
 
 STATUSES = {"Pending", "Running", "Succeeded", "Failed", "Unknown"}
@@ -37,14 +37,17 @@ class RunStore:
     """Small SQLite metadata store. A fresh bounded connection is used for every operation."""
 
     def __init__(self, path: Path, *, retention_days=30, max_rows=10000, clock=time.time):
-        self.path = path
+        self.path = Path(path)
         self.retention_seconds = retention_days * 86400
         self.max_rows = max_rows
         self.clock = clock
 
     @contextmanager
-    def connection(self, *, write=False):
-        connection = sqlite3.connect(str(self.path), timeout=2, isolation_level=None)
+    def connection(self, *, write=False, create=False):
+        # Only initialization may create the file. A missing volume must not leave an empty replacement.
+        mode = "rwc" if create else "rw"
+        uri = f"{self.path.absolute().as_uri()}?mode={mode}"
+        connection = sqlite3.connect(uri, uri=True, timeout=2, isolation_level=None)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA busy_timeout=2000")
@@ -72,7 +75,7 @@ class RunStore:
         # Retry only that bounded initialization step; never conceal schema or filesystem errors.
         for attempt in range(20):
             try:
-                with self.connection() as db:
+                with self.connection(create=True) as db:
                     db.execute("PRAGMA busy_timeout=100")
                     # WAL persists across connections, even when initialization later fails.
                     self._check_schema_version(db)

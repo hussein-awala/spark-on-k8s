@@ -653,6 +653,17 @@ class SparkOnK8SOperator(BaseOperator):
         )
         self._spark_app_id = spark_client.last_submitted_app_id
 
+    def _delete_driver(self, spark_app_manager: SparkAppManager) -> None:
+        try:
+            spark_app_manager.delete_app(namespace=self.namespace, pod_name=self._driver_pod_name)
+        except ApiException as delete_error:
+            if delete_error.status != 404:
+                raise
+            # Another cleanup may have deleted the driver since our last observation.
+            self.log.info(
+                "Spark application %s/%s is already deleted.", self.namespace, self._driver_pod_name
+            )
+
     def _clean_up(self, spark_app_manager: SparkAppManager, app_status: SparkAppStatus):
         if self.on_finish_action == OnFinishAction.KEEP or (
             self.on_finish_action == OnFinishAction.KEEP_IF_FAILED and app_status == SparkAppStatus.Failed
@@ -662,19 +673,7 @@ class SparkOnK8SOperator(BaseOperator):
             self.on_finish_action == OnFinishAction.KEEP_IF_FAILED and app_status != SparkAppStatus.Failed
         ):
             self.log.info("Deleting Spark application...")
-            try:
-                spark_app_manager.delete_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
-                )
-            except ApiException as delete_error:
-                if delete_error.status != 404:
-                    raise
-                # Deleted since its status was read, for example by pod garbage collection after
-                # its node was removed: the requested end state already holds.
-                self.log.info(
-                    "Spark application %s/%s is already deleted.", self.namespace, self._driver_pod_name
-                )
+            self._delete_driver(spark_app_manager)
         else:
             self.log.error(
                 f"Something went wrong: on_finish_action={self.on_finish_action}, app_status={app_status}"
@@ -783,10 +782,7 @@ class SparkOnK8SOperator(BaseOperator):
             self.log.info("Deleting Spark application due to startup timeout...")
             failure = AirflowException("Spark application startup timeout exceeded")
             try:
-                spark_app_manager.delete_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
-                )
+                self._delete_driver(spark_app_manager)
             except Exception as cleanup_error:
                 # As after a deferred wait: a failed deletion must not replace the timeout.
                 raise failure from cleanup_error
@@ -831,10 +827,7 @@ class SparkOnK8SOperator(BaseOperator):
             self.log.info("Deleting Spark application due to startup timeout...")
             failure = AirflowException("Spark application startup timeout exceeded")
             try:
-                spark_app_manager.delete_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
-                )
+                self._delete_driver(spark_app_manager)
             except Exception as cleanup_error:
                 # Report the timeout; the trigger event is its only record.
                 raise failure from cleanup_error
@@ -901,10 +894,7 @@ class SparkOnK8SOperator(BaseOperator):
             if self.on_kill_action == OnKillAction.DELETE:
                 self._log_failure_postmortem(spark_app_manager, "killed")
                 self.log.info("Deleting Spark application...")
-                spark_app_manager.delete_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
-                )
+                self._delete_driver(spark_app_manager)
             elif self.on_kill_action == OnKillAction.KILL:
                 self.log.info("Killing Spark application...")
                 spark_app_manager.kill_app(

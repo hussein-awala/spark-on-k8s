@@ -105,12 +105,34 @@ def test_history_namespaces_need_chart_managed_access_when_chart_manages_rbac(tm
     covered = {"namespaces": "analytics,ml", "runHistory": history}
     assert render(tmp_path, covered).returncode == 0
     assert render(tmp_path, {"namespaces": "*", "runHistory": history}).returncode == 0
-    external = {"namespaces": "analytics", "rbac": {"create": False}, "runHistory": history}
-    assert render(tmp_path, external).returncode == 0
     # The default scope is the release namespace ("default" for this render).
     assert render(tmp_path, {"runHistory": history}).returncode != 0
     release = {"enabled": True, "namespaces": ["default"], "existingClaim": "history"}
     assert render(tmp_path, {"runHistory": release}).returncode == 0
+
+
+def test_external_rbac_does_not_expand_the_recorder_api_scope(tmp_path):
+    history = {"enabled": True, "namespaces": ["analytics", "ml"], "existingClaim": "history"}
+    values = {"namespaces": "analytics", "rbac": {"create": False}, "runHistory": history}
+    # API startup checks all recorder namespaces even when another service manages the Roles.
+    result = render(tmp_path, values)
+    assert result.returncode != 0
+    assert 'runHistory.namespaces entry "ml" is outside the API scope' in result.stderr
+    unrelated = [{"name": "SPARK_ON_K8S_METRICS_ENABLED", "value": "true"}]
+    assert "outside the API scope" in render(tmp_path, {**values, "env": unrelated}).stderr
+    for scope in ("analytics,ml", "*"):
+        assert render(tmp_path, {**values, "namespaces": scope}).returncode == 0
+
+    # Raw env entries take precedence and may obtain their values only at runtime.
+    for override in (
+        {
+            "name": "SPARK_ON_K8S_API_NAMESPACES",
+            "valueFrom": {"configMapKeyRef": {"name": "api", "key": "ns"}},
+        },
+        {"name": "SPARK_ON_K8S_RUN_HISTORY_NAMESPACES", "value": "analytics"},
+        {"name": "SPARK_ON_K8S_RUN_HISTORY_ENABLED", "value": "false"},
+    ):
+        assert render(tmp_path, {**values, "env": [override]}).returncode == 0
 
 
 def test_explicit_environment_overrides_are_preserved_without_duplicates(tmp_path):

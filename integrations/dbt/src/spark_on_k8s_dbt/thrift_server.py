@@ -294,15 +294,17 @@ class ThriftServer:
         state["stage"] = stage
         self.record(deepcopy(state))
 
-    def _failed(self, state, stage, error):
-        state["stage"] = stage
+    def _record_failure(self, state, stage, error):
         try:
-            self.record(deepcopy(state))
+            self._publish(state, stage)
         except BaseException as publication_error:
             error.add_note(f"Could not persist recovery identity: {publication_error}")
         if isinstance(error, (KeyboardInterrupt, SystemExit)):
             error.handle = deepcopy(state)
             raise error
+
+    def _failed(self, state, stage, error):
+        self._record_failure(state, stage, error)
         raise ThriftServerError(
             f"Thrift server {stage}; retain the receipt and inspect before retrying", state
         ) from error
@@ -558,8 +560,10 @@ class ThriftServer:
                     try:
                         remaining = self._remaining(api, state, deadline) if namespace_exists else []
                     except BaseException as error:
-                        # Keep the inventory failure primary if the receipt write also fails.
-                        self._failed(state, "deletion_uncertain", error)
+                        # Save partial ownership and let the wait handler report
+                        # the same failure as a timeout between polls.
+                        self._record_failure(state, "deletion_uncertain", error)
+                        raise
                     if not remaining:
                         state["owned_resources_remaining"] = []
                         self._publish(state, "deleted")

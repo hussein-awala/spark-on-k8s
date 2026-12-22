@@ -70,6 +70,42 @@ def test_wait_succeeds_when_the_default_check_would(cluster, monkeypatch, clock)
     assert result["query_ready"] is True
 
 
+@pytest.mark.parametrize("state", ["missing", "deleting", "terminated"])
+@pytest.mark.parametrize("query_ok", [True, False])
+def test_wait_reports_terminal_state_during_query_before_sleeping(
+    cluster, monkeypatch, clock, state, query_ok
+):
+    from datetime import UTC, datetime
+
+    from spark_on_k8s.connect_server import ConnectServerError
+
+    sdk, api, objects = cluster
+    handle = sdk.create_connect_server(server_tests.config())
+    profile = ConnectProfile(endpoint="sc://localhost:15002", tls=False)
+
+    def answer(request):
+        if state == "missing":
+            del objects["service"][handle.service_name]
+        elif state == "deleting":
+            objects["service"][handle.run.app_id].metadata.deletion_timestamp = datetime.now(UTC)
+        else:
+            objects["pod"][handle.run.driver_pod].status.phase = "Failed"
+        if not query_ok:
+            return 1, {"schema_version": 1, "status": "error", "error": "Query disconnected"}
+        return ok(request)
+
+    attempts = child(monkeypatch, clock, needs=1, answer=answer)
+    with pytest.raises(ConnectServerError, match=f"status={state}") as error:
+        sdk.wait_connect_server_ready(handle, profile=profile, timeout=2, poll_interval=5)
+
+    assert error.value.handle == handle
+    assert error.value.phase == "readiness"
+    assert attempts == [2]
+    assert clock[0] == 1001.0
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
 def test_wait_timeout_says_that_another_application_answered(cluster, monkeypatch, clock):
     sdk, _, _ = cluster
     handle = sdk.create_connect_server(server_tests.config())

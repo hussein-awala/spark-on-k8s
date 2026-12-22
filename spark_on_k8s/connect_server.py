@@ -868,14 +868,20 @@ def wait_connect_server_ready(
         raise ValueError("poll_interval must be positive and finite")
     deadline = _deadline(timeout)
     last_failure = None
+
+    def observe() -> dict:
+        status = connect_server_status(client, handle, timeout=deadline.remaining())
+        if status["status"] in {"missing", "deleting", "terminated"}:
+            raise ConnectServerError(
+                f"Connect server readiness failed (status={status['status']})",
+                handle=handle,
+                phase="readiness",
+            )
+        return status
+
     try:
         while True:
-            status = connect_server_status(client, handle, timeout=deadline.remaining())
-            if status["status"] in {"missing", "deleting", "terminated"}:
-                raise ConnectServerError(
-                    "Connect server is missing, terminating, or terminated", handle=handle, phase="readiness"
-                )
-            if status["status"] == "running":
+            if observe()["status"] == "running":
                 try:
                     # The same per-check budget as `connect check`: a slower client start is not unreadiness.
                     result = profile.probe(
@@ -887,8 +893,10 @@ def wait_connect_server_ready(
                 except (ConnectError, TimeoutError) as failure:
                     # Reported if the wait times out, for example when another application answers.
                     last_failure = str(failure)
+                    # The probe itself may have failed because the server stopped.
+                    observe()
                 else:
-                    after = connect_server_status(client, handle, timeout=deadline.remaining())
+                    after = observe()
                     if after["status"] == "running":
                         return {
                             **after,

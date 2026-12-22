@@ -34,6 +34,16 @@ if TYPE_CHECKING:
     from spark_on_k8s.utils.types import ConfigMap, ConfigMapSource
 
 
+def _pending_poll_interval(start_time: float, startup_timeout: float, interval: float) -> float:
+    """Recheck the driver at the startup deadline before declaring it still Pending."""
+    if not startup_timeout:
+        return interval
+    remaining = start_time + startup_timeout - time.monotonic()
+    if remaining <= 0:
+        raise SparkAppStartupTimeoutError("App startup timeout")
+    return min(interval, remaining)
+
+
 class SparkAppManager(LoggingMixin):
     """Manage Spark apps on Kubernetes.
 
@@ -159,12 +169,13 @@ class SparkAppManager(LoggingMixin):
             should_print (bool, optional): Whether to print logs instead of logging them.
         """
         deadline = WaitDeadline(timeout)
-        start_time = time.time()
+        start_time = time.monotonic()
         termination_statuses = {SparkAppStatus.Succeeded, SparkAppStatus.Failed, SparkAppStatus.Unknown}
         target = f"Pod {pod_name}" if pod_name is not None else f"App {app_id}"
         with self.k8s_client_manager.client() as client:
             api = k8s.CoreV1Api(client)
             failed_reads = 0
+            status = None
             while True:
                 try:
                     status = self.app_status(
@@ -179,9 +190,9 @@ class SparkAppManager(LoggingMixin):
                     if status in termination_statuses:
                         break
                     deadline.remaining()
+                    sleep_interval = poll_interval
                     if status == SparkAppStatus.Pending:
-                        if startup_timeout and start_time + startup_timeout < time.time():
-                            raise SparkAppStartupTimeoutError("App startup timeout")
+                        sleep_interval = _pending_poll_interval(start_time, startup_timeout, poll_interval)
 
                 except (ApiException, HTTPError) as e:
                     if isinstance(e, ApiException) and e.status == 404:
@@ -195,19 +206,25 @@ class SparkAppManager(LoggingMixin):
                     if not transient or failed_reads >= TRANSIENT_STATUS_READ_ATTEMPTS:
                         raise
                     detail = f"HTTP {e.status}" if isinstance(e, ApiException) else type(e).__name__
+                    # Retry by the startup deadline. Only a fresh Pending observation can time out.
+                    retry_interval = poll_interval
+                    if startup_timeout and status != SparkAppStatus.Running:
+                        remaining = start_time + startup_timeout - time.monotonic()
+                        if remaining > 0:
+                            retry_interval = min(poll_interval, remaining)
                     self.log(
-                        msg=f"Could not read the status of {target} ({detail}), retry in {poll_interval}s",
+                        msg=f"Could not read the status of {target} ({detail}), retry in {retry_interval}s",
                         level=logging.WARNING,
                         should_print=should_print,
                     )
-                    deadline.sleep(poll_interval)
+                    deadline.sleep(retry_interval)
                     continue
                 self.log(
-                    msg=f"{target} status is {status}, sleep {poll_interval}s",
+                    msg=f"{target} status is {status}, sleep {sleep_interval}s",
                     level=logging.INFO,
                     should_print=should_print,
                 )
-                deadline.sleep(poll_interval)
+                deadline.sleep(sleep_interval)
             self.log(
                 msg=f"{target} finished with status {status.value}",
                 level=logging.INFO,
@@ -238,7 +255,7 @@ class SparkAppManager(LoggingMixin):
             should_print (bool, optional): Whether to print logs instead of logging them.
         """
         deadline = WaitDeadline(timeout)
-        start_time = time.time()
+        start_time = time.monotonic()
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
         if pod_name is None:
@@ -260,9 +277,7 @@ class SparkAppManager(LoggingMixin):
                 )
                 if pod.status.phase != "Pending":
                     break
-                if startup_timeout and start_time + startup_timeout < time.time():
-                    raise SparkAppStartupTimeoutError("App startup timeout")
-                deadline.sleep(5)
+                deadline.sleep(_pending_poll_interval(start_time, startup_timeout, 5))
             watcher = watch.Watch()
             expired = Event()
             timer = None

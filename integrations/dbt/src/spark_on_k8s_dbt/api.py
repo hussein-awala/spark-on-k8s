@@ -76,3 +76,25 @@ class BoundedKubernetesClientManager(KubernetesClientManager):
         except BaseException:
             raw.close()
             raise
+
+
+def list_owned_resources(api, run, known, request_options):
+    """Expand known UIDs in place, even when a later list request fails."""
+    objects = []
+    try:
+        for kind in ("pod", "service", "config_map"):
+            objects.extend(
+                getattr(api, f"list_namespaced_{kind}")(namespace=run.namespace, **request_options()).items
+            )
+    finally:
+        # A Pod can disappear before the next cleanup attempt. Its UID may
+        # then be the only way to attribute an executor-owned ConfigMap.
+        previous = None
+        while previous != known:
+            previous = set(known)
+            for obj in objects:
+                if (obj.metadata.labels or {}).get("spark-app-id") == run.app_id or any(
+                    owner.uid in known for owner in obj.metadata.owner_references or []
+                ):
+                    known.add(obj.metadata.uid)
+    return [obj.metadata.name for obj in objects if obj.metadata.uid in known]

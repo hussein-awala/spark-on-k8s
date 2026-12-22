@@ -23,7 +23,7 @@ RECEIPT = {
     "operation": "submit",
     "error": None,
     "status": None,
-    "run": {"namespace": "analytics", "app_id": "report-uuid", "driver_pod": "report-uuid-driver"},
+    "run": {"namespace": "default", "app_id": "report-uuid", "driver_pod": "report-uuid-driver"},
 }
 
 
@@ -197,6 +197,7 @@ def test_redirects_never_forward_tokens_or_repeat_post(http_server):
     "body",
     [
         {"schema_version": 2, "error": None},
+        {"schema_version": 1, "error": None, "operation": "submit", "run": None},
         {"schema_version": 1, "error": None, "operation": "submit", "run": {}},
         {"schema_version": 1, "error": None, "operation": "different"},
     ],
@@ -393,6 +394,44 @@ def test_bracketed_ipv6_url_without_port_uses_the_scheme_default(monkeypatch, ur
     with pytest.raises(RemoteError):
         RemoteClient(url, TOKEN).request("plan", DOCUMENT)
     assert attempts == [(host, port)]
+
+
+@pytest.mark.parametrize(
+    "requested,changes,valid",
+    [
+        ({}, {}, True),
+        ({}, {"namespace": "other"}, False),
+        ({"namespace": "analytics"}, {"namespace": "analytics", "driver_uid": "driver-uid"}, True),
+        ({"namespace": "analytics"}, {"namespace": "other"}, False),
+        ({}, {"driver_uid": None}, False),
+        ({}, {"driver_uid": 7}, False),
+        ({}, {"driver_uid": "  "}, False),
+        ({}, {"app_id": "bad id"}, False),
+        ({}, {"app_id": "a" * 64}, False),
+        ({}, {"driver_pod": "bad/name"}, False),
+    ],
+)
+def test_remote_submit_checks_the_identity_returned_for_the_request(
+    http_server, tmp_path, monkeypatch, requested, changes, valid
+):
+    url, state, requests = http_server
+    document = DOCUMENT | {"spec": DOCUMENT["spec"] | requested}
+    state["body"] = RECEIPT | {"run": RECEIPT["run"] | changes}
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(document))
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", TOKEN)
+    result = CliRunner().invoke(remote_cli, ["submit", str(file), "--api-url", url])
+    assert len(requests) == 1
+    assert requests[0][2] == document
+    response = json.loads(result.stdout)
+    if valid:
+        assert result.exit_code == 0, result.output
+        assert response == state["body"]
+    else:
+        assert result.exit_code == 1, result.output
+        assert "run" not in response
+        assert response["error"]["code"] == "invalid_response"
+        assert "inspect existing runs before retrying" in response["error"]["message"]
 
 
 def test_deadline_exhausted_during_connect_never_sends_request(monkeypatch):

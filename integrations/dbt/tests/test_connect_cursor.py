@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from threading import Event, Thread
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, PropertyMock
 
 import pytest
 from dbt.adapters.spark_on_k8s.connect_cursor import ConnectConnectionWrapper, bind_sql
@@ -136,6 +136,42 @@ def test_sessions_are_independent_and_close_is_idempotent(monkeypatch):
         first.execute("SELECT 1")
 
 
+def test_cancel_during_binding_does_not_submit_sql(monkeypatch):
+    from dbt.adapters.spark_on_k8s import connect_cursor
+
+    profile = Profile()
+    wrapper = ConnectConnectionWrapper(profile)
+
+    def bind_then_cancel(sql, bindings):
+        bound = bind_sql(sql, bindings)
+        wrapper.cancel()
+        return bound
+
+    monkeypatch.setattr(connect_cursor, "bind_sql", bind_then_cancel)
+    with pytest.raises(RuntimeError, match="connection was cancelled"):
+        wrapper.execute("INSERT INTO t VALUES (%s)", [1])
+    profile.sessions[0].sql.assert_not_called()
+
+
+def test_cancel_during_sql_does_not_start_a_new_collect_operation():
+    profile = Profile()
+    wrapper = ConnectConnectionWrapper(profile)
+    session = profile.sessions[0]
+
+    def plan(sql):
+        wrapper.cancel()
+        return session.sql.return_value
+
+    session.sql.side_effect = plan
+    with pytest.raises(RuntimeError, match="connection was cancelled"):
+        wrapper.execute("SELECT expensive")
+    session.sql.assert_called_once_with("SELECT expensive")
+    session.interruptAll.assert_called_once_with()
+    session.sql.return_value.collect.assert_not_called()
+    assert wrapper.description is None
+    assert wrapper.fetchall() == []
+
+
 def test_cancel_can_interrupt_an_executing_worker():
     profile = Profile()
     wrapper = ConnectConnectionWrapper(profile)
@@ -146,7 +182,12 @@ def test_cancel_can_interrupt_an_executing_worker():
         assert interrupted.wait(5), "Cancellation was blocked behind the executing query"
         return []
 
-    profile.sessions[0].sql.return_value.collect.side_effect = collect
+    # Accessing the schema of an uncached Connect DataFrame sends another RPC.
+    frame = Mock()
+    schema = PropertyMock(return_value=profile.sessions[0].sql.return_value.schema)
+    type(frame).schema = schema
+    frame.collect.side_effect = collect
+    profile.sessions[0].sql.return_value = frame
     profile.sessions[0].interruptAll.side_effect = interrupted.set
     failures = []
 
@@ -166,7 +207,30 @@ def test_cancel_can_interrupt_an_executing_worker():
         worker.join(5)
         wrapper.close()
     assert not worker.is_alive()
-    assert not failures
+    schema.assert_not_called()
+    assert len(failures) == 1
+    assert isinstance(failures[0], RuntimeError)
+    assert "connection was cancelled" in str(failures[0])
+
+
+def test_cancel_during_schema_lookup_discards_results():
+    profile = Profile()
+    wrapper = ConnectConnectionWrapper(profile)
+    session = profile.sessions[0]
+    original = session.sql.return_value
+
+    def schema():
+        wrapper.cancel()
+        return original.schema
+
+    frame = Mock(collect=original.collect)
+    type(frame).schema = PropertyMock(side_effect=schema)
+    session.sql.return_value = frame
+    with pytest.raises(RuntimeError, match="connection was cancelled"):
+        wrapper.execute("SELECT id")
+    frame.collect.assert_called_once_with()
+    assert wrapper.description is None
+    assert wrapper.fetchall() == []
 
 
 def test_failed_configuration_releases_the_new_session():

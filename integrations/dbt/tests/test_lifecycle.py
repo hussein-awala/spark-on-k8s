@@ -341,17 +341,43 @@ def test_invalid_receipt_cannot_claim_absence_in_different_namespace(tmp_path):
     assert owner.state["stage"] == "cleanup_failed"
 
 
+@pytest.mark.parametrize("method", ["connect", "thrift"])
 @pytest.mark.parametrize(
-    "warehouse", ["", "/tmp/warehouse", "file:///tmp/warehouse", "local:///tmp/warehouse", "hdfs://host"]
+    "warehouse",
+    [
+        "",
+        "/tmp/warehouse",
+        "file:///tmp/warehouse",
+        "local:///tmp/warehouse",
+        "hdfs://host",
+        "hdfs:warehouse",
+        "s3a:bucket/warehouse",
+        "C:/warehouse",
+        r"C:\warehouse",
+    ],
 )
-def test_reject_driver_local_warehouse_before_provisioning(tmp_path, warehouse):
+def test_reject_local_or_relative_warehouse_before_provisioning(tmp_path, method, warehouse):
     owner = InvocationOwner(tmp_path / "receipt")
+    owner._manager = Mock(side_effect=AssertionError("Unexpected cluster access"))
     settings = compute(tmp_path)
     settings["spark_conf"]["spark.sql.warehouse.dir"] = warehouse
     with pytest.raises(ValueError, match="remote filesystem URI"):
-        owner.ensure_endpoint("connect", settings)
+        owner.ensure_endpoint(method, settings)
+    owner._manager.assert_not_called()
     assert owner.sdk is None and "run" not in owner.state
     owner.close()
+
+
+@pytest.mark.parametrize("method", ["connect", "thrift"])
+@pytest.mark.parametrize(
+    "warehouse",
+    ["hdfs:/warehouse", "hdfs:///warehouse", "hdfs://host:8020/warehouse", "s3a://bucket/warehouse"],
+)
+def test_warehouse_preserves_absolute_remote_paths(tmp_path, method, warehouse):
+    settings = compute(tmp_path)
+    settings["spark_conf"]["spark.sql.warehouse.dir"] = warehouse
+    config = ComputeConfig.parse(method, settings)
+    assert config.server.spark_conf["spark.sql.warehouse.dir"] == warehouse
 
 
 def test_stalled_startup_does_not_block_cleanup_indefinitely(tmp_path):

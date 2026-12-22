@@ -75,12 +75,12 @@ class ComputeConfig:
         if (
             not parsed.scheme
             or parsed.scheme.lower() in {"file", "local"}
-            or not parsed.path
+            or not parsed.path.startswith("/")
+            # urlsplit treats the drive letter in C:/warehouse as a scheme.
+            or (len(parsed.scheme) == 1 and not parsed.netloc)
             or any(char.isspace() for char in warehouse)
         ):
-            raise ValueError(
-                "compute warehouse must be a nonempty remote filesystem URI, not driver-local storage"
-            )
+            raise ValueError("spark.sql.warehouse.dir must be a remote filesystem URI with an absolute path")
         # Static Hive configuration belongs on the server, never on a Connect session.
         if server.spark_conf.get("spark.sql.catalogImplementation") != "hive":
             raise ValueError("Experimental dbt requires spark.sql.catalogImplementation: hive")

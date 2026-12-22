@@ -950,11 +950,16 @@ class SparkSqlOnK8SOperator(SparkOnK8SOperator):
         # SQL preparation can fail before the base operator starts.
         self._reset_driver_state()
         # Like the SDK and CLI SQL paths, keep user ConfigMaps and add the generated statements.
-        configmaps = list(self.driver_ephemeral_configmaps_volumes or [])
+        supplied_configmaps = self.driver_ephemeral_configmaps_volumes
+        configmaps = list(supplied_configmaps or [])
         if any(reserves_sql_mount(configmap["mount_path"]) for configmap in configmaps):
             raise ValueError(f"SQL submission reserves the {SQL_MOUNT_PATH} mount path and its descendants")
         self.driver_ephemeral_configmaps_volumes = [
             *configmaps,
             prepare_sql_configmap(self.sql, allow_empty=True),
         ]
-        return super().execute(context)
+        try:
+            return super().execute(context)
+        finally:
+            # A retry must build fresh statements, without treating our own mount as user input.
+            self.driver_ephemeral_configmaps_volumes = supplied_configmaps

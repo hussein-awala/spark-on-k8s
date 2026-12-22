@@ -459,3 +459,100 @@ def test_mapped_task_instances_label_and_look_up_only_their_own_drivers(cluster,
     ]
     assert lookup.kwargs["label_selector"] == f"spark-role=driver,{TASK_KEY_LABEL}={own}"
     assert cluster.submit.call_args.kwargs["driver_labels"][TASK_KEY_LABEL] == own
+
+
+def test_reused_operator_cannot_delete_a_previous_driver_when_adoption_fails(cluster):
+    from airflow.exceptions import AirflowException
+    from kubernetes.client import ApiException
+
+    task = make_operator(
+        app_waiter="no_wait", on_kill_action="delete", failure_diagnostics=False, failure_log_tail_lines=0
+    )
+    found(cluster, driver("previous-driver", "Running"))
+    task.execute({"ti": task_instance()})
+    assert task._driver_pod_name == "previous-driver"
+
+    cluster.api.list_namespaced_pod.side_effect = ApiException(status=503)
+    context = {"ti": task_instance(try_number=3)}
+    with pytest.raises(AirflowException, match="Cannot look up earlier Spark drivers"):
+        task.execute(context)
+    with mock.patch("spark_on_k8s.airflow.operators.get_current_context", return_value=context):
+        task.on_kill()
+
+    cluster.delete.assert_not_called()
+    assert task._driver_pod_name is None
+    assert task._spark_app_id is None
+
+
+def test_reused_operator_does_not_assign_a_previous_application_id_to_a_retained_driver(cluster):
+    from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
+    from spark_on_k8s.utils.spark_app_status import SparkAppStatus
+
+    task = make_operator(app_waiter="no_wait")
+    found(cluster, driver("previous-driver", "Running"))
+    task.execute({"ti": task_instance()})
+    assert task._spark_app_id == "previous"
+
+    ti = retained_xcom(task_instance(try_number=3), "current-driver")
+    cluster.status.return_value = SparkAppStatus.Running
+    task.execute({"ti": ti})
+
+    assert "app_id" not in pushed(ti)[CONSOLE_XCOM_KEY]
+    assert pushed(ti)["spark_ui_link"].endswith("/analytics/current")
+
+
+def test_reused_operator_forgets_the_previous_driver_before_sql_validation(cluster):
+    from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
+
+    task = SparkSqlOnK8SOperator(
+        task_id="transform",
+        image="spark:test",
+        sql="SELECT 1",
+        namespace=NAMESPACE,
+        app_waiter="no_wait",
+        failure_diagnostics=False,
+        failure_log_tail_lines=0,
+    )
+    found(cluster, driver("previous-driver", "Running"))
+    task.execute({"ti": task_instance()})
+    assert task._driver_pod_name == "previous-driver"
+
+    task.driver_ephemeral_configmaps_volumes = [{"mount_path": "/configmap", "sources": []}]
+    context = {"ti": task_instance(try_number=3)}
+    with pytest.raises(ValueError, match="/configmap"):
+        task.execute(context)
+    with mock.patch("spark_on_k8s.airflow.operators.get_current_context", return_value=context):
+        task.on_kill()
+
+    cluster.delete.assert_not_called()
+    assert task._driver_pod_name is None
+    assert task._spark_app_id is None
+
+
+@pytest.mark.parametrize(
+    "namespace,pod,restored_id,expected_id",
+    [
+        (NAMESPACE, "current-driver", None, "current"),
+        ("other", "previous-driver", None, "previous"),
+        (NAMESPACE, "current-driver", "current-full-id", "current-full-id"),
+        (NAMESPACE, "previous-driver", None, "previous-full-id"),
+    ],
+)
+def test_reused_operator_only_keeps_the_history_id_for_the_same_deferred_driver(
+    cluster, namespace, pod, restored_id, expected_id
+):
+    task = make_operator(deferrable=True)
+    ti = task_instance()
+    previous = {"namespace": NAMESPACE, "pod_name": "previous-driver", "status": "Succeeded"}
+    current = {"namespace": namespace, "pod_name": pod, "status": "Succeeded"}
+    ti.xcom_pull.side_effect = [
+        {"version": 1, "namespace": NAMESPACE, "driver_pod": "previous-driver", "app_id": "previous-full-id"},
+        {"version": 1, "namespace": namespace, "driver_pod": pod, "app_id": restored_id}
+        if restored_id
+        else None,
+    ]
+
+    assert task.execute_complete({"ti": ti}, previous) == "Succeeded"
+    assert pushed(ti)["spark_ui_link"].endswith("/previous-full-id")
+    assert task.execute_complete({"ti": ti}, current) == "Succeeded"
+    assert pushed(ti)["spark_ui_link"].endswith(f"/{expected_id}")

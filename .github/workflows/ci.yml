@@ -391,12 +391,32 @@ jobs:
           merge-multiple: true
       - name: Require and combine all coverage profiles
         run: |
-          test -s coverage-data/.coverage.core-api
-          test -s coverage-data/.coverage.airflow-3.4.0
-          test -s coverage-data/.coverage.airflow-2.11.2
-          uv tool run --from coverage==7.18.0 coverage combine coverage-data
-          uv tool run --from coverage==7.18.0 coverage report
-          uv tool run --from coverage==7.18.0 coverage xml
+          uv run --isolated --no-project --with coverage==7.18.0 python -I - <<'PY'
+          from pathlib import Path
+          from coverage import Coverage
+
+          # Apply the checkout and wheel path mappings before verifying each profile.
+          package = Path("spark_on_k8s").resolve()
+          combined = Coverage()
+          for profile in ("core-api", "airflow-3.4.0", "airflow-2.11.2"):
+              path = f"coverage-data/.coverage.{profile}"
+              current = Coverage(data_file=None)
+              current.combine(data_paths=[path], strict=True, keep=True)
+              data = current.get_data()
+              for name in data.measured_files():
+                  if not Path(name).resolve().is_relative_to(package) or not data.lines(name):
+                      continue
+                  _, statements, _, missing, _ = current.analysis2(name)
+                  if len(missing) < len(statements):
+                      break
+              else:
+                  raise SystemExit(f"No spark_on_k8s statements covered in {path}")
+              combined.get_data().update(data)
+
+          combined.save()
+          combined.report()
+          combined.xml_report()
+          PY
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

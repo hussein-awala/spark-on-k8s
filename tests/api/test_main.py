@@ -69,6 +69,82 @@ def clients(monkeypatch):
     return kubernetes, http
 
 
+@pytest.mark.parametrize("failure_type", [RuntimeError, asyncio.CancelledError])
+@pytest.mark.parametrize("cleanup_type", [OSError, asyncio.CancelledError])
+@pytest.mark.parametrize("cleanup", ["history", "kubernetes", "http"])
+def test_failed_startup_keeps_the_original_failure_when_cleanup_fails(
+    clients, monkeypatch, failure_type, cleanup_type, cleanup
+):
+    from spark_on_k8s.api import main
+
+    kubernetes, http = clients
+    failure = failure_type("startup interrupted")
+    stop_history = mock.AsyncMock()
+    monkeypatch.setattr(main, "start_history", mock.AsyncMock(side_effect=failure))
+    monkeypatch.setattr(main, "stop_history", stop_history)
+    closers = {"history": stop_history, "kubernetes": kubernetes[0].close, "http": http[0].aclose}
+    closers[cleanup].side_effect = cleanup_type("private connection detail")
+
+    with pytest.raises(failure_type) as raised:
+        asyncio.run(main.on_start_up())
+
+    assert raised.value is failure
+    assert any(cleanup_type.__name__ in note for note in failure.__notes__)
+    assert all("private connection detail" not in note for note in failure.__notes__)
+    for closer in closers.values():
+        closer.assert_awaited_once_with()
+    assert KubernetesClientSingleton._client is None
+    assert AsyncHttpClientSingleton._client is None
+
+
+@pytest.mark.parametrize("stage", ["history", "kubernetes", "http"])
+def test_repeat_cancellation_during_failed_startup_finishes_cleanup(clients, monkeypatch, stage):
+    from spark_on_k8s.api import main
+
+    async def scenario():
+        started = asyncio.Event()
+        closing = asyncio.Event()
+        release = asyncio.Event()
+        closed = asyncio.Event()
+
+        async def starting():
+            started.set()
+            await asyncio.Event().wait()
+
+        async def finish_close():
+            closing.set()
+            await release.wait()
+            closed.set()
+
+        kubernetes, http = clients
+        stop = mock.AsyncMock()
+        monkeypatch.setattr(main, "start_history", starting)
+        monkeypatch.setattr(main, "stop_history", stop)
+        closers = {"history": stop, "kubernetes": kubernetes[0].close, "http": http[0].aclose}
+        closers[stage].side_effect = finish_close
+        task = asyncio.create_task(main.on_start_up())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=2)
+            task.cancel("startup interrupted")
+            await asyncio.wait_for(closing.wait(), timeout=2)
+            task.cancel("cleanup interrupted")
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+            assert closed.is_set()
+            assert raised.value.args == ("startup interrupted",)
+            for closer in closers.values():
+                closer.assert_awaited_once()
+            assert not asyncio.all_tasks() - {asyncio.current_task()}
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
 def test_restarting_the_api_creates_fresh_clients(clients):
     kubernetes, http = clients
     for index in range(2):

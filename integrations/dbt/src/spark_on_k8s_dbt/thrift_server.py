@@ -29,6 +29,8 @@ from kubernetes.client.exceptions import ApiException
 from spark_on_k8s.connect_server import ConnectServerConfig
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline
 
+from spark_on_k8s_dbt.api import list_owned_resources
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -506,23 +508,10 @@ class ThriftServer:
         known = self._observed_uids.setdefault(run.driver_uid, set())
         known.update([run.driver_uid, state["driver_service"]["uid"], state["service"]["uid"]])
         known.update(state.get("owned_uids", []))
-        objects = []
-        for kind in ("pod", "service", "config_map"):
-            objects.extend(
-                getattr(api, f"list_namespaced_{kind}")(
-                    namespace=run.namespace, **deadline.request_options()
-                ).items
-            )
-        previous = None
-        while previous != known:
-            previous = set(known)
-            for obj in objects:
-                if (obj.metadata.labels or {}).get("spark-app-id") == run.app_id or any(
-                    owner.uid in known for owner in obj.metadata.owner_references or []
-                ):
-                    known.add(obj.metadata.uid)
-        state["owned_uids"] = sorted(known)
-        return [obj.metadata.name for obj in objects if obj.metadata.uid in known]
+        try:
+            return list_owned_resources(api, run, known, deadline.request_options)
+        finally:
+            state["owned_uids"] = sorted(known)
 
     def delete(self, handle: dict, *, timeout=30) -> None:
         state = deepcopy(handle)
@@ -566,7 +555,11 @@ class ThriftServer:
                 while True:
                     _, _, _, _, namespace_exists = self._preflight(api, state, deadline)
                     previous = state.get("owned_uids")
-                    remaining = self._remaining(api, state, deadline) if namespace_exists else []
+                    try:
+                        remaining = self._remaining(api, state, deadline) if namespace_exists else []
+                    except BaseException as error:
+                        # Keep the inventory failure primary if the receipt write also fails.
+                        self._failed(state, "deletion_uncertain", error)
                     if not remaining:
                         state["owned_resources_remaining"] = []
                         self._publish(state, "deleted")

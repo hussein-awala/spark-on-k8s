@@ -13,6 +13,8 @@ import pytest
     [
         ("log", [], "log"),
         ("wait", [], "wait"),
+        ("logs", ["--wait"], "wait"),
+        ("logs", ["--logs"], "log"),
         ("no_wait", [], "no_wait"),
         ("no_wait", ["--logs"], "log"),
         ("log", ["--wait"], "wait"),
@@ -64,3 +66,31 @@ with mock.patch("spark_on_k8s.client.SparkOnK8S") as client_class:
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == expected_waiter
+
+
+@pytest.mark.parametrize("command", ["app", "sql"])
+def test_invalid_default_never_silently_submits_detached(command):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("SPARK_ON_K8S_")}
+    environment["SPARK_ON_K8S_APP_WAITER"] = "logs"
+    script = """
+import sys
+from unittest import mock
+from click.testing import CliRunner
+from spark_on_k8s.cli.app import app_cli
+from spark_on_k8s.cli.sql import sql_cli
+
+if sys.argv[1] == "app":
+    command, args = app_cli, ["--path", "local:///app.py"]
+else:
+    command, args = sql_cli, ["--sql", "SELECT 1"]
+with mock.patch("spark_on_k8s.client.SparkOnK8S") as client_class:
+    result = CliRunner().invoke(command, ["submit", "--image", "spark:test", *args, "--output", "json"])
+    assert result.exit_code == 2, result.output
+    assert "SPARK_ON_K8S_APP_WAITER" in result.stderr
+    assert not result.stdout
+    client_class.assert_not_called()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, command], capture_output=True, text=True, env=environment
+    )
+    assert result.returncode == 0, result.stderr

@@ -45,6 +45,12 @@ def validate_list_option(ctx: Context, param: Parameter, value: str) -> list[str
 
 def submission_waiter(*, wait: bool, logs: bool) -> str:
     """Explicit flags override the configured waiter. Explicit --logs also waits."""
+    if not (wait or logs):
+        # Both flags default to false for an unknown waiter, just as they do for no_wait.
+        from spark_on_k8s.client import SparkAppWait
+
+        if Configuration.SPARK_ON_K8S_APP_WAITER not in tuple(SparkAppWait):
+            raise click.UsageError(f"SPARK_ON_K8S_APP_WAITER must be one of {', '.join(SparkAppWait)}")
     if wait and logs:
         # Click orders parameter sources from most explicit to least explicit.
         ctx = click.get_current_context()

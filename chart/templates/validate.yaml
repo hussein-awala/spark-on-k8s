@@ -54,3 +54,28 @@
 {{- if eq .name "remote-submission" }}{{- fail "remote-submission is a reserved volume name" }}{{- end }}
 {{- end }}
 {{- end }}
+{{- /* Compare mount destinations per container, including equivalent paths such as /data and /./data. */}}
+{{- $runPath := "/var/lib/spark-on-k8s" }}
+{{- $remotePath := $remote.mountPath | default "" | clean }}
+{{- if and .Values.runHistory.enabled $remote.enabled (eq $remotePath $runPath) }}
+{{- fail (printf "remote.mountPath cannot use %s while runHistory is enabled" $runPath) }}
+{{- end }}
+{{- range .Values.volumeMounts }}
+{{- $path := .mountPath | default "" | toString | clean }}
+{{- if and $.Values.runHistory.enabled (eq $path $runPath) }}
+{{- fail (printf "volumeMounts repeats the runHistory mount path %s" $path) }}
+{{- else if and $remote.enabled (eq $path $remotePath) }}
+{{- fail (printf "volumeMounts repeats remote.mountPath %s" $path) }}
+{{- end }}
+{{- end }}
+{{- if .Values.sparkHistory.enabled }}
+{{- range .Values.sparkHistory.volumes }}
+{{- if eq .name "config-volume" }}{{- fail "sparkHistory.volumes cannot redefine config-volume" }}{{- end }}
+{{- end }}
+{{- range .Values.sparkHistory.volumeMounts }}
+{{- $path := .mountPath | default "" | toString | clean }}
+{{- if eq $path "/opt/spark/conf/spark-defaults.conf" }}
+{{- fail (printf "sparkHistory.volumeMounts repeats the configuration mount path %s" $path) }}
+{{- end }}
+{{- end }}
+{{- end }}

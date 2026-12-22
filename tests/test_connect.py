@@ -170,10 +170,11 @@ def test_session_is_independent_and_always_closed(monkeypatch, fail):
     session.stop.assert_called_once()
 
 
-def test_probe_bounds_process_and_does_not_put_credentials_in_arguments(monkeypatch):
+@pytest.mark.parametrize("client", [{}, {"client_version": None}])
+def test_probe_bounds_process_and_does_not_put_credentials_in_arguments(monkeypatch, client):
     monkeypatch.setenv("TEST_TOKEN", "never-in-argv")
     profile = ConnectProfile(endpoint="sc://spark.example", token_env="TEST_TOKEN")
-    result = {"schema_version": 1, "status": "ok", "spark_version": "4.3.0"}
+    result = {"schema_version": 1, "status": "ok", "spark_version": "4.3.0", **client}
     with patch(
         "spark_on_k8s.connect.subprocess.run",
         return_value=SimpleNamespace(returncode=0, stdout=json.dumps(result)),
@@ -302,6 +303,63 @@ def test_probe_rejects_invalid_worker_results(stdout):
     ):
         with pytest.raises(ConnectError, match="invalid response"):
             ConnectProfile(endpoint="sc://localhost", tls=False).probe()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"spark_version": "4.3.0", "error": "query failed"},
+        {"spark_version": "4.3.0", "code": "client_unavailable"},
+        {"schema_version": True, "spark_version": "4.3.0"},
+        {"schema_version": 1.0, "spark_version": "4.3.0"},
+        {},
+        {"spark_version": None},
+        {"spark_version": "  "},
+        {"spark_version": ["4.3.0"]},
+        {"spark_version": "4.3.0", "client_version": {"major": 4}},
+        {"spark_version": "4.3.0", "client_version": ""},
+    ],
+)
+def test_check_rejects_malformed_success_from_worker(tmp_path, fields):
+    file = tmp_path / "connect.toml"
+    file.write_text('[profiles.default]\nendpoint="sc://localhost"\ntls=false\n')
+    payload = {"schema_version": 1, "status": "ok", **fields}
+    worker = subprocess.CompletedProcess("worker", 0, stdout=json.dumps(payload))
+    with patch("spark_on_k8s.connect.subprocess.run", return_value=worker):
+        result = CliRunner().invoke(connect_cli, ["check", str(file), "--output", "json"])
+
+    assert result.exit_code == 1
+    document = json.loads(result.stdout)
+    assert document["status"] == "error"
+    assert document["error"]["code"] == "operation_error"
+    assert "invalid response" in document["error"]["message"]
+    assert document["spark_version"] is document["client_version"] is None
+    assert document["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"schema_version": True},
+        {"schema_version": 2},
+        {"status": "ok"},
+        {"error": {}},
+        {"error": " "},
+    ],
+)
+def test_malformed_worker_failure_cannot_signal_unavailable_client(fields):
+    payload = {
+        "schema_version": 1,
+        "status": "error",
+        "error": "Install this client",
+        "code": "client_unavailable",
+        **fields,
+    }
+    worker = subprocess.CompletedProcess("worker", 1, stdout=json.dumps(payload))
+    with patch("spark_on_k8s.connect.subprocess.run", return_value=worker):
+        with pytest.raises(ConnectError, match="check failed") as raised:
+            ConnectProfile(endpoint="sc://localhost").probe()
+    assert not isinstance(raised.value, ConnectClientUnavailable)
 
 
 def test_probe_missing_credentials_fails_without_opening_session(monkeypatch):

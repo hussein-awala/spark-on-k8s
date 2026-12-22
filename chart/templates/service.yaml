@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "spark-on-k8s.fullname" . }}
+  name: {{ include "spark-on-k8s.fullname" . | quote }}
   labels:
     {{- include "spark-on-k8s.labels" . | nindent 4 }}
 spec:

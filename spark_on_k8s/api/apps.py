@@ -15,6 +15,17 @@ from spark_on_k8s.utils.app_manager import SparkAppStatus, get_app_status
 router = APIRouter(
     prefix="/apps",
     tags=["spark-apps"],
+    responses={
+        200: {
+            "headers": {
+                "X-Continue": {
+                    "description": "Pass this token as continue_from unless its value is no-more-items.",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            }
+        }
+    },
 )
 
 

@@ -34,6 +34,31 @@ if TYPE_CHECKING:
     from spark_on_k8s.utils.types import ConfigMap, ConfigMapSource
 
 
+_MAX_CONFIGMAP_BYTES = 1024 * 1024
+
+
+def _configmap_data(name: str, sources: list[ConfigMapSource]) -> dict[str, str]:
+    # Preserve the last value for each key and the original key order. Only
+    # the values sent to Kubernetes count toward the per-ConfigMap limit.
+    by_name = {s["name"]: s for s in sources if "text" in s or "text_path" in s}
+    remaining = _MAX_CONFIGMAP_BYTES
+    data = {}
+    for key, source in by_name.items():
+        if "text" in source:
+            value = source["text"]
+        else:
+            with open(source["text_path"], encoding="utf-8") as file:
+                value = file.read(remaining + 1)
+        if not isinstance(value, str):
+            raise ValueError(f"ConfigMap {name} data must be UTF-8 text")
+        # Each character needs at least one byte. Bound encoding for large inline strings too.
+        remaining -= len(value[: remaining + 1].encode("utf-8"))
+        if remaining < 0:
+            raise ValueError(f"ConfigMap {name} data exceeds 1 MiB")
+        data[key] = value
+    return data
+
+
 def _pending_poll_interval(start_time: float, startup_timeout: float, interval: float) -> float:
     """Recheck the driver at the startup deadline before declaring it still Pending."""
     if not startup_timeout:
@@ -882,14 +907,6 @@ class SparkAppManager(LoggingMixin):
                 raise ValueError(f"Configmap mount path {configmap_mount_path} is duplicated")
             configmap_names.add(configmap_name)
             configmap_mount_paths.add(configmap_mount_path)
-            data = {}
-            source: ConfigMapSource
-            for source in configmap["sources"]:
-                if "text" in source:
-                    data[source["name"]] = source["text"]
-                elif "text_path" in source:
-                    with open(source["text_path"], encoding="utf-8") as file:
-                        data[source["name"]] = file.read()
             k8s_configmaps.append(
                 k8s.V1ConfigMap(
                     metadata=k8s.V1ObjectMeta(
@@ -900,7 +917,7 @@ class SparkAppManager(LoggingMixin):
                             app_id=app_id,
                         ),
                     ),
-                    data=data,
+                    data=_configmap_data(configmap_name, configmap["sources"]),
                 )
             )
         return k8s_configmaps

@@ -112,6 +112,65 @@ def test_failed_collection_never_marks_existing_records_missing(database):
     assert store.health()["other"]["last_success"] is None
 
 
+def test_clock_rollback_cannot_put_disappearance_before_an_observation(database):
+    store, clock, lease = database
+    store.snapshot("analytics", [record()], lease)
+    clock[0] += 5
+    store.snapshot("analytics", [record()], lease)
+    latest = store.list_runs()["items"][0]
+    clock[0] -= 20
+    store.snapshot("analytics", [], lease)
+    missing = store.list_runs(presence="missing")["items"][0]
+    assert missing["disappeared_at"] == latest["last_seen"]
+    store.snapshot("analytics", [record(status="Succeeded")], lease)
+    present = store.list_runs(presence="present")["items"][0]
+    assert present["first_seen"] == latest["first_seen"]
+    assert present["last_seen"] == latest["last_seen"]
+    assert present["status"] == "Succeeded"
+    clock[0] += 21
+    store.snapshot("analytics", [record()], lease)
+    assert store.list_runs()["items"][0]["last_seen"] > latest["last_seen"]
+
+
+@pytest.mark.parametrize("invalid", ["invalid", float("inf"), 253402300800])
+def test_invalid_last_seen_does_not_corrupt_disappearance_time(database, invalid):
+    store, clock, lease = database
+    store.snapshot("analytics", [record()], lease)
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE runs SET last_seen=?", (invalid,))
+
+    clock[0] += 5
+    store.snapshot("analytics", [], lease)
+
+    with sqlite3.connect(store.path) as db:
+        assert db.execute("SELECT disappeared_at FROM runs").fetchone()[0] == clock[0]
+
+
+def test_clock_rollback_cannot_make_a_recent_run_first_to_be_pruned(database):
+    store, clock, lease = database
+    store.snapshot("analytics", [record("old")], lease)
+    clock[0] += 5
+    store.snapshot("analytics", [record("recent")], lease)
+    clock[0] -= 20
+    store.max_rows = 1
+    store.snapshot("analytics", [record("recent")], lease)
+    assert [item["uid"] for item in store.list_runs()["items"]] == ["recent"]
+
+
+def test_clock_rollback_preserves_the_retention_window_without_preventing_expiry(database):
+    store, clock, lease = database
+    store.retention_seconds = 10
+    store.snapshot("analytics", [record()], lease)
+    clock[0] -= 20
+    store.snapshot("analytics", [record()], lease)
+    clock[0] += 30
+    store.failure("analytics", lease)
+    assert len(store.list_runs()["items"]) == 1
+    clock[0] += 1
+    store.failure("analytics", lease)
+    assert store.list_runs()["items"] == []
+
+
 def test_failure_category_is_kept_until_the_next_successful_snapshot(database):
     store, clock, lease = database
     store.failure("analytics", lease, "forbidden")

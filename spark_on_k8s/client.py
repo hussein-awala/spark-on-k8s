@@ -216,7 +216,7 @@ class SparkOnK8S(LoggingMixin):
         timeout: float = 10,
     ):
         """Read bounded pod/event evidence without changing the application."""
-        from spark_on_k8s.diagnostics import _limits, collect_diagnosis, validate_target
+        from spark_on_k8s.diagnostics import _collect_diagnosis, _limits, validate_target
 
         if (app_id is None) == (pod_name is None):
             raise ValueError("Provide exactly one of app_id or pod_name")
@@ -238,13 +238,13 @@ class SparkOnK8S(LoggingMixin):
                 if len(response.items) != 1:
                     raise ValueError("Expected one Spark driver; use pod_name to select an existing driver")
                 driver = response.items[0]
-            return collect_diagnosis(
+            return _collect_diagnosis(
                 api,
                 driver,
                 namespace=namespace,
                 pod_limit=pod_limit,
                 event_limit=event_limit,
-                timeout=deadline.remaining(),
+                deadline=deadline,
             )
 
     def doctor(self, *, namespace: str, service_account: str = "spark", timeout: float = 10):

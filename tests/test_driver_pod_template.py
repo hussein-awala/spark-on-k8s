@@ -158,6 +158,68 @@ def test_generated_identity_and_launch_fields_cannot_be_overridden(submission, t
     assert driver["ports"][0] == {"name": "driver-port", "containerPort": 7077}
 
 
+@pytest.mark.parametrize(
+    "port, field",
+    [
+        ({"name": ["ui-port"], "containerPort": 8080}, "name"),
+        ({"name": 123, "containerPort": 8080}, "name"),
+        ({"containerPort": [8080]}, "containerPort"),
+        ({"containerPort": True}, "containerPort"),
+        ({"protocol": "UDP"}, "containerPort"),
+        ({"containerPort": 8080, "protocol": {}}, "protocol"),
+        ({"containerPort": 8080, "protocol": ""}, "protocol"),
+    ],
+)
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_invalid_port_merge_keys_fail_before_writes(submission, template, port, field, dry_run):
+    template["spec"]["containers"][1]["ports"] = [port]
+    with pytest.raises(ValueError, match=f"port.*{field}"):
+        submission.submit(driver_pod_template=template, driver_container_name="spark-main", dry_run=dry_run)
+    submission.clients.client.assert_not_called()
+    assert submission.api.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "ports",
+    [
+        [{"name": "ui-port", "containerPort": port} for port in (8080, 8081)],
+        [{"containerPort": 8080}, {"containerPort": 8080, "protocol": "TCP"}],
+    ],
+)
+def test_duplicate_port_merge_keys_are_rejected(submission, template, ports):
+    template["spec"]["containers"][1]["ports"] = ports
+    with pytest.raises(ValueError, match="duplicate list entry"):
+        submission.submit(driver_pod_template=template, driver_container_name="spark-main")
+    submission.clients.client.assert_not_called()
+
+
+def test_port_merge_preserves_template_order_protocol_and_sidecar(submission, template):
+    sidecar, driver = template["spec"]["containers"]
+    sidecar["ports"] = [{"name": "metrics", "containerPort": 9100}]
+    driver["ports"] = [
+        {"containerPort": 8080},
+        {"name": "ui-port", "containerPort": 8081},
+        {"containerPort": 8080, "protocol": "UDP"},
+    ]
+    original = deepcopy(template)
+    options = {"driver_pod_template": template, "driver_container_name": "spark-main"}
+    plan = submission.submit(**options, dry_run=True)
+    submission.clients.client.assert_not_called()
+    submission.submit(**options)
+    pod = submission.api.create_namespaced_pod.call_args.kwargs["body"]
+    preview = next(item for item in plan.resources if item["kind"] == "Pod")
+    assert preview["spec"]["containers"] == pod["spec"]["containers"]
+    actual_driver, actual_sidecar = pod["spec"]["containers"]
+    assert actual_driver["ports"] == [
+        {"containerPort": 8080},
+        {"name": "ui-port", "containerPort": 4040},
+        {"containerPort": 8080, "protocol": "UDP"},
+        {"name": "driver-port", "containerPort": 7077},
+    ]
+    assert actual_sidecar == sidecar
+    assert template == original
+
+
 def test_named_collections_merge_without_combining_incompatible_sources(submission, template):
     template["spec"]["nodeSelector"] = {"pool": "old", "disk": "ssd"}
     template["spec"]["initContainers"] = [{"name": "init", "image": "old:v1", "args": ["old"]}]

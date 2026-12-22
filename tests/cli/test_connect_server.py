@@ -473,12 +473,48 @@ def test_receipt_write_failure_does_not_erase_partial_identity_or_original_failu
     assert value["phase"] == "rollback"
     assert value["cleanup"] == cleanup
     assert value["receipt_error"]["code"] == "receipt_write_error"
+    assert result.stderr == ""
     assert value["error"]["code"] == ("interrupted" if interrupted else "operation_error")
     if not interrupted:
         assert value["error"]["message"] == "Original server creation failure"
     assert "private publication failure details" not in result.output
     publish.assert_called_once()
     assert not receipt.exists()
+    assert not list(receipt.parent.glob(".spark-receipt-*"))
+    client.delete_connect_server.assert_not_called()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_text_reports_reusable_receipt_when_partial_save_loses_a_race(server, interrupted):
+    handle, client, _, receipt, _ = server
+
+    def submit(config):
+        receipt.write_text("another writer")
+        if interrupted:
+            error = KeyboardInterrupt()
+            error.run = handle.run
+            error.handle = handle
+            error.phase = "rollback"
+            error.cleanup = {"status": "unknown", "reason": "Deletion outcome is uncertain"}
+            raise error
+        raise ConnectServerCreateError("Creation failed", handle=handle, phase="grpc_service_creation")
+
+    client.create_connect_server.side_effect = submit
+    runner = CliRunner()
+    result = runner.invoke(connect_cli, create_args(receipt, "text"))
+
+    assert result.exit_code == (130 if interrupted else 1)
+    assert result.stdout == ""
+    assert ("Deletion outcome is uncertain" if interrupted else "Creation failed") in result.stderr
+    assert "Partial receipt could not be saved" in result.stderr
+    # The operator can save the JSON line as-is and inspect both Services and the driver.
+    (line,) = [line for line in result.stderr.splitlines() if line.startswith("{")]
+    recovered = receipt.with_name("recovered.json")
+    recovered.write_text(line)
+    status = runner.invoke(connect_cli, ["server", "status", str(recovered)])
+    assert status.exit_code == 0, status.output
+    assert client.connect_server_status.call_args.args[0] == handle
+    assert receipt.read_text() == "another writer"
     assert not list(receipt.parent.glob(".spark-receipt-*"))
     client.delete_connect_server.assert_not_called()
 

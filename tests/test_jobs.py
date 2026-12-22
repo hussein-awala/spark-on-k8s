@@ -125,6 +125,63 @@ def test_ambiguous_unsafe_or_oversized_files_are_rejected(tmp_path, content):
         JobSpec.from_file(file)
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"executor_instances": {"max": 4, "executor_allocation_ratio": 1e-5}},
+        {"app_arguments": ["report-\N{ROCKET}"]},
+        {"spark_conf": {"spark.threshold": 1e-5}, "app_arguments": ["1e-5", "true", "null"]},
+    ],
+)
+def test_json_file_matches_mapping_for_exponents_and_escaped_unicode(tmp_path, spec):
+    document = definition(**spec)
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(document))
+    job = JobSpec.from_file(file)
+    expected = JobSpec.from_mapping(document)
+    assert job.to_submit_kwargs() == expected.to_submit_kwargs()
+    assert job.plan().resources == expected.plan().resources
+
+
+@pytest.mark.parametrize("argument", ["NaN", "Infinity", "-Infinity"])
+def test_flow_yaml_keeps_non_json_constants_as_plain_arguments(tmp_path, argument):
+    file = tmp_path / "job.yaml"
+    content = json.dumps(definition(app_arguments=["placeholder"]))
+    file.write_text(content.replace('"placeholder"', argument))
+    assert JobSpec.from_file(file).spec["app_arguments"] == [argument]
+
+
+def test_json_file_rejects_duplicate_nested_keys(tmp_path):
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(definition()).replace('"spec": {', '"spec": {"image": "duplicate", '))
+    with pytest.raises(JobValidationError, match="unique"):
+        JobSpec.from_file(file)
+
+
+def test_deeply_nested_json_has_a_structured_validation_error(tmp_path):
+    file = tmp_path / "job.json"
+    content = json.dumps(definition(app_arguments=["placeholder"]))
+    file.write_text(content.replace('"placeholder"', "[" * 3000 + "0" + "]" * 3000))
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--output", "json"])
+    assert isinstance(result.exception, SystemExit)
+    assert result.exit_code == 1
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "invalid_job"
+    assert "nested too deeply" in error["message"]
+
+
+def test_cli_validates_json_profile_values_regardless_of_filename(tmp_path):
+    document = definition()
+    document["profiles"] = {
+        "small": {"spec": {"executor_instances": {"max": 4, "executor_allocation_ratio": 1e-5}}}
+    }
+    file = tmp_path / "job.yaml"
+    file.write_text(json.dumps(document))
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--all-profiles", "--output", "json"])
+    assert result.exit_code == 0, result.output
+    assert [entry["valid"] for entry in json.loads(result.stdout)["profiles"]] == [True, True]
+
+
 def test_relative_files_resolve_from_job_directory(tmp_path, monkeypatch):
     directory = tmp_path / "project"
     directory.mkdir()

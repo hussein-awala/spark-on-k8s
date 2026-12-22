@@ -567,6 +567,68 @@ def test_nonfinite_or_negative_driver_request_does_not_produce_passing_capacity(
     json.dumps(envelope, allow_nan=False)
 
 
+@pytest.mark.parametrize(
+    "setting, name, value",
+    [
+        ("spark.$(PROPERTY)", "executor.instances", "20"),
+        ("spark.executor.$(PROPERTY)", "memory", "16g"),
+        ("spark.kubernetes.executor.$(PROPERTY).cores", "request", "4"),
+        ("spark.kubernetes.executor.limit.$(PROPERTY)", "cores", "500m"),
+        ("spark.kubernetes.executor.pod$(PROPERTY)File", "Template", "local:///worker.yaml"),
+    ],
+)
+def test_job_budget_rejects_resource_keys_expanded_in_driver_arguments(tmp_path, setting, name, value):
+    document = job_document()
+    document["spec"]["spark_conf"] = {"spark.kubernetes.driverEnv.PROPERTY": name, setting: value}
+    path = tmp_path / "job.yaml"
+    path.write_text(yaml.safe_dump(document))
+    result = CliRunner().invoke(
+        job_cli, ["plan", str(path), "--max-cpu", "3", "--max-memory-mib", "4608", "--output", "json"]
+    )
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["budget"]["passed"] is False
+    assert report["capacity"]["total_requests"]["maximum"] is None
+    assert any("property name" in reason for reason in report["capacity"]["unknown"])
+    pod = next(item for item in report["resources"] if item["kind"] == "Pod")
+    args = pod["spec"]["containers"][0]["args"]
+    assert (
+        args.index("spark.executor.instances=2")
+        < args.index(f"{setting}={value}")
+        < args.index("local:///test.py")
+    )
+
+
+def test_unknown_driver_environment_can_change_dynamic_allocation_bounds():
+    envelope = plan(
+        executor_instances=ExecutorInstances(min=1, initial=2, max=3),
+        driver_env_vars_from_secrets=["runtime-settings"],
+        spark_conf={"spark.$(GROUP).$(BOUND)Executors": 20},
+    )
+    assert envelope["driver_requests"]["cpu_cores"] == 1
+    assert envelope["executor_counts"] is None
+    assert not check_budget(envelope, max_memory_mib=8192)["passed"]
+
+
+def test_literal_or_unrelated_expansions_preserve_known_capacity():
+    envelope = plan(
+        spark_conf={
+            "spark.kubernetes.driverEnv.PROPERTY": "instances",
+            "spark.executor.$$(PROPERTY)": 20,
+            "spark.kubernetes.executor.limit.$$(FIELD)": "500m",
+            "spark.executor.$(PROPERTY)*": "literal wildcard",
+            "spark.executor.$(PROPERTY).extraJavaOptions": "-Dmode=quiet",
+            "spark.sql.$(PROPERTY)": 40,
+            "spark.sql.shuffle.partitions": "$(COUNT)",
+            "spark.executor.$(unfinished": 50,
+            "spark.executor.$()": 60,
+        },
+        app_arguments=["--conf", "spark.executor.$(PROPERTY)=999"],
+    )
+    assert envelope["executor_counts"]["maximum"] == 2
+    assert check_budget(envelope, max_cpu=3, max_memory_mib=4608)["passed"]
+
+
 def test_conflicting_effective_executor_bounds_cannot_pass_budget():
     envelope = plan(
         spark_conf={

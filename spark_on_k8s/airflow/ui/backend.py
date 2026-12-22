@@ -373,10 +373,10 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
                 "writes_disabled", "Spark application changes are disabled by the Airflow administrator.", 403
             )
         binding = await binding_for(request, reference)
-        # Never act on a shared snapshot: verify the driver's current application first.
-        application = await application_for(request, binding)
-        path = verified_app_path(binding, application)
         try:
+            # Even a failed verification may reveal that the cached driver has disappeared.
+            application = await application_for(request, binding)
+            path = verified_app_path(binding, application)
             await upstream(request, method, f"app/{path}")
         finally:
             if (key := snapshot_key(binding)) is not None:

@@ -490,6 +490,27 @@ def test_executor_owned_configmap_is_observed_after_driver_and_executor_are_gone
     assert resumed.wait_deleted(durable, timeout=1)["status"] == "deleted"
 
 
+def test_cleanup_timeout_during_inventory_keeps_diagnostic_and_partial_identity(cluster):
+    server, records = backend(cluster)
+    handle = server.create()
+    server.delete(handle)
+    _, api, objects, _ = cluster
+    objects["pod"]["late"] = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(
+            name="late", uid="late-uid", labels={"spark-app-id": handle["run"]["app_id"]}
+        )
+    )
+    timeout = TimeoutError("Application wait timeout exceeded")
+    api.list_namespaced_service.side_effect = timeout
+
+    with pytest.raises(ThriftServerError, match="cleanup was not observed") as caught:
+        server.wait_deleted(records[-1])
+
+    assert caught.value.__cause__ is timeout
+    assert records[-1]["stage"] == "deletion_uncertain"
+    assert "late-uid" in records[-1]["owned_uids"]
+
+
 def test_cleanup_recovery_keeps_executor_uids_first_seen_while_waiting(cluster, monkeypatch):
     from spark_on_k8s.utils.run import WaitDeadline
 

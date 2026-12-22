@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
+import threading
 import time
 from datetime import UTC
 from uuid import uuid4
@@ -146,6 +147,21 @@ class RunCollector:
             cursors.add(cursor)
         raise CollectionError("Driver snapshot exceeds the configured page limit", "page_limit")
 
+    async def _snapshot(self, namespace, records, lease):
+        cancelled = threading.Event()
+        writing = asyncio.create_task(
+            asyncio.to_thread(self.store.snapshot, namespace, records, lease, cancelled=cancelled)
+        )
+        try:
+            await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            # Cancelling the await leaves SQLite running. Signal rollback and wait for the
+            # transaction to finish before stop() tries to release the lease.
+            cancelled.set()
+            with contextlib.suppress(Exception):
+                await writing
+            raise
+
     async def collect_once(self):
         acquiring = asyncio.ensure_future(
             asyncio.to_thread(self.store.acquire, self.owner, self.settings.lease_seconds)
@@ -171,7 +187,7 @@ class RunCollector:
                 if remaining <= 0:
                     break
                 records = await asyncio.wait_for(self._namespace(namespace), remaining)
-                await asyncio.to_thread(self.store.snapshot, namespace, records, lease)
+                await self._snapshot(namespace, records, lease)
             except asyncio.CancelledError:
                 raise
             except LostLease:

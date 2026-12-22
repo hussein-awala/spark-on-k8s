@@ -155,6 +155,50 @@ def test_wait_reports_distinct_runtime_failures(cluster, monkeypatch, error, cod
     assert json.loads(result.stdout)["error"]["code"] == error_code
 
 
+@pytest.mark.parametrize("command", ["wait", "logs"])
+@pytest.mark.parametrize("startup_timeout", [0, 2])
+def test_existing_app_uses_the_configured_startup_timeout(cluster, monkeypatch, command, startup_timeout):
+    from spark_on_k8s.utils.configuration import Configuration
+
+    monkeypatch.setattr(Configuration, "SPARK_ON_K8S_STARTUP_TIMEOUT", startup_timeout)
+    clock = [100.0]
+    monkeypatch.setattr(
+        app_manager, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0])
+    )
+    monkeypatch.setattr(run_module.time, "sleep", Mock())
+
+    def read(**kwargs):
+        # The first Pending response arrives after three seconds. A later poll would see success.
+        clock[0] += 3
+        cluster.pod.status.phase = "Pending" if clock[0] == 103 else "Succeeded"
+        return SimpleNamespace(items=[cluster.pod]) if command == "wait" else cluster.pod
+
+    args = [command, "--app-id", "existing", "--namespace", "spark"]
+    if command == "wait":
+        cluster.api.list_namespaced_pod.side_effect = read
+        args.extend(["--output", "json"])
+    else:
+        cluster.api.read_namespaced_pod.side_effect = read
+
+    result = CliRunner().invoke(app_cli, args)
+
+    assert result.exit_code == (5 if startup_timeout else 0), result.output
+    cluster.api.delete_namespaced_pod.assert_not_called()
+    if command == "wait":
+        payload = json.loads(result.stdout)
+        if startup_timeout:
+            assert payload["error"]["code"] == "timeout"
+            assert payload["status"] is None
+        else:
+            assert payload["status"] == "Succeeded"
+    elif startup_timeout:
+        assert result.stdout == ""
+        assert "App startup timeout" in result.stderr
+        cluster.watcher.stream.assert_not_called()
+    else:
+        assert "driver output" in result.stdout
+
+
 @pytest.mark.parametrize("phase,code", [("Succeeded", 0), ("Failed", 3), ("Running", 5)])
 @pytest.mark.parametrize("mode", ["wait", "submit-wait"])
 @pytest.mark.parametrize("first_read_seconds", [0.5, 1.0])

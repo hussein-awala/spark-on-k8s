@@ -431,6 +431,21 @@ def test_enabled_store_not_yet_initialized_is_unavailable(api, monkeypatch, capl
     assert caplog.messages == ["API is not ready: the run-history store is unavailable"]
 
 
+@pytest.mark.parametrize("endpoint", ["/runs/v1", "/runs/v1/config"])
+def test_query_does_not_replace_a_missing_database(api, endpoint):
+    client, store, *_ = api
+    parked = store.path.with_suffix(".offline")
+    store.path.rename(parked)
+    response = client.get(endpoint)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "history_unavailable"
+    assert not store.path.exists()
+
+    parked.rename(store.path)
+    assert client.get(endpoint).status_code == 200
+    assert client.get("/runs/v1").json()["items"][0]["uid"] == "one"
+
+
 def test_real_api_history_lifecycle_creates_database_and_releases_lease(tmp_path, monkeypatch):
     from spark_on_k8s.history import collector as collector_module
 

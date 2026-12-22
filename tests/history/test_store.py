@@ -374,6 +374,24 @@ def test_initialization_recovers_from_an_existing_reader_without_corrupting_data
     assert RunStore(path).list_runs()["items"] == []
 
 
+def test_database_paths_with_uri_characters_still_round_trip(tmp_path):
+    path = tmp_path / "jobs #1?history%20.sqlite3"
+    store = RunStore(path)
+    store.initialize()
+    store.snapshot("analytics", [record()], store.acquire("worker", 30))
+    assert path.is_file()
+    assert RunStore(path).list_runs()["items"][0]["uid"] == "one"
+
+
+def test_only_initialization_creates_the_database(tmp_path):
+    store = RunStore(tmp_path / "missing.sqlite3")
+    with pytest.raises(sqlite3.OperationalError):
+        store.acquire("worker", 30)
+    assert not store.path.exists()
+    store.initialize()
+    assert store.acquire("worker", 30) is not None
+
+
 def test_unavailable_database_directory_fails_without_retrying(tmp_path):
     with pytest.raises(sqlite3.OperationalError):
         RunStore(tmp_path / "missing" / "runs.sqlite3").initialize()

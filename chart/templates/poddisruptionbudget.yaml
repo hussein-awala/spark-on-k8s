@@ -5,7 +5,7 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "spark-on-k8s.fullname" . }}
+  name: {{ include "spark-on-k8s.fullname" . | quote }}
   labels:
     {{- include "spark-on-k8s.labels" . | nindent 4 }}
 spec:

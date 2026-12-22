@@ -21,6 +21,25 @@ SOCKET_TIMEOUT_SECONDS = 15
 logger = AdapterLogger("Spark")
 
 
+def _try_close_transport(close):
+    # Local socket teardown cannot change an RPC outcome or replace an interrupted open.
+    try:
+        close()
+    except Exception as error:
+        logger.debug(f"Could not close the local Thrift transport ({type(error).__name__})")
+
+
+class _ManagedSaslTransport(TSaslClientTransport):
+    # PyHive closes the transport itself on open failures, before our retry handler runs.
+    # Preserve the original failure and make the adapter's fallback close a no-op.
+    _close_attempted = False
+
+    def close(self):
+        if not self._close_attempted:
+            self._close_attempted = True
+            _try_close_transport(super().close)
+
+
 class _RpcGuard:
     def __init__(self, transport, timeout=SOCKET_TIMEOUT_SECONDS):
         self.transport = transport
@@ -38,7 +57,7 @@ class _RpcGuard:
         with self._close_lock:
             if not self._transport_closed:
                 self._transport_closed = True
-                self.transport.close()
+                _try_close_transport(self.transport.close)
 
     def begin_cancel(self):
         with self._state_lock:
@@ -223,7 +242,7 @@ def open_thrift_connection(credentials):
     for attempt in range(credentials.connect_retries + 1):
         socket = TSocket(credentials.host, credentials.port)
         socket.setTimeout(SOCKET_TIMEOUT_SECONDS * 1000)
-        transport = TSaslClientTransport(
+        transport = _ManagedSaslTransport(
             lambda: hive.get_installed_sasl(
                 host=credentials.host, sasl_auth="PLAIN", username=credentials.user, password="x"
             ),

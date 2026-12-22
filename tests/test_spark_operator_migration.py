@@ -397,6 +397,29 @@ def test_rejected_helper_volume_does_not_replace_a_generated_config_map(source, 
     assert len(pod["containers"]) == 1
 
 
+@pytest.mark.parametrize("driver_image", [None, "custom-driver:1"])
+@pytest.mark.parametrize("conflict", [True, False])
+def test_explicit_executor_image_is_preserved_even_when_equal_to_the_driver(driver_image, conflict):
+    key = "spark.kubernetes.executor.container.image"
+    document = load("pyspark-pi.yaml")
+    source = document["spec"]
+    if driver_image:
+        source["driver"]["image"] = driver_image
+    image = driver_image or source["image"]
+    source["executor"]["image"] = image
+    source["sparkConf"][key] = "other:2" if conflict else image
+
+    result = assess_document(document)
+    assert result["migration_ready"] is not conflict
+    finding = findings(result)[f"spec.sparkConf[{key}]"]
+    assert finding["status"] == ("unsupported" if conflict else "mapped")
+    if conflict:
+        assert "spec.executor.image" in finding["note"]
+    pod = plan_resources(result["draft"])["Pod"]
+    assert pod["spec"]["containers"][0]["image"] == image
+    assert driver_conf(pod)[key] == image
+
+
 def test_images_resources_names_and_conflicts():
     document = load("pyspark-pi.yaml")
     document["metadata"]["name"] = "Nightly.PI_Report"

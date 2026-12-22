@@ -95,7 +95,11 @@ def prepare_sql_options(
     sql_configmap = prepare_sql_configmap(
         sql, source_name=Path(sql_file).name if sql_file is not None else "<inline>"
     )
-    options = {key: NOTSET if value is NOTSET else deepcopy(value) for key, value in submit_options.items()}
+    # Copying a stateful suffix callback can restart its sequence and reuse an application ID.
+    options = {
+        key: value if value is NOTSET or (key == "app_id_suffix" and callable(value)) else deepcopy(value)
+        for key, value in submit_options.items()
+    }
     configmaps = options.pop("driver_ephemeral_configmaps_volumes", None)
     configmaps = [] if configmaps is None or configmaps is NOTSET else list(configmaps)
     mounts = options.get("driver_volume_mounts")

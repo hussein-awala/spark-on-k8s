@@ -253,6 +253,33 @@ def test_invalid_adapter_profile_fails_with_the_adapter_message_before_any_clust
     assert cluster.managers == []
 
 
+@pytest.mark.parametrize("field", ["connect_retries", "connect_timeout", "query_timeout", "poll_interval"])
+def test_negative_thrift_settings_fail_before_connecting(tmp_path, cluster, field):
+    output = {"type": "spark_on_k8s", "method": "thrift", "schema": "analytics", field: -1}
+    result, document = check_json(write_project(tmp_path, output=output))
+    assert result.exit_code == 1
+    assert statuses(document)["profile"] == "fail"
+    assert f"{field} must be a non-negative integer" in document["checks"][0]["message"]
+    assert statuses(document)["compute"] == "skip"
+    assert cluster.managers == []
+
+
+@pytest.mark.parametrize("timeout", [None, 0, 30])
+def test_thrift_profile_accepts_zero_delays_and_optional_query_timeout(tmp_path, cluster, timeout):
+    output = {
+        "type": "spark_on_k8s",
+        "method": "thrift",
+        "schema": "analytics",
+        "connect_retries": 0,
+        "connect_timeout": 0,
+        "query_timeout": timeout,
+        "poll_interval": 0,
+    }
+    result, document = check_json(write_project(tmp_path, output=output))
+    assert result.exit_code == 0
+    assert statuses(document)["profile"] == "pass"
+
+
 def test_invalid_compute_fails_offline_and_still_checks_client_libraries(tmp_path, cluster):
     directory = write_project(tmp_path, spark_conf={"spark.sql.catalogImplementation": "hive"})
     result, document = check_json(directory)

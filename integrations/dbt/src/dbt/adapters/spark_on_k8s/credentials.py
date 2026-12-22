@@ -51,6 +51,15 @@ class SparkOnK8SCredentials(SparkCredentials):
                     "server_side_parameters accepts Spark SQL runtime settings only; "
                     "put catalog, warehouse and server configuration in compute.spark_conf"
                 )
+        if self.method == "thrift":
+            # A negative retry count skips every connection attempt. A negative
+            # poll delay can fail only after an asynchronous write was submitted.
+            for field_name in ("connect_retries", "connect_timeout", "query_timeout", "poll_interval"):
+                value = getattr(self, field_name)
+                if field_name == "query_timeout" and value is None:
+                    continue
+                if type(value) is not int or value < 0:
+                    raise DbtRuntimeError(f"{field_name} must be a non-negative integer")
         if self.query_retries != 0:
             raise DbtRuntimeError("query_retries must be 0: failed statements must not replay writes")
         if self.method == "connect" and self.query_timeout is not None:

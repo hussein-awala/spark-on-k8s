@@ -18,6 +18,10 @@ class SparkAppStatus(StrEnum):
     Unknown = "Unknown"
 
 
+class SparkAppTargetError(ValueError):
+    """The selected driver cannot be acted on. No mutation was attempted."""
+
+
 class SparkAppDeletedError(LookupError):
     """The driver disappeared before a final status was observed, so the outcome is unknown."""
 
@@ -58,9 +62,9 @@ def driver_pod_selector(app_id: str) -> str:
 def select_driver_pod(pods: list, app_id: str):
     """Return the only driver for an application ID instead of acting on an arbitrary match."""
     if len(pods) == 0:
-        raise ValueError(f"No pods found for app {app_id}")
+        raise SparkAppTargetError(f"No pods found for app {app_id}")
     if len(pods) > 1:
-        raise ValueError(f"Multiple driver pods found for app {app_id}; use a run receipt")
+        raise SparkAppTargetError(f"Multiple driver pods found for app {app_id}; use a run receipt")
     return pods[0]
 
 
@@ -68,7 +72,7 @@ def require_driver_uid(pod: k8s.V1Pod | k8s_async.V1Pod) -> str:
     """Require the selected driver's identity before deleting it by name."""
     uid = getattr(pod.metadata, "uid", None)
     if not isinstance(uid, str) or not uid.strip():
-        raise ValueError("Deletion by application ID requires a driver UID")
+        raise SparkAppTargetError("Deletion by application ID requires a driver UID")
     return uid
 
 

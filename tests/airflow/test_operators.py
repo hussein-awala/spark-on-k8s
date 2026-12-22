@@ -529,33 +529,35 @@ class TestSparkSqlOnK8SOperator:
         ("; ; SELECT 1; ;", ["SELECT 1"]),
     ],
 )
-@mock.patch("spark_on_k8s.airflow.operators.SparkOnK8SOperator.execute")
-def test_sql_statement_boundaries_are_preserved(mock_execute, sql, expected):
+@mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="sql-driver")
+def test_sql_statement_boundaries_are_preserved(submit, sql, expected):
     from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
 
-    task = SparkSqlOnK8SOperator(task_id="sql_boundaries", image="pyspark-job", sql=sql)
+    task = SparkSqlOnK8SOperator(task_id="sql_boundaries", image="pyspark-job", sql=sql, app_waiter="no_wait")
     task.render_template_fields(context={})
-    task.execute({})
+    task.execute({"ti": mock.Mock(xcom_pull=mock.Mock(return_value=None))})
 
-    sources = task.driver_ephemeral_configmaps_volumes[0]["sources"]
+    sources = submit.call_args.kwargs["driver_ephemeral_configmaps_volumes"][0]["sources"]
     statements_source = next(source for source in sources if source["name"] == "queries.json")
     assert json.loads(statements_source["text"]) == expected
     assert task.app_arguments == ["/configmap/queries.json"]
-    mock_execute.assert_called_once_with({})
+    submit.assert_called_once()
 
 
-@mock.patch("spark_on_k8s.airflow.operators.SparkOnK8SOperator.execute")
-def test_sql_file_is_rendered_before_splitting(mock_execute, tmp_path):
+@mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="sql-driver")
+def test_sql_file_is_rendered_before_splitting(submit, tmp_path):
     from spark_on_k8s.airflow._compat import DAG
     from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
 
     (tmp_path / "queries.sql").write_text("SELECT '{{ value }}'; SELECT 2;")
     dag = DAG(dag_id="sql_file", schedule=None, template_searchpath=[str(tmp_path)])
-    task = SparkSqlOnK8SOperator(task_id="sql_file", image="pyspark-job", sql="queries.sql", dag=dag)
+    task = SparkSqlOnK8SOperator(
+        task_id="sql_file", image="pyspark-job", sql="queries.sql", dag=dag, app_waiter="no_wait"
+    )
     task.render_template_fields(context={"value": "a;b"})
-    task.execute({})
+    task.execute({"ti": mock.Mock(xcom_pull=mock.Mock(return_value=None))})
 
-    sources = task.driver_ephemeral_configmaps_volumes[0]["sources"]
+    sources = submit.call_args.kwargs["driver_ephemeral_configmaps_volumes"][0]["sources"]
     statements_source = next(source for source in sources if source["name"] == "queries.json")
     assert json.loads(statements_source["text"]) == ["SELECT 'a;b'", "SELECT 2"]
 
@@ -608,6 +610,41 @@ def test_sql_operator_rejects_user_configmaps_on_the_reserved_mount(mount_path):
     ):
         task.execute({"ti": mock.MagicMock(xcom_pull=mock.MagicMock(return_value=None))})
     submit.assert_not_called()
+
+
+@pytest.mark.parametrize("first_submit_fails", [False, True])
+def test_sql_retry_rebuilds_only_the_generated_configmap(first_submit_fails):
+    from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
+
+    supplied = [{"mount_path": "/settings", "sources": [{"name": "a", "text": "1"}]}]
+    task = SparkSqlOnK8SOperator(
+        task_id="sql_retry",
+        image="spark:test",
+        sql="SELECT 1",
+        app_waiter="no_wait",
+        driver_ephemeral_configmaps_volumes=supplied,
+    )
+    context = {"ti": mock.Mock(xcom_pull=mock.Mock(return_value=None))}
+    first = RuntimeError("submission failed") if first_submit_fails else "first-driver"
+    with mock.patch(
+        "spark_on_k8s.client.SparkOnK8S.submit_app", side_effect=[first, "second-driver"]
+    ) as submit:
+        if first_submit_fails:
+            with pytest.raises(RuntimeError, match="submission failed"):
+                task.execute(context)
+        else:
+            task.execute(context)
+        task.sql = "SELECT 2"
+        task.execute(context)
+
+    assert task.driver_ephemeral_configmaps_volumes is supplied
+    assert len(supplied) == 1
+    assert submit.call_count == 2
+    for attempt, call in enumerate(submit.call_args_list, 1):
+        settings, queries = call.kwargs["driver_ephemeral_configmaps_volumes"]
+        assert settings == supplied[0]
+        statements = next(source for source in queries["sources"] if source["name"] == "queries.json")
+        assert json.loads(statements["text"]) == [f"SELECT {attempt}"]
 
 
 def test_job_spec_reuses_configuration_and_secret_references():

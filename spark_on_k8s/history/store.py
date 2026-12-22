@@ -21,6 +21,10 @@ class LostLease(RuntimeError):
     """The collecting worker no longer owns the current fenced lease."""
 
 
+class InvalidRunCursor(ValueError):
+    """The supplied cursor cannot be used with these run-list filters."""
+
+
 @dataclass(frozen=True)
 class Lease:
     owner: str
@@ -239,7 +243,7 @@ class RunStore:
             params.append(status)
         if presence != "all":
             conditions.append("disappeared_at IS " + ("NULL" if presence == "present" else "NOT NULL"))
-        if cursor:
+        if cursor is not None:
             try:
                 data = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
                 first, uid = data["first"], data["uid"]
@@ -250,11 +254,13 @@ class RunStore:
                     or not isinstance(uid, str)
                 ):
                     raise ValueError
+                # JSON accepts lone surrogates, but SQLite binds text as UTF-8.
+                uid.encode("utf-8")
                 # first_seen is REAL; also bounds integers that SQLite cannot bind.
                 first = float(first)
             # Python 3.11 raises RecursionError for JSON nested deeper than its recursion limit.
             except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
-                raise ValueError("Invalid run-list cursor") from error
+                raise InvalidRunCursor("Invalid run-list cursor") from error
             conditions.append("(first_seen < ? OR (first_seen = ? AND uid < ?))")
             params.extend((first, first, uid))
         where = " WHERE " + " AND ".join(conditions) if conditions else ""

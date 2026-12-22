@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import AsyncExitStack
 from pathlib import Path
 
@@ -38,9 +39,18 @@ async def on_start_up() -> None:
         await KubernetesClientSingleton.client()
         AsyncHttpClientSingleton.client()
         await start_history()
-    except BaseException:
+    except BaseException as error:
         # A failed startup does not receive a matching ASGI shutdown event.
-        await on_shutdown()
+        cleanup = asyncio.gather(on_shutdown(), return_exceptions=True)
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # A second cancellation must not interrupt a client already closing.
+                continue
+        [cleanup_error] = cleanup.result()
+        if cleanup_error is not None:
+            error.add_note(f"API startup cleanup also failed ({type(cleanup_error).__name__})")
         raise
 
 

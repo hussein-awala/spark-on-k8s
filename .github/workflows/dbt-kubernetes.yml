@@ -11,6 +11,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/dbt-kubernetes.yml"
   push:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/dbt-kubernetes.yml"
 
 permissions:
@@ -114,10 +116,9 @@ jobs:
           uv build --project integrations/dbt --wheel --out-dir "$RUNNER_TEMP/dbt-wheels"
           uv pip install --python .venv-dbt/bin/python --no-deps --reinstall "$RUNNER_TEMP"/dbt-wheels/*.whl
           uv pip check --python .venv-dbt/bin/python
+      - uses: ./.github/actions/install-kind
       - name: Create the disposable cluster and load pinned fixture images
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name spark-dbt-ci --image "$KIND_NODE" \
             --kubeconfig "$RUNNER_TEMP/dbt-kubeconfig" --wait 120s
           docker pull --platform linux/amd64 "$SPARK_IMAGE"

@@ -19,7 +19,7 @@ from spark_on_k8s.client import SparkOnK8S
 from spark_on_k8s.connect import ConnectProfile
 from spark_on_k8s.connect_server import ConnectServerHandle, ConnectServerTimeout
 
-from spark_on_k8s_dbt.api import BoundedKubernetesClientManager
+from spark_on_k8s_dbt.api import BoundedKubernetesClientManager, list_owned_resources
 from spark_on_k8s_dbt.config import ComputeConfig
 from spark_on_k8s_dbt.forward import PortForward
 from spark_on_k8s_dbt.progress import TRANSPORTS, StartupProgress, driver_state
@@ -465,28 +465,26 @@ finally:
         # outlive the executor Pod that named their owner UID.
         known = set(self.state.get("owned_uids", []))
         known.update([handle.run.driver_uid, handle.driver_service_uid, handle.service_uid])
-        objects = []
-        with self.sdk.k8s_client_manager.client() as raw:
-            api = k8s.CoreV1Api(raw)
-            for kind in ("pod", "service", "config_map"):
-                objects.extend(
-                    getattr(api, f"list_namespaced_{kind}")(
-                        handle.run.namespace, _request_timeout=_REQUEST
-                    ).items
+        original = None
+        try:
+            with self.sdk.k8s_client_manager.client() as raw:
+                return list_owned_resources(
+                    k8s.CoreV1Api(raw), handle.run, known, lambda: {"_request_timeout": _REQUEST}
                 )
-        previous = None
-        while previous != known:
-            previous = set(known)
-            for obj in objects:
-                if (obj.metadata.labels or {}).get("spark-app-id") == handle.run.app_id or any(
-                    owner.uid in known for owner in obj.metadata.owner_references or []
-                ):
-                    known.add(obj.metadata.uid)
-        recorded = sorted(known)
-        if self.state.get("owned_uids") != recorded:
-            self.state["owned_uids"] = recorded
-            self._save()
-        return [obj.metadata.name for obj in objects if obj.metadata.uid in known]
+        except BaseException as error:
+            original = error
+            raise
+        finally:
+            recorded = sorted(known)
+            if self.state.get("owned_uids") != recorded:
+                self.state["owned_uids"] = recorded
+                try:
+                    self._save()
+                except BaseException as error:
+                    if original is None:
+                        raise
+                    # close() will try saving the updated identity again.
+                    original.add_note(f"Recovery identity publication also failed: {type(error).__name__}")
 
     def _wait_connect_deleted(self, handle):
         deadline = time.monotonic() + self.state["cleanup_timeout"]

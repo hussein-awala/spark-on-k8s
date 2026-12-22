@@ -310,6 +310,35 @@ def test_event_page_continuation_marks_snapshot_incomplete(collection):
     assert {f.code for f in report.findings} == {"collection_incomplete", "permission_denied"}
 
 
+@pytest.fixture
+def diagnostic_clock(monkeypatch):
+    from spark_on_k8s.utils import run
+
+    clock = Mock()
+    clock.monotonic.return_value = 10
+    monkeypatch.setattr(run, "time", clock)
+    return clock.monotonic
+
+
+def test_collection_keeps_executor_when_listing_consumes_budget(collection, diagnostic_clock):
+    api, collect, _ = collection
+    executor = pod("executor-1", "executor", "exec-uid", "driver-uid")
+
+    def list_executors(**kwargs):
+        assert kwargs["_request_timeout"] == 2
+        diagnostic_clock.return_value = 12
+        return k8s.V1PodList(items=[executor])
+
+    api.list_namespaced_pod.side_effect = list_executors
+    report = collect(timeout=2)
+    assert report.incomplete and report.inspected_pods == 2 and report.inspected_events == 0
+    assert {f.resource for f in report.findings if f.code == "collection_incomplete"} == {
+        "driver",
+        "executor-1",
+    }
+    api.list_namespaced_event.assert_not_called()
+
+
 def test_timeout_returns_available_pod_evidence(collection):
     api, collect, _ = collection
     api.list_namespaced_pod.side_effect = TimeoutError("private details")
@@ -395,6 +424,42 @@ def test_sdk_lookup_preserves_identity_and_closes_client(monkeypatch, by_pod):
         assert api.list_namespaced_pod.call_args_list[0].kwargs["label_selector"] == (
             "spark-role=driver,spark-app-id=report"
         )
+
+
+@pytest.mark.parametrize("by_pod", [True, False])
+def test_sdk_keeps_driver_when_successful_lookup_consumes_budget(monkeypatch, diagnostic_clock, by_pod):
+    manager, api = MagicMock(), Mock()
+    monkeypatch.setattr(k8s, "CoreV1Api", Mock(return_value=api))
+    driver = pod()
+    driver.status.reason = "DeadlineExceeded"
+
+    def lookup(**kwargs):
+        assert kwargs["_request_timeout"] == 2
+        diagnostic_clock.return_value = 12
+        return driver if by_pod else k8s.V1PodList(items=[driver])
+
+    request = api.read_namespaced_pod if by_pod else api.list_namespaced_pod
+    request.side_effect = lookup
+    report = SparkOnK8S(k8s_client_manager=manager).diagnose_app(
+        namespace="spark", timeout=2, **({"pod_name": "driver"} if by_pod else {"app_id": "report"})
+    )
+
+    assert report.driver_pod == "driver" and report.app_id == "report"
+    assert report.incomplete and report.inspected_pods == 1 and report.inspected_events == 0
+    assert {finding.code for finding in report.findings} == {"deadline_exceeded", "collection_incomplete"}
+    assert api.list_namespaced_pod.call_count == (0 if by_pod else 1)
+    api.list_namespaced_event.assert_not_called()
+    manager.client.return_value.__exit__.assert_called_once()
+
+
+def test_sdk_initial_driver_timeout_is_still_an_error(monkeypatch):
+    api = Mock()
+    api.read_namespaced_pod.side_effect = TimeoutError
+    monkeypatch.setattr(k8s, "CoreV1Api", Mock(return_value=api))
+    with pytest.raises(TimeoutError):
+        SparkOnK8S(k8s_client_manager=MagicMock()).diagnose_app(namespace="spark", pod_name="driver")
+    api.list_namespaced_pod.assert_not_called()
+    api.list_namespaced_event.assert_not_called()
 
 
 @pytest.mark.parametrize("count", [0, 2])

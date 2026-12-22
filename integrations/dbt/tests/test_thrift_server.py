@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import partial
 from unittest.mock import MagicMock
 
 import pytest
@@ -489,6 +490,27 @@ def test_executor_owned_configmap_is_observed_after_driver_and_executor_are_gone
     assert resumed.wait_deleted(durable, timeout=1)["status"] == "deleted"
 
 
+def test_cleanup_timeout_during_inventory_keeps_diagnostic_and_partial_identity(cluster):
+    server, records = backend(cluster)
+    handle = server.create()
+    server.delete(handle)
+    _, api, objects, _ = cluster
+    objects["pod"]["late"] = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(
+            name="late", uid="late-uid", labels={"spark-app-id": handle["run"]["app_id"]}
+        )
+    )
+    timeout = TimeoutError("Application wait timeout exceeded")
+    api.list_namespaced_service.side_effect = timeout
+
+    with pytest.raises(ThriftServerError, match="cleanup was not observed") as caught:
+        server.wait_deleted(records[-1])
+
+    assert caught.value.__cause__ is timeout
+    assert records[-1]["stage"] == "deletion_uncertain"
+    assert "late-uid" in records[-1]["owned_uids"]
+
+
 def test_cleanup_recovery_keeps_executor_uids_first_seen_while_waiting(cluster, monkeypatch):
     from spark_on_k8s.utils.run import WaitDeadline
 
@@ -534,6 +556,104 @@ def test_cleanup_recovery_keeps_executor_uids_first_seen_while_waiting(cluster, 
     assert "map-uid" in records[-1]["owned_uids"]
     objects["config_map"].clear()
     assert resumed.wait_deleted(records[-1])["status"] == "deleted"
+
+
+@pytest.mark.parametrize("method", ["connect", "thrift"])
+@pytest.mark.parametrize(
+    "failed_kind, fail_receipt",
+    [("service", False), ("config_map", False), ("config_map", True), (None, True)],
+)
+def test_failed_inventory_keeps_executor_identity_for_recovery(
+    cluster, monkeypatch, tmp_path, method, failed_kind, fail_receipt
+):
+    from spark_on_k8s_dbt.lifecycle import InvocationOwner
+
+    sdk, api, objects, namespace = cluster
+    api.read_namespace.side_effect = lambda *a, **kw: deepcopy(namespace)
+    monkeypatch.setattr(InvocationOwner, "_manager", lambda self: sdk.k8s_client_manager)
+    if method == "connect":
+        server = sdk.create_connect_server(configuration(port=15002)).to_dict()
+    else:
+        server = backend(cluster)[0].create()
+    owner = InvocationOwner(tmp_path / "receipt")
+    owner.sdk = sdk
+    owner.state.update(
+        method=method,
+        namespace="dbt-test",
+        namespace_uid=namespace.metadata.uid,
+        cluster={"in_cluster": True, "kube_config_file": None, "kube_context": None},
+        server=server,
+        cleanup_timeout=0.1,
+        poll_interval=0.01,
+    )
+    late = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(
+            name="late", uid="late-uid", labels={"spark-app-id": server["run"]["app_id"]}
+        )
+    )
+
+    api_error = ApiException(status=503)
+    receipt_error = OSError("receipt unavailable")
+    saved = owner._save
+    write_failed = False
+
+    def save():
+        nonlocal write_failed
+        identity = owner.state if method == "connect" else owner.state["server"]
+        if fail_receipt and not write_failed and "late-uid" in identity.get("owned_uids", []):
+            write_failed = True
+            raise receipt_error
+        saved()
+
+    monkeypatch.setattr(owner, "_save", save)
+
+    late_visible = True
+
+    def inventory(namespace, *, kind, **kwargs):
+        if late_visible and not objects["pod"]:
+            # The executor appears just after driver deletion. Its Pod is
+            # visible before a subsequent list request fails.
+            if kind == "pod":
+                return MagicMock(items=[late])
+            if kind == failed_kind:
+                raise api_error
+        return MagicMock(items=list(objects[kind].values()))
+
+    for kind in objects:
+        getattr(api, f"list_namespaced_{kind}").side_effect = partial(inventory, kind=kind)
+    with pytest.raises(RuntimeError, match="cleanup failed") as caught:
+        owner.close(dbt_exit_code=1)
+    failure = caught.value.__cause__
+    if method == "thrift":
+        assert isinstance(failure, ThriftServerError)
+        failure = failure.__cause__
+    assert failure is (api_error if failed_kind else receipt_error)
+    assert write_failed == fail_receipt
+    if failed_kind and fail_receipt:
+        assert any("recovery identity" in note.lower() for note in failure.__notes__)
+    assert not objects["pod"] and not objects["service"]
+
+    # Only the executor's unlabelled ConfigMap remains after restarting.
+    late_visible = False
+    objects["config_map"]["late-map"] = k8s.V1ConfigMap(
+        metadata=k8s.V1ObjectMeta(
+            name="late-map",
+            uid="map-uid",
+            owner_references=[
+                k8s.V1OwnerReference(api_version="v1", kind="Pod", name="late", uid="late-uid")
+            ],
+        )
+    )
+    recovered = InvocationOwner.recover(owner.receipt)
+    assert recovered.state["dbt_exit_code"] == 1
+    assert recovered.state["stage"] == "cleanup_failed"
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        recovered.close()
+    assert recovered.state["stage"] == "cleanup_failed"
+    objects["config_map"].clear()
+    retry = InvocationOwner.recover(owner.receipt)
+    retry.close()
+    assert retry.state["stage"] == "cleaned"
 
 
 def test_missing_namespace_is_absence_but_is_never_deleted(cluster):

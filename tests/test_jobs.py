@@ -125,6 +125,63 @@ def test_ambiguous_unsafe_or_oversized_files_are_rejected(tmp_path, content):
         JobSpec.from_file(file)
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"executor_instances": {"max": 4, "executor_allocation_ratio": 1e-5}},
+        {"app_arguments": ["report-\N{ROCKET}"]},
+        {"spark_conf": {"spark.threshold": 1e-5}, "app_arguments": ["1e-5", "true", "null"]},
+    ],
+)
+def test_json_file_matches_mapping_for_exponents_and_escaped_unicode(tmp_path, spec):
+    document = definition(**spec)
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(document))
+    job = JobSpec.from_file(file)
+    expected = JobSpec.from_mapping(document)
+    assert job.to_submit_kwargs() == expected.to_submit_kwargs()
+    assert job.plan().resources == expected.plan().resources
+
+
+@pytest.mark.parametrize("argument", ["NaN", "Infinity", "-Infinity"])
+def test_flow_yaml_keeps_non_json_constants_as_plain_arguments(tmp_path, argument):
+    file = tmp_path / "job.yaml"
+    content = json.dumps(definition(app_arguments=["placeholder"]))
+    file.write_text(content.replace('"placeholder"', argument))
+    assert JobSpec.from_file(file).spec["app_arguments"] == [argument]
+
+
+def test_json_file_rejects_duplicate_nested_keys(tmp_path):
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(definition()).replace('"spec": {', '"spec": {"image": "duplicate", '))
+    with pytest.raises(JobValidationError, match="unique"):
+        JobSpec.from_file(file)
+
+
+def test_deeply_nested_json_has_a_structured_validation_error(tmp_path):
+    file = tmp_path / "job.json"
+    content = json.dumps(definition(app_arguments=["placeholder"]))
+    file.write_text(content.replace('"placeholder"', "[" * 3000 + "0" + "]" * 3000))
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--output", "json"])
+    assert isinstance(result.exception, SystemExit)
+    assert result.exit_code == 1
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "invalid_job"
+    assert "nested too deeply" in error["message"]
+
+
+def test_cli_validates_json_profile_values_regardless_of_filename(tmp_path):
+    document = definition()
+    document["profiles"] = {
+        "small": {"spec": {"executor_instances": {"max": 4, "executor_allocation_ratio": 1e-5}}}
+    }
+    file = tmp_path / "job.yaml"
+    file.write_text(json.dumps(document))
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--all-profiles", "--output", "json"])
+    assert result.exit_code == 0, result.output
+    assert [entry["valid"] for entry in json.loads(result.stdout)["profiles"]] == [True, True]
+
+
 def test_relative_files_resolve_from_job_directory(tmp_path, monkeypatch):
     directory = tmp_path / "project"
     directory.mkdir()
@@ -501,6 +558,26 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         assert result.stderr.startswith("Error: ")
 
 
+@pytest.mark.parametrize("value", ["!!map []", "!!map ''"])
+def test_empty_non_mapping_tags_cannot_validate_as_empty_spark_configuration(tmp_path, value):
+    file = tmp_path / "job.yaml"
+    file.write_text(yaml.safe_dump(definition()) + f"  spark_conf: {value}\n")
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--all-profiles", "--output", "json"])
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["error"]["code"] == "invalid_job"
+    assert "!!map" in report["error"]["message"]
+    assert report["profiles"][0]["error"] == report["error"]
+
+
+def test_explicit_yaml_tags_remain_valid_for_matching_job_values(tmp_path):
+    file = tmp_path / "job.yaml"
+    file.write_text(
+        yaml.safe_dump(definition()) + "  spark_conf: !!map {spark.sql.shuffle.partitions: !!int '8'}\n"
+    )
+    assert JobSpec.from_file(file).spec["spark_conf"] == {"spark.sql.shuffle.partitions": 8}
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -511,6 +588,11 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         "9" * 5000,
         "!!bool maybe",
         "!!timestamp soon",
+        '!!int ""',
+        '!!float "_"',
+        "1:" * 200 + "1.1",
+        "!!map [first]",
+        "!!map []",
         "[" * 3000 + "]" * 3000,
     ],
     ids=[
@@ -521,14 +603,19 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         "huge-integer",
         "boolean-tag",
         "timestamp-tag",
+        "empty-integer-tag",
+        "empty-float-tag",
+        "overflowing-sexagesimal-float",
+        "mapping-tag-on-sequence",
+        "mapping-tag-on-empty-sequence",
         "nesting",
     ],
 )
 @pytest.mark.parametrize("command", ["validate", "plan", "submit"])
 def test_cli_reports_values_pyyaml_cannot_construct_as_invalid_job_yaml(tmp_path, command, value):
-    # PyYAML resolves these plain scalars as dates or numbers, then fails with a non-YAML error.
+    # Invalid tags and scalar constructors can raise exceptions outside the YAML error hierarchy.
     file = tmp_path / "job.yaml"
-    file.write_text(yaml.safe_dump(definition()) + f"  app_arguments: [--run-date, {value}]\n")
+    file.write_text(yaml.safe_dump(definition()) + f"  app_arguments: [private-sentinel, {value}]\n")
     with pytest.raises(JobValidationError, match="Invalid job YAML"):
         JobSpec.from_file(file)
     with patch("spark_on_k8s.k8s.sync_client.KubernetesClientManager.create_client") as connect:
@@ -536,6 +623,7 @@ def test_cli_reports_values_pyyaml_cannot_construct_as_invalid_job_yaml(tmp_path
         connect.assert_not_called()
     assert isinstance(result.exception, SystemExit), repr(result.exception)
     assert result.exit_code == 1
+    assert "private-sentinel" not in result.output
     if command == "plan":
         assert result.stdout == ""
         assert result.stderr.startswith("Error: Invalid job YAML")

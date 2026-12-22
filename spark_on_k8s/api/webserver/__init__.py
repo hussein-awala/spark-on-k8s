@@ -368,12 +368,26 @@ async def app_logs_websocket(
     await websocket.accept()
     manager = AsyncSparkAppManager(k8s_client_manager=KubernetesClientSingleton.client_manager)
 
+    closing_logs = False
+
     async def send_logs():
-        async with aclosing(
-            manager.logs_streamer(namespace=namespace, app_id=app_id, tail_lines=tail)
-        ) as logs:
+        nonlocal closing_logs
+        logs = manager.logs_streamer(namespace=namespace, app_id=app_id, tail_lines=tail)
+        failure = None
+        try:
             async for log in logs:
                 await websocket.send_text(log)
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            closing_logs = True
+            try:
+                await logs.aclose()
+            except (Exception, asyncio.CancelledError) as close_error:
+                if failure is None:
+                    raise
+                failure.add_note(f"Log stream cleanup also failed ({type(close_error).__name__})")
 
     async def wait_for_disconnect():
         while True:
@@ -384,12 +398,15 @@ async def app_logs_websocket(
     producer = asyncio.create_task(send_logs())
     disconnected = asyncio.create_task(wait_for_disconnect())
     code, reason = 1000, ""
+    cancellation = None
     try:
         finished, _ = await asyncio.wait({producer, disconnected}, return_when=asyncio.FIRST_COMPLETED)
         if disconnected in finished:
             await disconnected
             return
         await producer
+    except asyncio.CancelledError as error:
+        cancellation = error
     except WebSocketDisconnect:
         return
     except ApiException as error:
@@ -401,9 +418,20 @@ async def app_logs_websocket(
     except Exception:
         code, reason = 1011, "Unable to stream driver logs."
     finally:
-        producer.cancel()
+        # A failed send may already be closing the generator when the peer disconnects.
+        if not closing_logs:
+            producer.cancel()
         disconnected.cancel()
-        await asyncio.gather(producer, disconnected, return_exceptions=True)
+        # A server cancellation during disconnect must not interrupt the log generator's cleanup.
+        cleanup = asyncio.gather(producer, disconnected, return_exceptions=True)
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError as error:
+                if cancellation is None:
+                    cancellation = error
+        if cancellation is not None:
+            raise cancellation
     try:
         await websocket.close(code=code, reason=reason)
     except WebSocketDisconnect:

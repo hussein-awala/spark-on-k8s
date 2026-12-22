@@ -180,11 +180,15 @@ _DRIVER_POD_CONF = (
     "spark.kubernetes.submission.",
     "spark.kubernetes.file.upload.path",
 )
-_DRIVER_MAP_CONF = {
+_SHARED_SELECTOR = "spark.kubernetes.node.selector."
+_POD_MAP_CONF = {
     "spark.kubernetes.driver.label.": ("driver_labels",),
     "spark.kubernetes.driver.annotation.": ("driver_annotations",),
     "spark.kubernetes.driver.node.selector.": ("driver_node_selector",),
-    "spark.kubernetes.node.selector.": ("driver_node_selector", "executor_node_selector"),
+    "spark.kubernetes.executor.label.": ("executor_labels",),
+    "spark.kubernetes.executor.annotation.": ("executor_annotations",),
+    "spark.kubernetes.executor.node.selector.": ("executor_node_selector",),
+    _SHARED_SELECTOR: ("driver_node_selector", "executor_node_selector"),
 }
 # Keys that name Secrets or credential providers rather than containing credentials.
 _REFERENCE_KEY = re.compile(
@@ -453,7 +457,9 @@ def _application(a: _Assessment, spec: dict, prefix: str) -> None:
         value = spec.get(role)
         if isinstance(value, dict):
             _pod_spec(a, f"{prefix}.{role}", _PodContext(role, a.pods[role], value, spec, volumes))
-    for key, value in spec.items():
+    # Resolve shared images and selectors after pod-specific fields and before Spark properties.
+    for key in sorted(spec, key=lambda field: field not in {"image", "nodeSelector"}):
+        value = spec[key]
         path = f"{prefix}.{key}"
         if value is None:
             a.record(path, IGNORED, note="Null; treated as unset.")
@@ -531,8 +537,10 @@ def _arguments(a, path, value, spec):
 def _spark_conf(a, path, value, spec):
     if not isinstance(value, dict):
         return a.invalid(path, "an object")
-    for key, item in value.items():
-        _spark_property(a, f"{path}[{key}]", key, item)
+    # A shared property targets both pods. Assess it first so a conflict on
+    # one role cannot make the other role lose its selector in the draft.
+    for key in sorted(value, key=lambda field: not field.startswith(_SHARED_SELECTOR)):
+        _spark_property(a, f"{path}[{key}]", key, value[key])
 
 
 def _hadoop_conf(a, path, value, spec):
@@ -553,11 +561,14 @@ def _spark_property(a: _Assessment, path: str, key: str, value: Any) -> None:
             _SECRET_NOTE + " Spark properties appear in driver arguments and the Spark UI.",
             _SECRET_ALT,
         )
+    # Executor metadata maps become key=value Spark arguments again at submission.
+    if "=" in key or "\0" in key or "\0" in text:
+        return a.invalid(path, "a Spark property with no '=' in its key and no NUL in the key or value")
     if key in _RESOURCE_CONF:
         return _resource(a, path, _RESOURCE_CONF[key], text)
     if key in _ALLOCATION_CONF:
         return _allocation_value(a, path, _ALLOCATION_CONF[key], text)
-    for prefix, heads in _DRIVER_MAP_CONF.items():
+    for prefix, heads in _POD_MAP_CONF.items():
         if key.startswith(prefix) and len(key) > len(prefix):
             return a.assign(path, [((head, key[len(prefix) :]), text) for head in heads])
     if key == "spark.kubernetes.authenticate.driver.serviceAccountName":
@@ -950,7 +961,9 @@ def _pod_image(a, path, value, context):
     if context.role == "driver":
         return a.assign(path, [(("image",), value)])
     driver = _pod_field(context.application, "driver", "image") or context.application.get("image")
-    if value == driver:
+    # Keep an explicit executor assignment when a Spark property could override it.
+    conf = context.application.get("sparkConf")
+    if value == driver and not (isinstance(conf, dict) and _EXECUTOR_IMAGE in conf):
         return a.record(path, MAPPED, "spec.image", "Same as the driver image.")
     a.assign(path, [(("spark_conf", _EXECUTOR_IMAGE), value)])
 
@@ -1361,7 +1374,7 @@ def _metadata(a: _Assessment, metadata: dict, job_name: str) -> None:
                 )
                 targets = ", ".join(_render(target) for target in applied)
                 if targets:
-                    a.record(item_path, MAPPED, targets, "Copied to the driver and executor pods.")
+                    a.record(item_path, MAPPED, targets, "Copied to pods without a more specific label.")
                 else:
                     a.record(item_path, IGNORED, note="Both pods set this label themselves.")
         elif key == "annotations":

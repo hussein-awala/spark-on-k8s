@@ -4,6 +4,7 @@ import {
   appLogsPath,
   appUIPath,
   canManage,
+  ConsoleRequestError,
   errorMessage,
   mergeApplications,
 } from "./client";
@@ -151,7 +152,11 @@ export function Applications({
   const [snapshotCurrent, setSnapshotCurrent] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(config.historyEnabled);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{
+    message: string;
+    cursor?: string;
+  } | null>(null);
+  const error = loadError?.cursor ? null : loadError?.message;
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -176,7 +181,8 @@ export function Applications({
   const historyBusy = useRef(false);
 
   const loadApps = useCallback(
-    async (append = false, pageCursor?: string) => {
+    async (pageCursor?: string) => {
+      const append = Boolean(pageCursor);
       appRequest.current?.abort();
       const controller = new AbortController();
       appRequest.current = controller;
@@ -185,7 +191,7 @@ export function Applications({
       if (!append) setSnapshotCurrent(false);
       if (append) setLoadingMore(true);
       else setRefreshing(true);
-      setError(null);
+      setLoadError(null);
       try {
         const items: ConsoleApplication[] = [];
         let next = pageCursor;
@@ -228,7 +234,17 @@ export function Applications({
         setCursor(nextCursor);
         setUpdatedAt(new Date());
       } catch (failure) {
-        if (!controller.signal.aborted) setError(errorMessage(failure));
+        if (!controller.signal.aborted) {
+          // The API rejects malformed (400) and expired (410) continuations.
+          const invalidCursor =
+            failure instanceof ConsoleRequestError &&
+            [400, 410].includes(failure.status);
+          if (invalidCursor) setCursor(null);
+          setLoadError({
+            message: errorMessage(failure),
+            cursor: invalidCursor ? undefined : pageCursor,
+          });
+        }
       } finally {
         if (appRequest.current === controller && !controller.signal.aborted) {
           busy.current = false;
@@ -586,13 +602,21 @@ export function Applications({
           </button>
         </div>
       )}
-      {error && (
+      {loadError && (
         <div className="notice notice-error" role="alert">
           <Icon name="alert" />
           <span>
-            <strong>Applications could not be refreshed.</strong> {error}
+            <strong>
+              {loadError.cursor
+                ? "The next page could not be loaded."
+                : "Applications could not be refreshed."}
+            </strong>{" "}
+            {loadError.message}
           </span>
-          <button className="text-link" onClick={() => void loadApps()}>
+          <button
+            className="text-link"
+            onClick={() => void loadApps(loadError.cursor)}
+          >
             Try again
           </button>
         </div>
@@ -790,7 +814,7 @@ export function Applications({
             <button
               className="button button-secondary button-small"
               disabled={loadingMore || refreshing}
-              onClick={() => void loadApps(true, cursor)}
+              onClick={() => void loadApps(cursor)}
             >
               {loadingMore ? "Loading…" : "Load more"}
               <Icon name="arrow" />

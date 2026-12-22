@@ -97,6 +97,72 @@ def _submit_with_created_resources(api, client=None):
         )
 
 
+def test_owner_patches_identify_each_created_resource_without_replaying_payloads():
+    api = mock.Mock()
+    api.create_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name="job-driver", uid="driver-uid")
+    )
+
+    _submit_with_created_resources(api)
+
+    calls = [api.patch_namespaced_secret.call_args, *api.patch_namespaced_config_map.call_args_list]
+    assert [call.kwargs["name"] for call in calls] == ["job", "job-0", "job-1"]
+    with k8s.ApiClient() as serializer:
+        for call, uid in zip(calls, ["secret-uid", "job-0-uid", "job-1-uid"], strict=True):
+            assert call.kwargs["namespace"] == "spark"
+            assert serializer.sanitize_for_serialization(call.kwargs["body"]) == {
+                "metadata": {
+                    "uid": uid,
+                    "ownerReferences": [
+                        {"apiVersion": "v1", "kind": "Pod", "name": "job-driver", "uid": "driver-uid"}
+                    ],
+                }
+            }
+
+
+@pytest.mark.parametrize("uid", [None, ""])
+def test_missing_resource_uid_never_patches_a_replacement_by_name(uid):
+    api = mock.Mock()
+    api.create_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name="job-driver", uid="driver-uid")
+    )
+    api.create_namespaced_config_map.side_effect = lambda namespace, body: k8s.V1ConfigMap(
+        metadata=k8s.V1ObjectMeta(name=body.metadata.name, uid=uid)
+    )
+    client = SparkOnK8S(k8s_client_manager=mock.MagicMock())
+
+    with pytest.raises(RuntimeError, match="job-0.*UID"):
+        _submit_with_created_resources(api, client)
+
+    api.patch_namespaced_config_map.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+    assert client.last_submitted_run.driver_uid == "driver-uid"
+    assert client.last_submission_phase == "driver_created"
+
+
+def test_owner_patch_conflict_keeps_the_driver_receipt_and_does_not_retry_by_name():
+    api = mock.Mock()
+    api.create_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name="job-driver", uid="driver-uid")
+    )
+    conflict = ApiException(status=409, reason="ConfigMap replaced")
+    api.patch_namespaced_config_map.side_effect = conflict
+    client = SparkOnK8S(k8s_client_manager=mock.MagicMock())
+
+    with pytest.raises(ApiException) as raised:
+        _submit_with_created_resources(api, client)
+
+    assert raised.value is conflict
+    api.patch_namespaced_config_map.assert_called_once()
+    assert api.patch_namespaced_config_map.call_args.kwargs["body"].metadata.uid == "job-0-uid"
+    api.create_namespaced_service.assert_not_called()
+    api.delete_namespaced_secret.assert_not_called()
+    api.delete_namespaced_config_map.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+    assert client.last_submitted_run.driver_uid == "driver-uid"
+    assert client.last_submission_phase == "driver_created"
+
+
 def _uid_delete(uid):
     return k8s.V1DeleteOptions(preconditions=k8s.V1Preconditions(uid=uid))
 

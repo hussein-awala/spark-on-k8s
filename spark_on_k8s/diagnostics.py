@@ -353,10 +353,23 @@ def diagnostic_request(request, **kwargs):
 
 def collect_diagnosis(api, driver, *, namespace: str, pod_limit=20, event_limit=100, timeout=10) -> Diagnosis:
     """Collect at most one executor page and one event page per inspected pod."""
+    return _collect_diagnosis(
+        api,
+        driver,
+        namespace=namespace,
+        pod_limit=pod_limit,
+        event_limit=event_limit,
+        deadline=_limits(pod_limit, event_limit, timeout),
+    )
+
+
+def _collect_diagnosis(
+    api, driver, *, namespace: str, pod_limit: int, event_limit: int, deadline: WaitDeadline
+) -> Diagnosis:
+    """Keep the driver's evidence even if lookup used the last of the shared budget."""
     from kubernetes.client import ApiException
     from urllib3.exceptions import TimeoutError as HTTPTimeoutError
 
-    deadline = _limits(pod_limit, event_limit, timeout)
     report = _report(driver, namespace)
     pods = [driver]
     try:

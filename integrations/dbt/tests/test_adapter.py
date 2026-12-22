@@ -56,6 +56,9 @@ def test_profile_deserialization_and_spark_parent_plugin():
     [
         ({"method": "session"}, "only method"),
         ({"method": "connect", "query_timeout": 30}, "query_timeout"),
+        ({"connect_retries": True}, "connect_retries"),
+        ({"connect_timeout": None}, "connect_timeout"),
+        ({"poll_interval": 0.5}, "poll_interval"),
         ({"query_retries": 1}, "must be 0"),
         ({"host": "external"}, "Do not set host"),
         ({"port": 10000}, "Do not set host"),
@@ -609,6 +612,57 @@ def test_session_parameters_cannot_override_compute_configuration(method, key):
         credentials(method=method, server_side_parameters={key: "unrelated"})
 
 
+@pytest.mark.parametrize("fallback", [False, True], ids=["show", "describe"])
+@pytest.mark.parametrize(
+    "metadata, expected_type, provider",
+    [
+        (
+            [
+                ("Type", "MANAGED"),
+                ("Provider", "parquet"),
+                ("Comment", "Was Type: VIEW, Provider: delta\nType: VIEW\nProvider: delta"),
+            ],
+            "table",
+            None,
+        ),
+        ([("Type", "VIEW"), ("View Text", "select 'Provider: iceberg' as note")], "view", None),
+        ([("Type", "EXTERNAL"), ("Provider", "hudi")], "table", "hudi"),
+        ([("Type", "MANAGED"), ("Provider", "delta  ")], "table", "delta"),
+        ([("Provider", "iceberg"), ("Type", "MANAGED")], "table", "iceberg"),
+        ([("Type", "MANAGED"), ("Comment", "first line\nProvider: delta")], "table", None),
+        ([("Type", "MANAGED"), ("Provider", "delta_archive")], "table", None),
+    ],
+)
+def test_relation_kind_and_format_use_metadata_fields(fallback, metadata, expected_type, provider):
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    table = ("analytics", "orders", False)
+    information = "\n".join(f"{key}: {value}" for key, value in metadata)
+    if fallback:
+        # DESCRIBE lists column definitions before the table metadata.
+        description = [
+            ("Provider", "string", ""),
+            ("Comment", "string", ""),
+            ("Type", "string", ""),
+            ("# Detailed Table Information", "", ""),
+            *((key, value, "") for key, value in metadata),
+        ]
+        adapter.execute_macro = Mock(
+            side_effect=[
+                DbtRuntimeError("SHOW TABLE EXTENDED is not supported for v2 tables"),
+                [table],
+                description,
+            ]
+        )
+    else:
+        adapter.execute_macro = Mock(return_value=[(*table, information)])
+    [relation] = adapter.list_relations_without_caching(adapter.Relation.create(schema="analytics"))
+    assert relation.type == expected_type
+    assert relation.is_delta is (provider == "delta")
+    assert relation.is_hudi is (provider == "hudi")
+    assert relation.is_iceberg is (provider == "iceberg")
+    assert information in relation.information
+
+
 def test_runtime_sql_parameters_remain_supported():
     creds = credentials(
         method="connect",
@@ -638,6 +692,95 @@ def test_release_version_and_package_description_are_publishable():
     readme = (Path(__file__).parents[1] / "README.md").read_text()
     links = re.findall(r"\]\(([^)]+)\)", readme)
     assert links and all(link.startswith("https://") for link in links)
+
+
+@pytest.mark.parametrize("schemas", [[], ["one", "two"]])
+def test_docs_catalog_requires_one_schema_per_query(schemas):
+    from dbt_common.exceptions import CompilationError
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    with pytest.raises(CompilationError, match="one schema"):
+        adapter._get_one_catalog(SimpleNamespace(database=None), schemas, frozenset())
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_docs_catalog_handles_an_empty_schema_without_type_warnings():
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    adapter.list_relations = Mock(return_value=[])
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["empty"], frozenset())
+    assert len(table.rows) == 0
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_docs_catalog_merges_schemas_without_an_owner():
+    from dbt_common.clients.agate_helper import merge_tables
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    catalogs = []
+    for schema in ("001", "false"):
+        relation = adapter.Relation.create(
+            schema=schema,
+            identifier="orders",
+            type="table",
+            information="Schema: root\n |-- id: int (nullable = true)\n",
+        )
+        adapter.list_relations = Mock(return_value=[relation])
+        catalogs.append(adapter._get_one_catalog(SimpleNamespace(database=None), [schema], frozenset()))
+    assert merge_tables(catalogs).columns["table_schema"].values() == ("001", "false")
+
+
+def test_docs_catalog_handles_a_column_named_statistics_in_describe_fallback():
+    from dbt_common.clients.agate_helper import table_from_data_flat
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    names = ("col_name", "data_type", "comment")
+    rows = [
+        ("Statistics", "string", ""),
+        ("id", "bigint", ""),
+        ("", "", ""),
+        ("# Detailed Table Information", "", ""),
+        ("Type", "EXTERNAL", ""),
+        ("Provider", "iceberg", ""),
+        ("Statistics", "500 bytes, 2 rows", ""),
+    ]
+    description = table_from_data_flat([dict(zip(names, row, strict=True)) for row in rows], names)
+    adapter.execute_macro = Mock(
+        side_effect=[
+            DbtRuntimeError("SHOW TABLE EXTENDED is not supported for v2 tables"),
+            [("analytics", "orders", False)],
+            description.rows,
+            description.rows,
+        ]
+    )
+    relations = adapter.list_relations_without_caching(adapter.Relation.create(schema="analytics"))
+    adapter.list_relations = Mock(return_value=relations)
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["analytics"], frozenset())
+    assert table.columns["column_name"].values() == ("Statistics", "id")
+    assert table.columns["column_type"].values() == ("string", "bigint")
+    assert table.columns["stats:bytes:value"].values() == (500, 500)
+
+
+def test_docs_catalog_preserves_identifiers_that_look_like_scalars():
+    from dbt.task.docs.generate import Catalog
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    relation = adapter.Relation.create(
+        schema="001",
+        identifier="003",
+        type="table",
+        information=(
+            "Owner: true\nStatistics: 500 bytes, 2 rows\nSchema: root\n |-- null: string (nullable = true)\n"
+        ),
+    )
+    adapter.list_relations = Mock(return_value=[relation])
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["001"], frozenset())
+    row = dict(table.rows[0].items())
+    assert (row["table_schema"], row["table_name"], row["table_owner"]) == ("001", "003", "true")
+    assert row["column_name"] == "null"
+    assert row["column_index"] == 0 and row["stats:bytes:value"] == 500
+    assert row["stats:bytes:include"] is True
+    [entry] = Catalog([row]).values()
+    assert entry.metadata.name == "003" and "null" in entry.columns
 
 
 def test_registered_adapter_run_metadata_uses_explicit_package_name():

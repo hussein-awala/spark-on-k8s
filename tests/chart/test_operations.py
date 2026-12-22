@@ -388,6 +388,44 @@ def test_service_monitor_requires_its_api_and_scrapes_only_the_api_service(tmp_p
     assert environment(docs)["SPARK_ON_K8S_METRICS_ENABLED"] == "true"
 
 
+@pytest.mark.parametrize("fullname,namespaces", [("on", "analytics"), ("null", "*")])
+def test_yaml_scalar_service_names_stay_strings_in_api_resources_and_references(
+    tmp_path, fullname, namespaces
+):
+    values = {
+        "fullnameOverride": fullname,
+        "namespaces": namespaces,
+        "rbac": {"legacyNames": True},
+        "autoscaling": {"enabled": True},
+        "ingress": {"enabled": True},
+        "networkPolicy": {"enabled": True},
+        "podDisruptionBudget": {"enabled": True},
+        "metrics": {"enabled": True, "serviceMonitor": {"enabled": True}},
+    }
+    docs = resources(tmp_path, values, extra=SERVICE_MONITOR_API)
+    # Only the test hook and namespace-scoped RoleBinding append a suffix in legacy mode.
+    suffixes = {"Pod": "-test-connection", "RoleBinding": "-view"}
+    for doc in docs:
+        assert doc["metadata"]["name"] == fullname + suffixes.get(doc["kind"], ""), doc["kind"]
+    [binding] = [d for d in docs if d["kind"].endswith("Binding")]
+    assert binding["roleRef"]["name"] == fullname
+    [hpa] = kinds(docs, "HorizontalPodAutoscaler")
+    assert hpa["spec"]["scaleTargetRef"]["name"] == fullname
+    [ingress] = kinds(docs, "Ingress")
+    [path] = ingress["spec"]["rules"][0]["http"]["paths"]
+    assert path["backend"]["service"]["name"] == fullname
+    [monitor] = kinds(docs, "ServiceMonitor")
+    assert monitor["spec"]["endpoints"][0]["relabelings"][0]["regex"] == fullname
+
+
+def test_legacy_ingress_backend_keeps_the_service_name_as_a_string(tmp_path):
+    values = {"fullnameOverride": "false", "ingress": {"enabled": True}}
+    docs = resources(tmp_path, values, extra=["--kube-version", "1.18.20"])
+    [ingress] = kinds(docs, "Ingress")
+    [path] = ingress["spec"]["rules"][0]["http"]["paths"]
+    assert path["backend"]["serviceName"] == "false"
+
+
 def test_service_monitor_authenticates_with_the_remote_token_secret(tmp_path):
     values = {
         "metrics": {"enabled": True, "serviceMonitor": {"enabled": True}},
@@ -465,6 +503,73 @@ def test_remote_block_keeps_env_overrides_and_other_volumes(tmp_path):
         "remote-submission",
         "policy",
     ]
+
+
+@pytest.mark.parametrize(
+    "values,path",
+    [
+        (
+            {"runHistory": {"enabled": True, "existingClaim": "runs", "namespaces": ["control"]}},
+            "/var/lib/spark-on-k8s",
+        ),
+        (
+            {"remote": {"enabled": True, "existingSecret": "api-remote", "mountPath": "/etc/remote"}},
+            "/etc/remote",
+        ),
+        ({"sparkHistory": HISTORY}, "/opt/spark/conf/spark-defaults.conf"),
+    ],
+)
+@pytest.mark.parametrize("prefix", ["/", "/./"])
+def test_custom_volumes_cannot_repeat_managed_mount_paths(tmp_path, values, path, prefix):
+    def with_mount(mount_path):
+        extra = {
+            "volumes": [{"name": "extra", "emptyDir": {}}],
+            "volumeMounts": [{"name": "extra", "mountPath": mount_path}],
+        }
+        if "sparkHistory" in values:
+            return {"sparkHistory": {**values["sparkHistory"], **extra}}
+        return {**values, **extra}
+
+    assert path in rejected(tmp_path, with_mount(prefix + path.lstrip("/")))
+    docs = resources(tmp_path, with_mount("/extra"))
+    pod = history_pod(docs) if "sparkHistory" in values else api_pod(docs)
+    mounts = pod["spec"]["containers"][0]["volumeMounts"]
+    assert {mount["mountPath"] for mount in mounts} == {path, "/extra"}
+
+
+@pytest.mark.parametrize("path", ["/var/lib/spark-on-k8s", "/var/lib/./spark-on-k8s"])
+def test_remote_and_run_history_need_distinct_managed_mount_paths(tmp_path, path):
+    remote = {"enabled": True, "existingSecret": "api-remote", "mountPath": path}
+    history = {"enabled": True, "namespaces": ["control"], "existingClaim": "runs"}
+    error = rejected(tmp_path, {"remote": remote, "runHistory": history})
+    assert "remote.mountPath" in error and "runHistory" in error
+    assert resources(tmp_path, {"remote": remote})
+
+
+def test_managed_history_volume_cannot_be_redefined_but_can_be_mounted_twice(tmp_path):
+    history = {**HISTORY, "volumes": [{"name": "config-volume", "emptyDir": {}}]}
+    assert "config-volume" in rejected(tmp_path, {"sparkHistory": history})
+    extra_mount = {"name": "config-volume", "mountPath": "/etc/extra-config"}
+    docs = resources(tmp_path, {"sparkHistory": {**HISTORY, "volumeMounts": [extra_mount]}})
+    assert extra_mount in history_pod(docs)["spec"]["containers"][0]["volumeMounts"]
+
+
+def test_managed_mount_paths_are_reserved_only_in_their_own_container(tmp_path):
+    shared = {"name": "config-volume", "mountPath": "/opt/spark/conf/spark-defaults.conf"}
+    history_mount = {"name": "data", "mountPath": "/var/lib/spark-on-k8s"}
+    values = {
+        "volumes": [{"name": "config-volume", "emptyDir": {}}],
+        "volumeMounts": [shared],
+        "runHistory": {"enabled": True, "namespaces": ["control"], "existingClaim": "runs"},
+        "sparkHistory": {
+            **HISTORY,
+            "volumes": [{"name": "data", "emptyDir": {}}],
+            "volumeMounts": [history_mount],
+        },
+    }
+    docs = resources(tmp_path, values)
+    assert shared in api_pod(docs)["spec"]["containers"][0]["volumeMounts"]
+    assert history_mount in history_pod(docs)["spec"]["containers"][0]["volumeMounts"]
 
 
 def test_chart_integration_remote_values_use_the_remote_block(tmp_path):

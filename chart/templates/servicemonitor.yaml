@@ -13,7 +13,7 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ $fullname }}
+  name: {{ $fullname | quote }}
   labels:
     {{- merge (dict) ($monitor.labels | default dict) (include "spark-on-k8s.labels" . | fromYaml) | toYaml | nindent 4 }}
 spec:
@@ -45,6 +45,6 @@ spec:
         # The History Server Service shares these selector labels; scrape only the API Service.
         - sourceLabels:
             - __meta_kubernetes_service_name
-          regex: {{ $fullname }}
+          regex: {{ $fullname | quote }}
           action: keep
 {{- end }}

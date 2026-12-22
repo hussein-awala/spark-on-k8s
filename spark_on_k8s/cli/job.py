@@ -122,16 +122,18 @@ def submit(file, profile, output, timeout, receipt_file):
     """Submit a job using the same automation result contract as app submit."""
     from spark_on_k8s.cli.automation import execute_submission, execution
 
+    namespace = ""
     try:
         job = JobSpec.from_file(file, profile=profile)
-    except (ValueError, OSError):
-        # Keep one submit document on stdout; the namespace is unknown until the job loads.
-        with execution("submit", "", output) as result:
+        namespace = job.spec.get("namespace", "default")
+        spark_client = job.client()
+        options = job.to_submit_kwargs()
+    except (KeyboardInterrupt, ValueError, OSError):
+        # The namespace is unknown until the job loads.
+        with execution("submit", namespace, output) as result:
             result.update(run=None, status=None)
             raise
-    execute_submission(
-        job.client(), job.to_submit_kwargs(), output=output, timeout=timeout, receipt_file=receipt_file
-    )
+    execute_submission(spark_client, options, output=output, timeout=timeout, receipt_file=receipt_file)
 
 
 @job_cli.command(name="assess-operator")

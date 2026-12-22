@@ -159,7 +159,11 @@ class RunStore:
                     created_at=COALESCE(runs.created_at,excluded.created_at),
                     status=CASE WHEN runs.status IN ('Succeeded','Failed')
                     THEN runs.status ELSE excluded.status END,
-                    last_seen=excluded.last_seen,disappeared_at=NULL
+                    -- Preserve clock order only for UTC timestamps in datetime's years 1 through 9999.
+                    last_seen=CASE WHEN typeof(runs.last_seen) IN ('integer','real')
+                         AND runs.last_seen >= -62135596800 AND runs.last_seen < 253402300800
+                         THEN MAX(runs.last_seen,excluded.last_seen) ELSE excluded.last_seen END,
+                    disappeared_at=NULL
                     WHERE runs.namespace=excluded.namespace AND runs.driver_pod=excluded.driver_pod""",
                     tuple(
                         record[key]
@@ -180,9 +184,12 @@ class RunStore:
                 if result.rowcount == 0:
                     raise ValueError("Driver UID conflicts with the recorded namespace or pod name")
             db.execute(
-                """UPDATE runs SET disappeared_at=? WHERE namespace=? AND disappeared_at IS NULL
-                        AND uid NOT IN (SELECT uid FROM seen)""",
-                (now, namespace),
+                """UPDATE runs SET disappeared_at=CASE WHEN typeof(last_seen) IN ('integer','real')
+                         AND last_seen >= -62135596800 AND last_seen < 253402300800
+                         THEN MAX(last_seen,:now) ELSE :now END
+                   WHERE namespace=:namespace AND disappeared_at IS NULL
+                         AND uid NOT IN (SELECT uid FROM seen)""",
+                {"now": now, "namespace": namespace},
             )
             db.execute(
                 """INSERT INTO collection(namespace,last_attempt,last_success,successes)

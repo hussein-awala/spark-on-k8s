@@ -341,3 +341,61 @@ def test_synchronous_cleanup_failure_does_not_hide_startup_timeout(make_operator
     ):
         operator.execute(task_context)
     assert failure.value.__cause__ is cleanup_error
+
+
+@pytest.mark.parametrize("mode", ["wait", "log", "deferred"])
+def test_startup_timeout_does_not_report_an_already_deleted_driver_as_cleanup_failure(
+    make_operator, task_context, app_manager, mode
+):
+    from airflow.exceptions import AirflowException
+    from kubernetes.client import ApiException
+
+    _, manager = app_manager
+    observe = manager.stream_logs if mode == "log" else manager.wait_for_app
+    observe.side_effect = SparkAppStartupTimeoutError("still pending")
+    manager.delete_app.side_effect = ApiException(status=404)
+    operator = make_operator(
+        startup_timeout=30,
+        deferrable=mode == "deferred",
+        app_waiter="log" if mode == "log" else "wait",
+        failure_diagnostics=False,
+        failure_log_tail_lines=0,
+    )
+
+    with (
+        mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="application-driver"),
+        pytest.raises(AirflowException, match="^Spark application startup timeout exceeded$") as failure,
+    ):
+        if mode == "deferred":
+            event = {"namespace": "spark", "pod_name": "application-driver", "status": "startup_timeout"}
+            operator.execute_complete(task_context, event)
+        else:
+            operator.execute(task_context)
+
+    assert failure.value.__cause__ is None
+    manager.delete_app.assert_called_once_with(namespace="spark", pod_name="application-driver")
+
+
+@pytest.mark.parametrize("status", [404, 403, 503])
+def test_on_kill_deletion_ignores_only_an_absent_driver(make_operator, task_context, app_manager, status):
+    from kubernetes.client import ApiException
+
+    _, manager = app_manager
+    error = ApiException(status=status)
+    manager.delete_app.side_effect = error
+    operator = make_operator(on_kill_action="delete", failure_diagnostics=False, failure_log_tail_lines=0)
+    operator._driver_pod_name = "application-driver"
+    with mock.patch("spark_on_k8s.airflow.operators.get_current_context", return_value=task_context):
+        if status == 404:
+            operator.on_kill()
+            task_context["ti"].xcom_push.assert_called_once_with(
+                key="spark_ui_link",
+                value="https://spark.example/webserver/ui-history/history/application",
+            )
+        else:
+            with pytest.raises(ApiException) as raised:
+                operator.on_kill()
+            assert raised.value is error
+            task_context["ti"].xcom_push.assert_not_called()
+
+    manager.delete_app.assert_called_once_with(namespace="spark", pod_name="application-driver")

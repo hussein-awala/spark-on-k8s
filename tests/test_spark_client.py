@@ -1181,10 +1181,10 @@ spec:
                 assert pod.spec.containers[0].volume_mounts == [
                     k8s.V1VolumeMount(name=name, mount_path="/opt/spark/executor-template")
                 ]
-                api.patch_namespaced_config_map.assert_called_with(
-                    namespace="spark", name=name, body=configmap
-                )
-                assert configmap.metadata.owner_references == [
+                patch = api.patch_namespaced_config_map.call_args.kwargs
+                assert (patch["namespace"], patch["name"]) == ("spark", name)
+                assert configmap.metadata.owner_references is None
+                assert patch["body"].metadata.owner_references == [
                     k8s.V1OwnerReference(
                         api_version="v1", kind="Pod", name=pod.metadata.name, uid=pod.metadata.uid
                     )

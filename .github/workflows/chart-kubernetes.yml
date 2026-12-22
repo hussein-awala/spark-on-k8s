@@ -2,10 +2,20 @@ name: Helm install and upgrade
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["chart/**", "tests/integration/chart/**", ".github/workflows/chart-kubernetes.yml"]
+    paths:
+      - "chart/**"
+      - "tests/integration/chart/**"
+      - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
+      - ".github/workflows/chart-kubernetes.yml"
   push:
     branches: [main]
-    paths: ["chart/**", "tests/integration/chart/**", ".github/workflows/chart-kubernetes.yml"]
+    paths:
+      - "chart/**"
+      - "tests/integration/chart/**"
+      - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
+      - ".github/workflows/chart-kubernetes.yml"
 permissions:
   contents: read
 concurrency:
@@ -30,10 +40,9 @@ jobs:
           uv export --locked --no-default-groups --extra api --no-emit-project --output-file tests/integration/chart/requirements.txt
           uv build --wheel --out-dir tests/integration/chart/dist
           docker build -t ghcr.io/hussein-awala/spark-on-k8s:chart-ci tests/integration/chart
+      - uses: ./.github/actions/install-kind
       - name: Create disposable Kubernetes cluster
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name chart-ci --image kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0 --wait 120s
           "$RUNNER_TEMP/bin/kind" load docker-image --name chart-ci ghcr.io/hussein-awala/spark-on-k8s:chart-ci
       - name: Install, upgrade and verify permissions
@@ -71,10 +80,9 @@ jobs:
           uv export --locked --no-default-groups --extra api --no-emit-project --output-file tests/integration/chart/requirements.txt
           uv build --wheel --out-dir tests/integration/chart/dist
           docker build -t ghcr.io/hussein-awala/spark-on-k8s:chart-ci tests/integration/chart
+      - uses: ./.github/actions/install-kind
       - name: Create disposable Kubernetes cluster
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name chart-upgrade-ci --image kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0 --wait 120s
           "$RUNNER_TEMP/bin/kind" load docker-image --name chart-upgrade-ci ghcr.io/hussein-awala/spark-on-k8s:chart-ci
       # Pulls the pinned published chart and its API image from their public registries.

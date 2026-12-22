@@ -219,25 +219,38 @@ class ConnectProfile:
             )
         except subprocess.TimeoutExpired:
             raise TimeoutError("Spark Connect check timed out; the server was not stopped.") from None
-        if result.returncode:
-            try:
-                payload = json.loads(result.stdout)
-                error = payload["error"]
-                unavailable = payload.get("code") == _CLIENT_UNAVAILABLE
-            except (ValueError, KeyError, TypeError, AttributeError):
-                error, unavailable = _CHECK_ERROR, False
-            raise (ConnectClientUnavailable if unavailable else ConnectError)(error)
         try:
             payload = json.loads(result.stdout)
-            if payload.get("schema_version") != 1 or payload.get("status") != "ok":
-                raise ValueError
-            if expected_app_id is not None and payload.get("app_id") != expected_app_id:
-                raise ValueError
-        except (ValueError, AttributeError):
-            raise ConnectError("Spark Connect check returned an invalid response.") from None
-        payload.setdefault("client_version", None)
+        except (ValueError, TypeError, RecursionError):
+            payload = None
+        if (
+            not isinstance(payload, dict)
+            or type(payload.get("schema_version")) is not int
+            or payload["schema_version"] != 1
+        ):
+            payload = {}
+        if result.returncode:
+            error = payload.get("error")
+            if payload.get("status") != "error" or not isinstance(error, str) or not error.strip():
+                raise ConnectError(_CHECK_ERROR)
+            if payload.get("code") == _CLIENT_UNAVAILABLE:
+                raise ConnectClientUnavailable(error)
+            raise ConnectError(error)
+
+        server = payload.get("spark_version")
+        client = payload.setdefault("client_version", None)
+        if (
+            payload.get("status") != "ok"
+            or payload.get("error") is not None
+            or payload.get("code") == _CLIENT_UNAVAILABLE
+            or not isinstance(server, str)
+            or not server.strip()
+            or (client is not None and (not isinstance(client, str) or not client.strip()))
+            or (expected_app_id is not None and payload.get("app_id") != expected_app_id)
+        ):
+            raise ConnectError("Spark Connect check returned an invalid response.")
         # The query succeeded; a version skew is reported without turning it into a failure.
-        payload["warnings"] = version_warnings(payload["client_version"], payload.get("spark_version"))
+        payload["warnings"] = version_warnings(client, server)
         return payload
 
 

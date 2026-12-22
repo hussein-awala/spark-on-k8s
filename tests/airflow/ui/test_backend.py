@@ -201,6 +201,8 @@ def test_authorized_writes_resolve_actual_id_and_use_separate_permissions(
     harness, method, path, upstream_method, permission
 ):
     with harness(writes=True) as h:
+        # Each read of an unchanged binding returns a fresh object.
+        h.loaded.side_effect = lambda *_: h.binding.model_copy(deep=True)
         response = getattr(h.client, method)(
             path,
             params={**QUERY, "app_id": "unrelated"},
@@ -345,6 +347,31 @@ def test_deleted_driver_keeps_external_history_link_without_proxying_history(har
         )
         assert response.status_code == 409
         assert not any(request.method == "PATCH" for request in h.requests)
+
+
+@pytest.mark.parametrize("method,path", [("post", "/api/kill"), ("delete", "/api/application")])
+@pytest.mark.parametrize("change", ["retry", "driver_pod", "app_id"])
+def test_action_rechecks_task_binding_after_driver_lookup(harness, method, path, change):
+    import httpx
+
+    with harness(writes=True) as h:
+
+        def driver_response(request):
+            # A retry may adopt the same running driver while its lookup is pending.
+            if change == "retry":
+                h.loaded.side_effect = h.backend.failure("stale_attempt", "The attempt changed.", 409)
+            else:
+                h.loaded.return_value = h.binding.model_copy(update={change: "replacement"})
+            return httpx.Response(200, json=APPLICATION)
+
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = driver_response
+        response = getattr(h.client, method)(
+            path, params=QUERY, headers={"Origin": "https://airflow.example", "X-Spark-On-K8s-Action": "true"}
+        )
+        assert response.status_code == 409
+        code = "stale_attempt" if change == "retry" else "binding_changed"
+        assert response.json()["detail"]["code"] == code
+        assert [request.method for request in h.requests] == ["GET"]
 
 
 def test_reused_driver_name_cannot_target_another_application(harness):
@@ -671,6 +698,8 @@ def test_owned_driver_without_id_cannot_open_ui_or_accept_actions(harness):
             200, json={**APPLICATION, "driver_logs": False}
         )
         assert h.client.get("/api/application", params=QUERY).json()["spark_ui_proxy"] is False
+        # If the driver cannot be verified, keep that error even if the task changes.
+        h.loaded.side_effect = [h.binding, h.backend.failure("stale_attempt", "The attempt changed.", 409)]
         response = h.client.post(
             "/api/kill",
             params=QUERY,

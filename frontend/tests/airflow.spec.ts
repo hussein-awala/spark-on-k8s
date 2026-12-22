@@ -549,6 +549,7 @@ test("native task details use the shared diagnostics view with task coordinates"
         return false;
       await route.fulfill({
         json: {
+          application: application(),
           diagnosis: {
             schema_version: 1,
             namespace: "analytics",
@@ -598,6 +599,56 @@ test("native task details use the shared diagnostics view with task coordinates"
     map_index: "2",
     try_number: "1",
   });
+});
+
+test("native task details wait for the new driver snapshot before showing its diagnostics", async ({
+  page,
+}) => {
+  const replacement = application({ created_at: "2026-11-07T10:12:00Z" });
+  let current = application();
+  await api(page, {
+    handle: async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/application")) {
+        await route.fulfill({ json: current });
+      } else if (path.endsWith("/diagnostics")) {
+        await route.fulfill({
+          json: {
+            application: replacement,
+            diagnosis: {
+              schema_version: 1,
+              namespace: replacement.namespace,
+              app_id: replacement.app_id,
+              driver_pod: replacement.driver_pod,
+              inspected_pods: 1,
+              inspected_events: 0,
+              incomplete: false,
+              findings: [],
+            },
+          },
+        });
+      } else return false;
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html");
+  await page
+    .getByRole("button", { name: "Daily revenue report", exact: true })
+    .click();
+  const section = page.getByRole("region", { name: "Application diagnostics" });
+  const result = section.getByText(
+    "No specific problems observed in this snapshot.",
+  );
+  await expect(section.getByRole("alert")).toContainText(
+    "Refresh the application snapshot",
+  );
+  await expect(result).toHaveCount(0);
+  current = replacement;
+  await page
+    .getByRole("button", { name: "Refresh application snapshot" })
+    .click();
+  await expect(result).toBeVisible();
+  await expect(section.getByRole("alert")).toHaveCount(0);
 });
 
 test("a finished task application ends live refresh and keeps manual refresh", async ({

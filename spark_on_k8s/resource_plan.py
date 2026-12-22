@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from decimal import Decimal
+from decimal import ROUND_UP, Context, Decimal, localcontext
 
 from kubernetes.utils.quantity import parse_quantity
 
@@ -55,18 +55,22 @@ def resource_envelope(pod, conf):
             else 0
         )
         pyspark = _memory(conf.get("spark.executor.pyspark.memory", "0"))
+        cpu_request = _executor_cpu(
+            conf.get("spark.kubernetes.executor.request.cores", str(conf["spark.executor.cores"]).strip())
+        )
         executor = {
-            "cpu_cores": _number(
-                parse_quantity(
-                    str(conf.get("spark.kubernetes.executor.request.cores", conf["spark.executor.cores"]))
-                )
-            ),
+            "cpu_cores": float(cpu_request),
             "memory_mib": _number(heap + overhead + off_heap + pyspark),
             "heap_mib": heap,
             "overhead_mib": overhead,
             "off_heap_mib": off_heap,
             "pyspark_mib": pyspark,
         }
+        if "spark.kubernetes.executor.limit.cores" in conf:
+            # Spark task cores may differ from the CPU request Kubernetes checks against this limit.
+            limit = _executor_cpu(conf["spark.kubernetes.executor.limit.cores"])
+            if limit < cpu_request:
+                unknown.append("Executor CPU limit is lower than the Kubernetes CPU request.")
         dynamic = str(conf.get("spark.dynamicAllocation.enabled", "false")).lower()
         if dynamic not in {"true", "false"}:
             raise ValueError("Invalid dynamic allocation flag")
@@ -143,3 +147,22 @@ def check_budget(envelope, *, max_cpu=None, max_memory_mib=None):
         ]
     )
     return {"limits": limits, "passed": not violations, "violations": violations}
+
+
+def _executor_cpu(value) -> Decimal:
+    # Decimal accepts extra forms such as digit separators and non-ASCII digits.
+    # A Kubernetes quantity has one decimal exponent or SI suffix.
+    text = str(value)
+    if not re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+|[numkMGTPE]|[KMGTPE]i)?",
+        text,
+    ):
+        raise ValueError("Invalid executor CPU quantity")
+    # Allow for all input digits and the largest multiplier (2**60), regardless
+    # of the caller's decimal precision. Kubernetes rounds up to whole nanocores.
+    with localcontext(Context(prec=len(text) + 20)):
+        amount = parse_quantity(text)
+        if amount.as_tuple().exponent < -9:
+            amount = amount.quantize(Decimal("1e-9"), rounding=ROUND_UP)
+    _number(amount)  # Validate the display range, but compare exact quantities.
+    return amount

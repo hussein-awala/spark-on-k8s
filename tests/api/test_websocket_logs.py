@@ -74,7 +74,8 @@ def test_websocket_reports_stream_failure_without_rendering_it_as_logs(error, co
     assert closed == [True]
 
 
-def test_disconnected_browser_closes_log_generator():
+@pytest.mark.parametrize("cleanup_error", [None, RuntimeError("private detail"), asyncio.CancelledError()])
+def test_disconnected_browser_closes_log_generator(cleanup_error):
     closed = []
 
     async def logs():
@@ -82,6 +83,8 @@ def test_disconnected_browser_closes_log_generator():
             yield "line"
         finally:
             closed.append(True)
+            if cleanup_error is not None:
+                raise cleanup_error
 
     async def wait_for_disconnect():
         await asyncio.Event().wait()
@@ -98,6 +101,153 @@ def test_disconnected_browser_closes_log_generator():
         asyncio.run(app_logs_websocket(websocket, "spark", "app", tail=100))
     assert closed == [True]
     websocket.close.assert_not_awaited()
+
+
+@pytest.mark.parametrize("read_error, code", [(ApiException(status=403), 1008), (None, 1011)])
+def test_websocket_preserves_read_error_when_closing_logs_fails(read_error, code):
+    async def logs():
+        yield "ready"
+        if read_error is not None:
+            raise read_error
+
+    async def wait_for_disconnect():
+        await asyncio.Event().wait()
+
+    stream = mock.MagicMock()
+    stream.__aiter__.side_effect = logs
+    stream.aclose = mock.AsyncMock(side_effect=RuntimeError("private detail"))
+    websocket = mock.Mock(
+        send_text=mock.AsyncMock(),
+        headers=mock.Mock(getlist=mock.Mock(return_value=[])),
+        accept=mock.AsyncMock(),
+        receive=mock.AsyncMock(side_effect=wait_for_disconnect),
+        close=mock.AsyncMock(),
+    )
+    with mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager:
+        manager.return_value.logs_streamer.return_value = stream
+        asyncio.run(app_logs_websocket(websocket, "spark", "app", tail=100))
+    stream.aclose.assert_awaited_once_with()
+    websocket.close.assert_awaited_once()
+    assert websocket.close.await_args.kwargs["code"] == code
+    assert "private detail" not in websocket.close.await_args.kwargs["reason"]
+    if read_error is not None:
+        assert read_error.__notes__ == ["Log stream cleanup also failed (RuntimeError)"]
+
+
+@pytest.mark.parametrize("termination", ["disconnect", "cancel_handler"])
+@pytest.mark.parametrize("cancellations", [1, 2])
+def test_cancelling_a_disconnecting_websocket_finishes_async_log_cleanup(termination, cancellations):
+    async def scenario():
+        reading = asyncio.Event()
+        closing = asyncio.Event()
+        release = asyncio.Event()
+        closed = asyncio.Event()
+
+        async def logs():
+            try:
+                reading.set()
+                await asyncio.Event().wait()
+                yield "unreachable"
+            finally:
+                closing.set()
+                await release.wait()
+                closed.set()
+
+        async def disconnect():
+            await reading.wait()
+            if termination == "cancel_handler":
+                await asyncio.Event().wait()
+            return {"type": "websocket.disconnect"}
+
+        websocket = mock.Mock(
+            headers=mock.Mock(getlist=mock.Mock(return_value=[])),
+            accept=mock.AsyncMock(),
+            receive=mock.AsyncMock(side_effect=disconnect),
+            close=mock.AsyncMock(),
+        )
+        with mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager:
+            manager.return_value.logs_streamer.return_value = logs()
+            task = asyncio.create_task(app_logs_websocket(websocket, "spark", "app", tail=100))
+            try:
+                if termination == "cancel_handler":
+                    await asyncio.wait_for(reading.wait(), timeout=5)
+                    task.cancel("first")
+                await asyncio.wait_for(closing.wait(), timeout=5)
+                for index in range(cancellations):
+                    task.cancel(f"stop-{index}")
+                    await asyncio.sleep(0)
+                    assert not task.done()
+                release.set()
+                with pytest.raises(asyncio.CancelledError) as raised:
+                    await asyncio.wait_for(task, timeout=5)
+                expected = "first" if termination == "cancel_handler" else "stop-0"
+                assert raised.value.args == (expected,)
+                assert closed.is_set()
+                websocket.close.assert_not_awaited()
+                assert asyncio.all_tasks() == {asyncio.current_task()}
+            finally:
+                release.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("termination", ["disconnect", "cancel_handler"])
+def test_disconnect_while_failed_send_is_closing_logs(termination):
+    async def scenario():
+        closing = asyncio.Event()
+        release = asyncio.Event()
+        closed = asyncio.Event()
+        disconnected = asyncio.Event()
+
+        async def logs():
+            try:
+                yield "ready"
+            finally:
+                closing.set()
+                await release.wait()
+                closed.set()
+
+        async def disconnect():
+            await closing.wait()
+            if termination == "cancel_handler":
+                await asyncio.Event().wait()
+            disconnected.set()
+            return {"type": "websocket.disconnect"}
+
+        websocket = mock.Mock(
+            headers=mock.Mock(getlist=mock.Mock(return_value=[])),
+            accept=mock.AsyncMock(),
+            receive=mock.AsyncMock(side_effect=disconnect),
+            send_text=mock.AsyncMock(side_effect=WebSocketDisconnect()),
+            close=mock.AsyncMock(),
+        )
+        with mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager:
+            manager.return_value.logs_streamer.return_value = logs()
+            task = asyncio.create_task(app_logs_websocket(websocket, "spark", "app", tail=100))
+            try:
+                await asyncio.wait_for(closing.wait(), timeout=2)
+                if termination == "cancel_handler":
+                    task.cancel()
+                else:
+                    await asyncio.wait_for(disconnected.wait(), timeout=2)
+                await asyncio.sleep(0)
+                release.set()
+                if termination == "cancel_handler":
+                    with pytest.raises(asyncio.CancelledError):
+                        await asyncio.wait_for(task, timeout=2)
+                else:
+                    await asyncio.wait_for(task, timeout=2)
+                assert closed.is_set()
+                websocket.close.assert_not_awaited()
+                assert not asyncio.all_tasks() - {asyncio.current_task()}
+            finally:
+                release.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("termination", ["client_disconnect", "cancel_handler"])

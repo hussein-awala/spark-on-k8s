@@ -173,6 +173,72 @@ def test_timeout_abandons_transport_without_replay_or_network_cleanup():
     transport.close.assert_called_once()
 
 
+def test_local_close_error_preserves_success_and_does_not_repeat_cleanup():
+    client = FakeClient()
+    client.state = ttypes.TOperationState.FINISHED_STATE
+    wrapper, transport = wrapper_for(client)
+    transport.close.side_effect = OSError("socket close failed")
+    wrapper.execute("INSERT INTO t VALUES (1)")
+    wrapper.close()
+    wrapper.close()
+    assert client.calls == ["execute", "poll", "close_operation", "close_session"]
+    transport.close.assert_called_once()
+
+
+def test_local_close_error_preserves_the_original_rpc_failure():
+    client = FakeClient()
+    client.error = TTransportException(TTransportException.TIMED_OUT, "stalled read")
+    wrapper, transport = wrapper_for(client)
+    transport.close.side_effect = OSError("socket close failed")
+    with pytest.raises(DbtRuntimeError, match="Connection lost") as raised:
+        wrapper.execute("INSERT INTO t VALUES (1)")
+    assert raised.value.__cause__ is client.error
+    wrapper.close()
+    assert client.calls == ["execute", "poll"]
+    transport.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("failure", "retry_all", "attempts"),
+    [
+        (KeyboardInterrupt(), True, 1),
+        (EOFError("closed by peer"), True, 1),
+        (OSError("temporarily_unavailable"), False, 2),
+    ],
+)
+def test_pyhive_open_failure_controls_retries_even_if_socket_close_fails(
+    monkeypatch, failure, retry_all, attempts
+):
+    # Exercise PyHive's own exception handler and SASL transport with only the socket replaced.
+    sockets = [Mock(), Mock()]
+    for sock in sockets:
+        sock.isOpen.return_value = False
+        sock.open.side_effect = failure
+        sock.close.side_effect = OSError("socket close failed")
+    monkeypatch.setattr(module, "TSocket", Mock(side_effect=sockets))
+    expected = KeyboardInterrupt if isinstance(failure, KeyboardInterrupt) else FailedToConnectError
+    with pytest.raises(expected) as raised:
+        module.open_thrift_connection(credentials(connect_retries=1, retry_all=retry_all))
+    assert raised.value is failure or raised.value.__cause__ is failure
+    assert [sock.open.call_count for sock in sockets] == [1, attempts - 1]
+    assert [sock.close.call_count for sock in sockets] == [1, attempts - 1]
+
+
+def test_local_close_error_does_not_prevent_a_fresh_open_attempt(monkeypatch):
+    first, second = Mock(), Mock()
+    first.close.side_effect = OSError("socket close failed")
+    monkeypatch.setattr(module, "TSocket", Mock(side_effect=[first, second]))
+    raw = FakeConnection(FakeClient(), second)
+    connect = Mock(side_effect=[OSError("temporarily_unavailable"), raw])
+    monkeypatch.setattr(module.hive, "Connection", connect)
+    wrapper = module.open_thrift_connection(credentials(connect_retries=1))
+    assert connect.call_count == 2
+    first.close.assert_called_once()
+    second.close.assert_not_called()
+    wrapper.close()
+    second.close.assert_called_once()
+
+
 def test_cancel_lock_acquisition_is_bounded_when_an_rpc_stalls():
     client = FakeClient("poll")
     wrapper, transport = wrapper_for(client, timeout=0.03)
@@ -294,7 +360,7 @@ def test_socket_timeout_applies_before_open_session_against_silent_local_server(
         observed.append(raw_socket._timeout)
         return TBufferedTransport(raw_socket)
 
-    monkeypatch.setattr(module, "TSaslClientTransport", transport)
+    monkeypatch.setattr(module, "_ManagedSaslTransport", transport)
     started = time.monotonic()
     try:
         with pytest.raises(FailedToConnectError, match="timeout|timed out"):
@@ -315,7 +381,7 @@ def test_custom_open_preserves_retry_username_and_session_parameters(monkeypatch
     raw = FakeConnection(client, transport)
     connect = Mock(side_effect=[OSError("temporary connection failure"), raw])
     monkeypatch.setattr(module, "TSocket", socket_factory)
-    monkeypatch.setattr(module, "TSaslClientTransport", lambda *args: transport)
+    monkeypatch.setattr(module, "_ManagedSaslTransport", lambda *args: transport)
     monkeypatch.setattr(module.hive, "Connection", connect)
     wrapper = module.open_thrift_connection(credentials(connect_retries=1, retry_all=True))
     assert connect.call_count == 2

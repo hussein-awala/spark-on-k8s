@@ -216,7 +216,7 @@ class SparkOnK8S(LoggingMixin):
         timeout: float = 10,
     ):
         """Read bounded pod/event evidence without changing the application."""
-        from spark_on_k8s.diagnostics import _limits, collect_diagnosis, validate_target
+        from spark_on_k8s.diagnostics import _collect_diagnosis, _limits, validate_target
 
         if (app_id is None) == (pod_name is None):
             raise ValueError("Provide exactly one of app_id or pod_name")
@@ -238,13 +238,13 @@ class SparkOnK8S(LoggingMixin):
                 if len(response.items) != 1:
                     raise ValueError("Expected one Spark driver; use pod_name to select an existing driver")
                 driver = response.items[0]
-            return collect_diagnosis(
+            return _collect_diagnosis(
                 api,
                 driver,
                 namespace=namespace,
                 pod_limit=pod_limit,
                 event_limit=event_limit,
-                timeout=deadline.remaining(),
+                deadline=deadline,
             )
 
     def doctor(self, *, namespace: str, service_account: str = "spark", timeout: float = 10):
@@ -780,33 +780,20 @@ class SparkOnK8S(LoggingMixin):
                 namespace=namespace, app_id=app_id, driver_pod=pod.metadata.name, driver_uid=pod.metadata.uid
             )
             self.last_submission_phase = "driver_created"
-            if secret_values:
-                application_secret.metadata.owner_references = [
-                    k8s.V1OwnerReference(
-                        api_version="v1",
-                        kind="Pod",
-                        name=pod.metadata.name,
-                        uid=pod.metadata.uid,
-                    )
-                ]
-                api.patch_namespaced_secret(
-                    namespace=namespace,
-                    name=application_secret.metadata.name,
-                    body=application_secret,
+            for kind, name, response in created:
+                # Patch only ownership. Replaying the create body could overwrite intervening
+                # changes. The immutable UID prevents adopting a replacement with the same name.
+                uid = getattr(getattr(response, "metadata", None), "uid", None)
+                if not uid:
+                    raise RuntimeError(f"Cannot set driver ownership of {name} without its creation UID")
+                owner = k8s.V1OwnerReference(
+                    api_version="v1", kind="Pod", name=pod.metadata.name, uid=pod.metadata.uid
                 )
-            for configmap in application_configmaps_volumes:
-                configmap.metadata.owner_references = [
-                    k8s.V1OwnerReference(
-                        api_version="v1",
-                        kind="Pod",
-                        name=pod.metadata.name,
-                        uid=pod.metadata.uid,
-                    )
-                ]
-                api.patch_namespaced_config_map(
+                resource = k8s.V1Secret if kind == "secret" else k8s.V1ConfigMap
+                getattr(api, f"patch_namespaced_{kind}")(
                     namespace=namespace,
-                    name=configmap.metadata.name,
-                    body=configmap,
+                    name=name,
+                    body=resource(metadata=k8s.V1ObjectMeta(uid=uid, owner_references=[owner])),
                 )
             api.create_namespaced_service(
                 namespace=namespace,

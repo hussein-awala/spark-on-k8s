@@ -88,6 +88,21 @@ def _field_key(field: str) -> Callable[[dict], str]:
     return key
 
 
+def _port_key(port: dict) -> str | tuple[int, str]:
+    name = port.get("name")
+    if name is not None and not isinstance(name, str):
+        raise ValueError("Driver pod template port name must be a string")
+    if name:
+        return name
+    number = port.get("containerPort")
+    protocol = port.get("protocol", "TCP")
+    if type(number) is not int:
+        raise ValueError("Driver pod template unnamed ports require an integer containerPort")
+    if not isinstance(protocol, str) or not protocol:
+        raise ValueError("Driver pod template port protocol must be a nonempty string")
+    return number, protocol
+
+
 def _merge_items(base: list, override: list, key: Callable[[dict], Any]) -> list:
     # Replace an entire matching entry: recursive merges could combine incompatible
     # env value/valueFrom or volume source types. Keep the template's stable order.
@@ -196,11 +211,7 @@ def merge_driver_pod_template(
         resources[field] = {**resources.get(field, {}), **generated_driver["resources"].get(field, {})}
     for field, key in (("env", "name"), ("volumeMounts", "mountPath")):
         driver[field] = _merge_items(driver.get(field, []), generated_driver.get(field, []), _field_key(key))
-    driver["ports"] = _merge_items(
-        driver.get("ports", []),
-        generated_driver.get("ports", []),
-        lambda port: port.get("name") or (port.get("containerPort"), port.get("protocol", "TCP")),
-    )
+    driver["ports"] = _merge_items(driver.get("ports", []), generated_driver.get("ports", []), _port_key)
     driver["envFrom"] = deepcopy(driver.get("envFrom", []))
     for source in generated_driver.get("envFrom", []):
         if source not in driver["envFrom"]:

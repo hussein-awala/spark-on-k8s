@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import aiohttp
 import pytest
 from spark_on_k8s.utils import app_manager, async_app_manager
+from websocket import WebSocketConnectionClosedException
 
 
 def driver_pod(phase="Running"):
@@ -61,6 +62,7 @@ def manager_case(request, monkeypatch):
         ]
     else:
         execute = Mock()
+        execute.return_value.read_channel.return_value = '{"status":"Success"}'
         monkeypatch.setattr(module, "stream", execute)
     manager = manager_type(k8s_client_manager=clients)
 
@@ -298,3 +300,132 @@ def test_status_with_supplied_client_does_not_acquire_another_client(manager_cas
     manager_case.api.read_namespaced_pod.assert_called_once_with(namespace="analytics", name="actual-driver")
     manager_case.api.list_namespaced_pod.assert_not_called()
     manager_case.clients.client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "frames,message",
+    [
+        ([b"\x02diagnostic output", b'\x03{"status":"Success"}'], None),
+        ([b'\x03{"status":"Failure","details":{"causes":[{"message":"1"}]}}'], "exit code 1"),
+        ([b'\x03{"status":"Failure","details":{"causes":[{"message":"0"}]}}'], "failed"),
+        ([b'\x03{"status":"Failure","message":"private error"}'], "failed"),
+        ([b"\x03not JSON"], "exit status"),
+        ([b'\x03{"status":"Unknown"}'], "exit status"),
+        ([b'\x01{"status":"Success"}'], "exit status"),
+        ([b"\xff\x03"], "no valid exit status"),
+        ([], "exit status"),
+    ],
+    ids=[
+        "success",
+        "failed",
+        "contradictory",
+        "no-details",
+        "malformed",
+        "unknown",
+        "stdout",
+        "v5-end",
+        "closed",
+    ],
+)
+def test_sync_kill_observes_exec_status_and_closes_websocket(monkeypatch, frames, message):
+    from kubernetes.stream import ws_client
+
+    api = Mock()
+    api.read_namespaced_pod.return_value = driver_pod()
+    monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
+    # Exercise the Kubernetes client's actual channel demultiplexing without a network connection.
+    socket = Mock(subprotocol="v5.channel.k8s.io")
+    socket.recv_data_frame.side_effect = [
+        *((ws_client.ABNF.OPCODE_BINARY, SimpleNamespace(data=data)) for data in frames),
+        (ws_client.ABNF.OPCODE_CLOSE, None),
+    ]
+    monkeypatch.setattr(ws_client, "select", SimpleNamespace(select=lambda *args: ([socket.sock], [], [])))
+    monkeypatch.setattr(ws_client, "create_websocket", Mock(return_value=socket))
+    session = ws_client.WSClient(None, "wss://cluster.example", {}, capture_all=True)
+    monkeypatch.setattr(app_manager, "stream", Mock(return_value=session))
+    clients = MagicMock()
+    manager = app_manager.SparkAppManager(k8s_client_manager=clients)
+
+    if message:
+        with pytest.raises(ValueError, match=message) as raised:
+            manager.kill_app(namespace="analytics", pod_name="actual-driver")
+        assert "private error" not in str(raised.value)
+    else:
+        manager.kill_app(namespace="analytics", pod_name="actual-driver")
+        # A completed command need not wait for the peer to close the connection.
+        assert socket.recv_data_frame.call_count == len(frames)
+
+    socket.close.assert_called_once()
+    clients.client.return_value.__exit__.assert_called_once()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+def test_sync_kill_uses_one_deadline_for_all_status_reads(monkeypatch):
+    from unittest.mock import call
+
+    from spark_on_k8s.utils import run
+
+    api = Mock()
+    api.read_namespaced_pod.return_value = driver_pod()
+    monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
+    session = Mock()
+    session.read_channel.return_value = ""
+    monkeypatch.setattr(app_manager, "stream", Mock(return_value=session))
+    monkeypatch.setattr(run, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 6, 10])))
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+
+    with pytest.raises(ValueError, match="within 10 seconds"):
+        manager.kill_app(namespace="analytics", pod_name="actual-driver")
+
+    assert session.update.call_args_list == [call(timeout=10), call(timeout=4)]
+    session.close.assert_called_once()
+
+
+def test_sync_kill_releases_websocket_on_interruption(monkeypatch):
+    api = Mock()
+    api.read_namespaced_pod.return_value = driver_pod()
+    monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
+    session = Mock()
+    session.read_channel.side_effect = KeyboardInterrupt
+    monkeypatch.setattr(app_manager, "stream", Mock(return_value=session))
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+
+    with pytest.raises(KeyboardInterrupt):
+        manager.kill_app(namespace="analytics", pod_name="actual-driver")
+
+    session.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "reply,message",
+    [
+        (
+            WebSocketConnectionClosedException("abrupt closure"),
+            "Kubernetes did not confirm the driver kill command",
+        ),
+        ('{"status":"Failure","message":"private error"}', "Driver kill command failed"),
+    ],
+)
+def test_sync_kill_reports_an_unconfirmed_or_failed_command_through_click(monkeypatch, reply, message):
+    from click.testing import CliRunner
+    from spark_on_k8s.cli.app import app_cli
+
+    api = Mock()
+    api.list_namespaced_pod.return_value.items = [driver_pod()]
+    monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
+    clients = MagicMock()
+    monkeypatch.setattr(app_manager, "KubernetesClientManager", Mock(return_value=clients))
+    session = Mock()
+    session.read_channel.side_effect = [reply]
+    execute = Mock(return_value=session)
+    monkeypatch.setattr(app_manager, "stream", execute)
+
+    result = CliRunner().invoke(app_cli, ["kill", "--namespace", "analytics", "--app-id", "report-123"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.stderr == f"Error: {message}\n"
+    execute.assert_called_once()
+    session.close.assert_called_once()
+    clients.client.return_value.__exit__.assert_called_once()
+    api.delete_namespaced_pod.assert_not_called()

@@ -86,6 +86,15 @@ export function errorMessage(error: unknown): string {
     : "Something went wrong. Please try again.";
 }
 
+export class ConsoleRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function checkResponse(response: Response): Promise<Response> {
   if (response.ok) return response;
   let message = `The request failed (${response.status}). Please try again.`;
@@ -102,7 +111,7 @@ export async function checkResponse(response: Response): Promise<Response> {
   } catch {
     if (body && !body.trimStart().startsWith("<")) message = body.slice(0, 500);
   }
-  throw new Error(message);
+  throw new ConsoleRequestError(message, response.status);
 }
 
 export function createConsoleTransport(
@@ -148,7 +157,7 @@ export function createConsoleTransport(
           { signal, credentials: "same-origin" },
         ),
       );
-      return ((await response.json()) as { diagnosis: Diagnosis }).diagnosis;
+      return readDiagnosis(response, app);
     },
     async listApps({
       namespace,
@@ -207,6 +216,35 @@ export function createConsoleTransport(
       return new WebSocket(target);
     },
   };
+}
+
+export async function readDiagnosis(
+  response: Response,
+  app: ConsoleApplication,
+): Promise<Diagnosis> {
+  const { application, diagnosis } = (await response.json()) as {
+    application: ConsoleApplication;
+    diagnosis: Diagnosis;
+  };
+  // With only spark-app-selector, the list uses the pod name and the report
+  // uses the selector. Still verify the pod and its creation time on reuse.
+  const usesPodName = !app.driver_logs && app.app_id === app.driver_pod;
+  if (
+    application?.source !== "kubernetes" ||
+    application.created_at !== app.created_at ||
+    application.app_id !== app.app_id ||
+    application.driver_logs !== app.driver_logs ||
+    application.namespace !== app.namespace ||
+    application.driver_pod !== app.driver_pod ||
+    !diagnosis?.app_id ||
+    (!usesPodName && diagnosis.app_id !== app.app_id) ||
+    diagnosis.namespace !== app.namespace ||
+    diagnosis.driver_pod !== app.driver_pod
+  )
+    throw new Error(
+      "Diagnostics belong to a different driver. Refresh the application snapshot and try again.",
+    );
+  return diagnosis;
 }
 
 export function mergeApplications(

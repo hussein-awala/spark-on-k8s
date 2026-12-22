@@ -15,7 +15,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "spark-on-k8s.fullname" . }}
+  name: {{ include "spark-on-k8s.fullname" . | quote }}
   labels:
     {{- include "spark-on-k8s.labels" . | nindent 4 }}
 spec:

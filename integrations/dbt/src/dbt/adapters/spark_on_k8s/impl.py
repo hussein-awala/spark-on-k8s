@@ -65,6 +65,15 @@ class SparkOnK8SAdapter(SparkAdapter):
             model_adapter_details={**parent.model_adapter_details, "adapter_type": cls.type()},
         )
 
+    def parse_columns_from_information(self, relation):
+        # dbt-spark flattens DESCRIBE rows into "name: type" lines. A column
+        # named Statistics then looks like table stats. Without a SHOW schema,
+        # let _get_columns_for_catalog request the structured DESCRIBE rows.
+        information = getattr(relation, "information", None)
+        if not information or not self.INFORMATION_COLUMNS_REGEX.search(information):
+            return []
+        return super().parse_columns_from_information(relation)
+
     def _get_one_catalog(self, information_schema, schemas, used_schemas):
         import agate
         from dbt_common.clients.agate_helper import build_type_tester

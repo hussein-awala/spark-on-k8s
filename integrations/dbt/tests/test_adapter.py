@@ -729,6 +729,37 @@ def test_docs_catalog_merges_schemas_without_an_owner():
     assert merge_tables(catalogs).columns["table_schema"].values() == ("001", "false")
 
 
+def test_docs_catalog_handles_a_column_named_statistics_in_describe_fallback():
+    from dbt_common.clients.agate_helper import table_from_data_flat
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    names = ("col_name", "data_type", "comment")
+    rows = [
+        ("Statistics", "string", ""),
+        ("id", "bigint", ""),
+        ("", "", ""),
+        ("# Detailed Table Information", "", ""),
+        ("Type", "EXTERNAL", ""),
+        ("Provider", "iceberg", ""),
+        ("Statistics", "500 bytes, 2 rows", ""),
+    ]
+    description = table_from_data_flat([dict(zip(names, row, strict=True)) for row in rows], names)
+    adapter.execute_macro = Mock(
+        side_effect=[
+            DbtRuntimeError("SHOW TABLE EXTENDED is not supported for v2 tables"),
+            [("analytics", "orders", False)],
+            description.rows,
+            description.rows,
+        ]
+    )
+    relations = adapter.list_relations_without_caching(adapter.Relation.create(schema="analytics"))
+    adapter.list_relations = Mock(return_value=relations)
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["analytics"], frozenset())
+    assert table.columns["column_name"].values() == ("Statistics", "id")
+    assert table.columns["column_type"].values() == ("string", "bigint")
+    assert table.columns["stats:bytes:value"].values() == (500, 500)
+
+
 def test_docs_catalog_preserves_identifiers_that_look_like_scalars():
     from dbt.task.docs.generate import Catalog
 

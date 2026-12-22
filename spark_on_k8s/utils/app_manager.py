@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from threading import Event, Timer
 from typing import TYPE_CHECKING, Any, Literal
@@ -11,7 +13,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from kubernetes import client as k8s, watch
 from kubernetes.client import ApiException
 from kubernetes.stream import stream
+from kubernetes.stream.ws_client import ERROR_CHANNEL, WSClient
 from urllib3.exceptions import HTTPError
+from websocket import WebSocketException
 
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.logging_mixin import LoggingMixin
@@ -67,6 +71,40 @@ def _pending_poll_interval(start_time: float, startup_timeout: float, interval: 
     if remaining <= 0:
         raise SparkAppStartupTimeoutError("App startup timeout")
     return min(interval, remaining)
+
+
+def _check_kill_status(session: WSClient) -> None:
+    """Wait for the exec status channel, ignoring stdout and stderr."""
+    deadline = WaitDeadline(10)
+    while session.is_open():
+        try:
+            timeout = deadline.remaining()
+        except TimeoutError:
+            raise ValueError("Driver kill command did not report an exit status within 10 seconds") from None
+        # A v5 peer can close just the status channel. Keep polling the socket
+        # because read_channel returns immediately for a closed channel.
+        session.update(timeout=timeout)
+        payload = session.read_channel(ERROR_CHANNEL)
+        if not payload:
+            continue
+        # WSClient.returncode can interpret the first failure detail as zero.
+        # Only an explicit Success status confirms the command.
+        try:
+            status = json.loads(payload)
+        except (ValueError, RecursionError):
+            break
+        if isinstance(status, dict) and status.get("status") == "Success":
+            return
+        if isinstance(status, dict) and status.get("status") == "Failure":
+            try:
+                code = status["details"]["causes"][0]["message"]
+            except (LookupError, TypeError):
+                code = None
+            if isinstance(code, str) and re.fullmatch(r"[1-9][0-9]{0,2}", code):
+                raise ValueError(f"Driver kill command failed with exit code {code}")
+            raise ValueError("Driver kill command failed")
+        break
+    raise ValueError("Driver kill command returned no valid exit status")
 
 
 class SparkAppManager(LoggingMixin):
@@ -392,13 +430,20 @@ class SparkAppManager(LoggingMixin):
         app_id: str | None = None,
         should_print: bool = False,
     ):
-        """Kill an app.
+        """Signal a running driver and check the exec command's exit status.
+
+        A successful signal does not establish a final application status. An
+        unconfirmed signal may already have reached the driver.
 
         Args:
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
             should_print (bool, optional): Whether to print logs instead of logging them.
+
+        Raises:
+            ValueError: Kubernetes reported failure or did not confirm the command
+                within 10 seconds of connecting.
         """
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
@@ -423,7 +468,7 @@ class SparkAppManager(LoggingMixin):
                     should_print=should_print,
                 )
                 return
-            stream(
+            session = stream(
                 api.connect_get_namespaced_pod_exec,
                 pod.metadata.name,
                 namespace,
@@ -435,6 +480,11 @@ class SparkAppManager(LoggingMixin):
                 tty=False,
                 _preload_content=False,
             )
+            try:
+                with closing(session):
+                    _check_kill_status(session)
+            except (OSError, WebSocketException):
+                raise ValueError("Kubernetes did not confirm the driver kill command") from None
 
     def cancel_run(self, run, *, force: bool = False) -> None:
         """Cancel a UID-bearing run without deleting a replacement or another application."""

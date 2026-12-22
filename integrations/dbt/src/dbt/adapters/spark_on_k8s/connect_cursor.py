@@ -112,22 +112,35 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         self._description = None
         return self
 
-    def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
+    def _ensure_can_execute(self) -> None:
         self._ensure_open()
         if self._cancelled:
             raise RuntimeError("The Spark Connect connection was cancelled")
+
+    def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
+        self._ensure_can_execute()
         self.cursor()
         if bindings is None:
             frame = self._session.sql(sql)
         else:
             sql, values = bind_sql(sql, bindings)
+            self._ensure_can_execute()
             frame = self._session.sql(sql, args=values)
+        # Spark Connect issues separate requests for sql() and collect().
+        # An interrupt of the first request cannot stop a later one.
+        self._ensure_can_execute()
         rows = frame.collect()
-        self._description = [
+        # A cancelled collect can still return rows. Reading an uncached schema
+        # starts a separate analysis request on the pinned Connect client.
+        self._ensure_can_execute()
+        description = [
             (field.name, field.dataType.simpleString(), None, None, None, None, field.nullable)
             for field in frame.schema.fields
         ]
-        self._rows = [tuple(row) for row in rows]
+        results = [tuple(row) for row in rows]
+        self._ensure_can_execute()
+        self._description = description
+        self._rows = results
 
     @property
     def description(self):

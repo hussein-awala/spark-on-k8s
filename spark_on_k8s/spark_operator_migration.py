@@ -902,7 +902,9 @@ def _pull_secrets(a: _Assessment, path: str, value: Any) -> None:
 
 def _pod_spec(a: _Assessment, prefix: str, context: _PodContext) -> None:
     fields = {**_POD_FIELDS, **(_DRIVER_FIELDS if context.role == "driver" else _EXECUTOR_FIELDS)}
-    for key, value in context.source.items():
+    # Resolve generated ConfigMap and Secret volumes before sidecars and init containers use them.
+    for key in sorted(context.source, key=lambda field: field in {"sidecars", "initContainers"}):
+        value = context.source[key]
         path = f"{prefix}.{key}"
         if value is None:
             a.record(path, IGNORED, note="Null; treated as unset.")
@@ -1127,6 +1129,36 @@ def _pod_template_field(field, expected, *, container=False):
     return handler
 
 
+def _container_volumes(a, path, context, container):
+    """Resolve mounts and block devices without attaching them to the main container."""
+    names = []
+    for field, location in (("volumeMounts", "mountPath"), ("volumeDevices", "devicePath")):
+        references = container.get(field, [])
+        if not isinstance(references, list):
+            return a.invalid(path, f"a container with a list in {field}")
+        for ref in references:
+            if not isinstance(ref, dict) or not _text(ref.get("name")) or not _text(ref.get(location)):
+                return a.invalid(path, f"a container with {field} entries that have name and {location}")
+            names.append(ref["name"])
+
+    volumes = {}
+    for name in names:
+        volume = context.volumes.get(name)
+        if volume is None:
+            if name in context.pod.volumes:
+                continue
+            return a.unsupported(
+                path, "References an undefined volume.", "Define the volume in spec.volumes."
+            )
+        if _value_secret(volume):
+            a.rejected_volumes.add(name)
+            return a.secret(path)
+        if name in context.pod.volumes and context.pod.volumes[name] != volume:
+            return a.unsupported(path, "Conflicting volume definitions.", "Use a unique name for the volume.")
+        volumes[name] = volume
+    return volumes
+
+
 def _pod_containers(sidecars: bool):
     def handler(a, path, value, context):
         if not isinstance(value, list):
@@ -1135,27 +1167,38 @@ def _pod_containers(sidecars: bool):
             item_path = f"{path}[{index}]"
             if not isinstance(container, dict) or not _text(container.get("name")):
                 a.invalid(item_path, "a container with a name")
-            elif _container_secret(container):
+                continue
+            if _container_secret(container):
                 a.secret(item_path)
-            elif not sidecars:
+                continue
+            volumes = _container_volumes(a, item_path, context, container)
+            if volumes is None:
+                continue
+            if not sidecars:
                 conflict = context.pod.append("initContainers", container, "name")
                 a.template(item_path, conflict, context.pod.target(f"initContainers[{container['name']}]"))
             elif context.role == "driver":
+                conflict = context.pod.add_sidecar(container)
                 a.template(
                     item_path,
-                    context.pod.add_sidecar(container),
+                    conflict,
                     context.pod.target(f"containers[{container['name']}]"),
                     status=APPROXIMATED,
                     note="A sidecar that keeps running keeps the driver pod, and waiting, running; prefer "
                     "a native sidecar (an init container with restartPolicy: Always).",
                 )
             else:
+                conflict = context.pod.add_sidecar(container)
                 a.template(
                     item_path,
-                    context.pod.add_sidecar(container),
+                    conflict,
                     context.pod.target(f"containers[{container['name']}]"),
                     note="The executor container stays first, which Spark uses as the executor container.",
                 )
+            if conflict is None:
+                for name, volume in volumes.items():
+                    context.pod.add_volume(volume)
+                    a.volume_users.setdefault(name, set()).add(context.role)
 
     return handler
 

@@ -299,6 +299,104 @@ def test_volumes_sidecars_and_operator_features_become_templates_or_findings():
     assert len(resources["ConfigMaps"]) == 1
 
 
+@pytest.mark.parametrize("role", ["driver", "executor"])
+@pytest.mark.parametrize("field", ["sidecars", "initContainers"])
+@pytest.mark.parametrize(
+    "volume, reference",
+    [
+        (
+            {"name": "scratch", "emptyDir": {}},
+            {"volumeMounts": [{"name": "scratch", "mountPath": "/scratch"}]},
+        ),
+        (
+            {"name": "block", "persistentVolumeClaim": {"claimName": "raw-block"}},
+            {"volumeDevices": [{"name": "block", "devicePath": "/dev/vdb"}]},
+        ),
+    ],
+    ids=["mount", "device"],
+)
+def test_volumes_used_only_by_additional_containers_reach_the_plan(role, field, volume, reference):
+    document = load("pyspark-pi.yaml")
+    helper = {"name": "helper", "image": "helper:test", **reference}
+    document["spec"]["volumes"] = [volume, {"name": "unused", "emptyDir": {}}]
+    document["spec"][role][field] = [helper]
+
+    result = assess_document(document)
+    assert result["migration_ready"]
+    by_path = findings(result)
+    assert by_path["spec.volumes[0]"]["target"] == f"spec.{role}_pod_template.spec.volumes"
+    assert by_path["spec.volumes[1]"]["status"] == "ignored"
+    resources = plan_resources(result["draft"])
+    pod = resources["Pod"]
+    if role == "executor":
+        pod = yaml.safe_load(resources["ConfigMaps"][0]["data"]["executor-template.yaml"])
+    assert pod["spec"]["volumes"] == [volume]
+    assert helper in pod["spec"]["containers" if field == "sidecars" else "initContainers"]
+    assert not pod["spec"]["containers"][0].get("volumeMounts")
+    assert not pod["spec"]["containers"][0].get("volumeDevices")
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        {"volumeMounts": [{"name": "missing", "mountPath": "/scratch"}]},
+        {"volumeDevices": [{"name": "missing", "devicePath": "/dev/vdb"}]},
+        {"volumeDevices": [{"name": "block"}]},
+        {"volumeDevices": "block"},
+        {
+            "volumeDevices": [{"name": "block", "devicePath": "/dev/vdb"}],
+            "volumeMounts": [{"name": "missing", "mountPath": "/scratch"}],
+        },
+    ],
+)
+def test_additional_container_with_an_invalid_volume_reference_is_not_drafted(reference):
+    document = load("pyspark-pi.yaml")
+    document["spec"]["volumes"] = [{"name": "block", "persistentVolumeClaim": {"claimName": "raw-block"}}]
+    document["spec"]["driver"]["sidecars"] = [{"name": "helper", "image": "helper:test", **reference}]
+    result = assess_document(document)
+    assert not result["migration_ready"]
+    assert findings(result)["spec.driver.sidecars[0]"]["status"] == "unsupported"
+    assert "driver_pod_template" not in result["draft"]["spec"]
+
+
+def test_additional_container_can_use_a_config_map_declared_later():
+    document = load("pyspark-pi.yaml")
+    driver = document["spec"]["driver"]
+    mount = {"name": "cfg-vol", "mountPath": "/helper-config"}
+    driver["sidecars"] = [{"name": "helper", "image": "helper:test", "volumeMounts": [mount]}]
+    driver["configMaps"] = [{"name": "cfg", "path": "/config"}]
+    result = assess_document(document)
+    assert result["migration_ready"]
+    spec = plan_resources(result["draft"])["Pod"]["spec"]
+    assert spec["volumes"] == [{"name": "cfg-vol", "configMap": {"name": "cfg"}}]
+    assert spec["containers"][1]["volumeMounts"] == [mount]
+
+
+@pytest.mark.parametrize(
+    "source, status",
+    [
+        ({"emptyDir": {}}, "ignored"),
+        ({"csi": {"volumeAttributes": {"url": "https://u:sentinel@host"}}}, "unsupported"),
+    ],
+)
+def test_rejected_helper_volume_does_not_replace_a_generated_config_map(source, status):
+    mount = {"name": "cfg-vol", "mountPath": "/helper-config"}
+    helper = {"name": "helper", "image": "helper:test", "volumeMounts": [mount]}
+    result = assess_patch(
+        spec(
+            volumes=[{"name": "cfg-vol", **source}],
+            driver={"sidecars": [helper], "configMaps": [{"name": "cfg", "path": "/config"}]},
+        )
+    )
+    assert not result["migration_ready"]
+    assert findings(result)["spec.driver.sidecars[0]"]["status"] == "unsupported"
+    assert findings(result)["spec.volumes[0]"]["status"] == status
+    assert "sentinel" not in json.dumps(result)
+    pod = plan_resources(result["draft"])["Pod"]["spec"]
+    assert pod["volumes"] == [{"name": "cfg-vol", "configMap": {"name": "cfg"}}]
+    assert len(pod["containers"]) == 1
+
+
 def test_images_resources_names_and_conflicts():
     document = load("pyspark-pi.yaml")
     document["metadata"]["name"] = "Nightly.PI_Report"

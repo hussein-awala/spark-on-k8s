@@ -294,8 +294,10 @@ Server. Enabling `runHistory` requires exactly one API replica, no API autoscali
 an existing writable persistent claim, and one to twenty explicit namespace
 entries. Unless `namespaces` is `"*"`, every `runHistory.namespaces` entry must also
 be in the API scope: the release namespace by default, or the listed namespaces.
-Otherwise the API refuses to start, and with chart-managed RBAC rendering fails. The chart
-uses a `Recreate` rollout. It neither provisions the claim nor
+The chart rejects a mismatch even when you manage RBAC externally. If you also
+override the API scope, recorder scope or recorder enablement through `env`,
+the API validates the effective settings at startup.
+The chart uses a `Recreate` rollout. It neither provisions the claim nor
 validates its filesystem locking behavior; use supported block/local storage,
 rehearse backups and allow for rollout downtime.
 

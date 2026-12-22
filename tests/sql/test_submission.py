@@ -168,13 +168,51 @@ def test_prepared_options_are_independent_copies():
 
     configmaps = [{"mount_path": "/settings", "sources": [{"name": "x", "text": "original"}]}]
     conf = {"spark.sql.shuffle.partitions": "2"}
+    template = {"apiVersion": "v1", "kind": "Pod", "spec": {"containers": [{"name": "driver"}]}}
+    suffix = mock.Mock(return_value="-daily")
     prepared = prepare_sql_options(
-        sql="SELECT 1", driver_ephemeral_configmaps_volumes=configmaps, spark_conf=conf
+        sql="SELECT 1",
+        driver_ephemeral_configmaps_volumes=configmaps,
+        spark_conf=conf,
+        driver_pod_template=template,
+        app_id_suffix=suffix,
     )
     prepared["driver_ephemeral_configmaps_volumes"][0]["sources"][0]["text"] = "changed"
     prepared["spark_conf"]["spark.sql.shuffle.partitions"] = "99"
+    prepared["driver_pod_template"]["spec"]["containers"][0]["name"] = "changed"
     assert configmaps[0]["sources"][0]["text"] == "original"
     assert conf["spark.sql.shuffle.partitions"] == "2"
+    assert template["spec"]["containers"][0]["name"] == "driver"
+    assert prepared["app_id_suffix"] is suffix
+    suffix.assert_not_called()
+
+
+def test_sql_uses_the_same_suffix_callback_for_preview_and_repeated_submissions():
+    client = SparkOnK8S(k8s_client_manager=mock.MagicMock())
+    suffix = mock.Mock(side_effect=["-preview", "-first", "-second"])
+    options = {
+        "sql": "SELECT 1",
+        "image": "spark:test",
+        "app_name": "report",
+        "app_id_suffix": suffix,
+        "app_waiter": "no_wait",
+    }
+
+    preview = client.submit_sql(**options, dry_run=True)
+    assert preview.app_id == "report-preview"
+    client.k8s_client_manager.client.assert_not_called()
+
+    def created_pod(namespace, body):
+        body.metadata.uid = f"{body.metadata.name}-uid"
+        return body
+
+    with mock.patch("spark_on_k8s.client.k8s.CoreV1Api") as api:
+        api.return_value.create_namespaced_config_map.return_value.metadata.uid = "configmap-uid"
+        api.return_value.create_namespaced_pod.side_effect = created_pod
+        names = [client.submit_sql(**options) for _ in range(2)]
+
+    assert names == ["report-first-driver", "report-second-driver"]
+    assert suffix.call_count == 3
 
 
 def test_sql_dry_run_is_offline_and_preserves_managed_runner_mount():
@@ -275,10 +313,12 @@ def test_preparation_preserves_notset_identity_for_default_resolution():
     prepared = prepare_sql_options(
         sql="SELECT 1",
         spark_conf=NOTSET,
+        app_id_suffix=NOTSET,
         driver_volume_mounts=NOTSET,
         driver_ephemeral_configmaps_volumes=NOTSET,
     )
     assert prepared["spark_conf"] is NOTSET
+    assert prepared["app_id_suffix"] is NOTSET
     assert prepared["driver_volume_mounts"] is NOTSET
     assert len(prepared["driver_ephemeral_configmaps_volumes"]) == 1
 

@@ -372,6 +372,31 @@ def test_additional_container_can_use_a_config_map_declared_later():
     assert spec["containers"][1]["volumeMounts"] == [mount]
 
 
+@pytest.mark.parametrize(
+    "source, status",
+    [
+        ({"emptyDir": {}}, "ignored"),
+        ({"csi": {"volumeAttributes": {"url": "https://u:sentinel@host"}}}, "unsupported"),
+    ],
+)
+def test_rejected_helper_volume_does_not_replace_a_generated_config_map(source, status):
+    mount = {"name": "cfg-vol", "mountPath": "/helper-config"}
+    helper = {"name": "helper", "image": "helper:test", "volumeMounts": [mount]}
+    result = assess_patch(
+        spec(
+            volumes=[{"name": "cfg-vol", **source}],
+            driver={"sidecars": [helper], "configMaps": [{"name": "cfg", "path": "/config"}]},
+        )
+    )
+    assert not result["migration_ready"]
+    assert findings(result)["spec.driver.sidecars[0]"]["status"] == "unsupported"
+    assert findings(result)["spec.volumes[0]"]["status"] == status
+    assert "sentinel" not in json.dumps(result)
+    pod = plan_resources(result["draft"])["Pod"]["spec"]
+    assert pod["volumes"] == [{"name": "cfg-vol", "configMap": {"name": "cfg"}}]
+    assert len(pod["containers"]) == 1
+
+
 def test_images_resources_names_and_conflicts():
     document = load("pyspark-pi.yaml")
     document["metadata"]["name"] = "Nightly.PI_Report"

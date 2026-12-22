@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 
 import aiohttp
-from kubernetes.stream import stream
 from kubernetes_asyncio import client as k8s_async, watch
 from kubernetes_asyncio.client import ApiException
 from kubernetes_asyncio.stream import WsApiClient
+from kubernetes_asyncio.stream.ws_client import ERROR_CHANNEL
 
 from spark_on_k8s.k8s.async_client import KubernetesAsyncClientManager
 from spark_on_k8s.utils.logging_mixin import LoggingMixin
@@ -24,6 +25,26 @@ from spark_on_k8s.utils.spark_app_status import (
     require_driver_uid,
     select_driver_pod,
 )
+
+
+async def _check_kill_status(websocket: aiohttp.ClientWebSocketResponse) -> None:
+    """Require the Kubernetes v4 exec status, which preloaded responses discard."""
+    async for message in websocket:
+        if message.type == aiohttp.WSMsgType.ERROR:
+            break
+        data = message.data
+        if message.type != aiohttp.WSMsgType.BINARY or len(data) <= 1 or data[0] != ERROR_CHANNEL:
+            continue
+        try:
+            status = json.loads(data[1:])
+        except (ValueError, RecursionError):
+            break
+        if isinstance(status, dict) and status.get("status") == "Success":
+            return
+        if isinstance(status, dict) and status.get("status") == "Failure":
+            raise RuntimeError("Kubernetes reported that the driver kill command failed")
+        break
+    raise RuntimeError("Kubernetes did not confirm the driver kill command")
 
 
 class AsyncSparkAppManager(LoggingMixin):
@@ -243,6 +264,10 @@ class AsyncSparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+
+        Raises:
+            RuntimeError: Kubernetes reported failure or did not confirm the command within
+                10 seconds of connecting. The signal may already have reached the driver.
         """
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
@@ -266,8 +291,7 @@ class AsyncSparkAppManager(LoggingMixin):
                 raise ValueError(f"Pod {pod.metadata.name} is not running")
             async with WsApiClient(configuration=client.configuration) as websocket_client:
                 v1_ws = k8s_async.CoreV1Api(api_client=websocket_client)
-                await stream(
-                    v1_ws.connect_get_namespaced_pod_exec,
+                response = await v1_ws.connect_get_namespaced_pod_exec(
                     pod.metadata.name,
                     namespace,
                     command=["/bin/sh", "-c", "kill 1"],
@@ -276,8 +300,16 @@ class AsyncSparkAppManager(LoggingMixin):
                     stdin=False,
                     stdout=True,
                     tty=False,
-                    _preload_content=True,
+                    _preload_content=False,
                 )
+                async with response as websocket:
+                    try:
+                        async with asyncio.timeout(10):
+                            await _check_kill_status(websocket)
+                    except TimeoutError:
+                        raise RuntimeError(
+                            "Kubernetes did not confirm the driver kill command within 10 seconds"
+                        ) from None
 
     async def delete_app(
         self, namespace: str, pod_name: str | None = None, app_id: str | None = None, force: bool = False

@@ -2,14 +2,28 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
+import aiohttp
 import pytest
+from kubernetes_asyncio import client as k8s_async
 from kubernetes_asyncio.stream import WsApiClient
 from spark_on_k8s.utils import async_app_manager
 
 
-@pytest.mark.parametrize("outcome", ["success", "api_error", "cancelled"])
+def _exec_socket(frames=(b'\x03{"status":"Success"}',)):
+    socket = MagicMock()
+    socket.__aenter__.return_value.__aiter__.return_value = [
+        SimpleNamespace(
+            type=aiohttp.WSMsgType.ERROR if isinstance(frame, Exception) else aiohttp.WSMsgType.BINARY,
+            data=frame,
+        )
+        for frame in frames
+    ]
+    return socket
+
+
+@pytest.mark.parametrize("outcome", ["success", "api_error", "cancelled", "timeout"])
 def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
     async def check_cleanup():
         websocket = WsApiClient()
@@ -35,18 +49,29 @@ def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
         request_started = asyncio.Event()
         error = async_app_manager.ApiException(status=403, reason="Exec forbidden")
 
-        async def execute(*args, **kwargs):
+        async def wait_for_status():
             request_started.set()
+            await asyncio.Event().wait()
+            yield
+
+        socket = _exec_socket()
+
+        async def execute(*args, **kwargs):
             if outcome == "api_error":
                 raise error
-            if outcome == "cancelled":
-                await asyncio.Event().wait()
-            return ""
+            if outcome in {"cancelled", "timeout"}:
+                socket.__aenter__.return_value.__aiter__.side_effect = wait_for_status
+            return socket
 
         execute_mock = AsyncMock(side_effect=execute)
-        monkeypatch.setattr(async_app_manager, "stream", execute_mock)
+        ws_api.connect_get_namespaced_pod_exec = execute_mock
         manager = async_app_manager.AsyncSparkAppManager(k8s_client_manager=clients)
         try:
+            if outcome == "timeout":
+                # Expire the response budget as soon as the first receive suspends.
+                timeout = asyncio.timeout
+                budget = Mock(side_effect=lambda seconds: timeout(0))
+                monkeypatch.setattr(async_app_manager, "asyncio", Mock(wraps=asyncio, timeout=budget))
             task = asyncio.create_task(manager.kill_app(namespace="analytics", pod_name="actual-driver"))
             if outcome == "cancelled":
                 await asyncio.wait_for(request_started.wait(), timeout=1)
@@ -54,6 +79,12 @@ def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
                 with pytest.raises(asyncio.CancelledError) as raised:
                     await task
                 expected_error = raised.value
+            elif outcome == "timeout":
+                with pytest.raises(RuntimeError, match="did not confirm") as raised:
+                    await asyncio.wait_for(task, timeout=1)
+                expected_error = raised.value
+                assert request_started.is_set()
+                budget.assert_called_once_with(10)
             elif outcome == "api_error":
                 with pytest.raises(async_app_manager.ApiException) as raised:
                     await task
@@ -64,7 +95,6 @@ def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
                 expected_error = None
 
             execute_mock.assert_awaited_once_with(
-                ws_api.connect_get_namespaced_pod_exec,
                 "actual-driver",
                 "analytics",
                 command=["/bin/sh", "-c", "kill 1"],
@@ -73,8 +103,10 @@ def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
                 stdin=False,
                 stdout=True,
                 tty=False,
-                _preload_content=True,
+                _preload_content=False,
             )
+            if outcome != "api_error":
+                socket.__aexit__.assert_awaited_once()
             context.__aexit__.assert_awaited_once()
             assert context.__aexit__.await_args.args[1] is expected_error
             assert websocket.rest_client.pool_manager.closed
@@ -87,8 +119,6 @@ def test_kill_closes_websocket_and_outer_client(monkeypatch, outcome):
 
 def test_kill_execs_against_the_cluster_of_an_explicit_client_configuration(monkeypatch):
     """An explicit configuration is never the process default, so the exec client must be given it."""
-    from kubernetes_asyncio import client as k8s_async
-    from kubernetes_asyncio.stream.ws_client import WsResponse
     from spark_on_k8s.k8s import async_client
 
     configuration = k8s_async.Configuration(host="https://configured-cluster.example")
@@ -109,7 +139,7 @@ def test_kill_execs_against_the_cluster_of_an_explicit_client_configuration(monk
 
     async def request(self, method, url, headers=None, **kwargs):
         requests.append((url, dict(headers or {})))
-        return WsResponse(200, b"")
+        return _exec_socket()
 
     monkeypatch.setattr(WsApiClient, "request", request)
     manager = async_app_manager.AsyncSparkAppManager(
@@ -123,3 +153,47 @@ def test_kill_execs_against_the_cluster_of_an_explicit_client_configuration(monk
     [(url, headers)] = requests
     assert url == "https://configured-cluster.example/api/v1/namespaces/analytics/pods/actual-driver/exec"
     assert headers["authorization"] == "Bearer test-token"
+
+
+@pytest.mark.parametrize(
+    "frames,error",
+    [
+        ([b'\x03{"status":"Failure","message":"private Kubernetes error"}'], "failed"),
+        ([b"\x03not JSON"], "confirm"),
+        ([b'\x03{"status":"Unknown"}'], "confirm"),
+        ([ConnectionError("private Kubernetes error")], "confirm"),
+        ([b'\x01{"status":"Success"}'], "confirm"),
+        ([b"\x03", b"\x02diagnostic output", b'\x03{"status":"Success"}'], None),
+    ],
+    ids=["failure", "malformed-status", "unknown-status", "socket-error", "stdout-only", "success"],
+)
+def test_kill_requires_successful_kubernetes_exec_status(monkeypatch, frames, error):
+    clients = Mock()
+    context = MagicMock()
+    clients.client.return_value = context
+    context.__aenter__.return_value.configuration = k8s_async.Configuration()
+    monkeypatch.setattr(
+        k8s_async.CoreV1Api,
+        "read_namespaced_pod",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                metadata=SimpleNamespace(name="driver"),
+                spec=SimpleNamespace(containers=[SimpleNamespace(name="driver")]),
+                status=SimpleNamespace(phase="Running"),
+            )
+        ),
+    )
+    socket = _exec_socket(frames)
+    connect = Mock(return_value=socket)
+    monkeypatch.setattr(aiohttp.ClientSession, "ws_connect", connect)
+    manager = async_app_manager.AsyncSparkAppManager(k8s_client_manager=clients)
+    call = manager.kill_app(namespace="analytics", pod_name="driver")
+    if error is None:
+        assert asyncio.run(call) is None
+    else:
+        with pytest.raises(RuntimeError, match=error) as raised:
+            asyncio.run(call)
+        assert "private Kubernetes error" not in str(raised.value)
+    connect.assert_called_once()
+    socket.__aexit__.assert_awaited_once()
+    context.__aexit__.assert_awaited_once()

@@ -67,7 +67,7 @@ def test_pagination_preserves_app_status_and_continuation(monkeypatch, path):
         {
             "app_id": "driver-without-app-label",
             "status": "Failed",
-            "driver_logs": True,
+            "driver_logs": False,
             "spark_ui_proxy": False,
             "spark_history_proxy": False,
         },
@@ -136,3 +136,40 @@ def test_terminal_page_does_not_acquire_a_kubernetes_client():
     assert response.json() == []
     assert response.headers["X-Continue"] == "no-more-items"
     acquire.assert_not_called()
+
+
+@pytest.mark.parametrize("path", ["/apps/list_apps", "/apps/list_apps/analytics"])
+def test_sparse_driver_does_not_hide_the_rest_of_the_page(path):
+    sparse = pod("initializing", "Pending", {"spark-role": "driver", "spark-app-id": "submitted"})
+    sparse.status = None
+    no_labels = pod("no-labels", "Pending", None)
+    unlabelled = pod("fallback", "Running", {"spark-role": "driver", "spark-ui-proxy": "true"})
+    empty = pod("legacy", "Running", {"spark-app-id": "", "spark-ui-proxy": "true"})
+    active = pod("driver", "Running", {"spark-app-id": "active", "spark-ui-proxy": "true"})
+    app = FastAPI()
+    app.include_router(router)
+    with (
+        mock.patch("spark_on_k8s.api.apps.KubernetesClientSingleton.client", new_callable=mock.AsyncMock),
+        mock.patch("spark_on_k8s.api.apps.CoreV1Api") as api_class,
+        TestClient(app, raise_server_exceptions=False) as client,
+    ):
+        api_class.return_value.list_namespaced_pod = mock.AsyncMock(
+            return_value=k8s.V1PodList(
+                metadata=k8s.V1ListMeta(_continue="next-page"),
+                items=[sparse, no_labels, unlabelled, empty, active],
+            )
+        )
+        response = client.get(path)
+
+    assert response.status_code == 200
+    assert response.headers["X-Continue"] == "next-page"
+    assert [
+        (item["app_id"], item["status"], item["driver_logs"], item["spark_ui_proxy"])
+        for item in response.json()
+    ] == [
+        ("submitted", "Unknown", True, False),
+        ("no-labels", "Pending", False, False),
+        ("fallback", "Running", False, False),
+        ("legacy", "Running", False, False),
+        ("active", "Running", True, True),
+    ]

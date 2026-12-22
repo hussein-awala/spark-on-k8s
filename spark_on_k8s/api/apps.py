@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 
 # ruff: noqa: TCH002
 from fastapi.responses import Response
-from kubernetes_asyncio.client import ApiException, CoreV1Api
+from kubernetes_asyncio.client import ApiException, CoreV1Api, V1Pod
 from pydantic import BaseModel
 
 from spark_on_k8s.api import KubernetesClientSingleton
@@ -25,6 +25,18 @@ class SparkApp(BaseModel):
     driver_logs: bool = False
     spark_ui_proxy: bool = False
     spark_history_proxy: bool = False
+
+
+def _app_from_pod(pod: V1Pod) -> SparkApp:
+    labels = pod.metadata.labels or {}
+    app_id = labels.get("spark-app-id")
+    return SparkApp(
+        app_id=app_id or pod.metadata.name,
+        status=get_app_status(pod) if pod.status else SparkAppStatus.Unknown,
+        # The pod name can identify a row, but log and UI routes need the application ID.
+        driver_logs=bool(app_id),
+        spark_ui_proxy=bool(app_id) and labels.get("spark-ui-proxy", "").lower() == "true",
+    )
 
 
 async def _list_apps(namespace: str, max_per_page: int, continue_from: str) -> tuple[str, list[SparkApp]]:
@@ -55,16 +67,7 @@ async def _list_apps(namespace: str, max_per_page: int, continue_from: str) -> t
         raise
     return (
         driver_pods.metadata._continue if driver_pods.metadata._continue else no_more_items,
-        [
-            SparkApp(
-                app_id=pod.metadata.labels.get("spark-app-id", pod.metadata.name),
-                status=get_app_status(pod),
-                driver_logs=True,
-                # Match the console: a label value written by another tool is not a parsed boolean.
-                spark_ui_proxy=pod.metadata.labels.get("spark-ui-proxy", "").lower() == "true",
-            )
-            for pod in driver_pods.items
-        ],
+        [_app_from_pod(pod) for pod in driver_pods.items],
     )
 
 

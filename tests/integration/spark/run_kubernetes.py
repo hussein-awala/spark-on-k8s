@@ -524,8 +524,10 @@ def main():
                     )
 
         finally:
-            dump_diagnostics(api, namespace, args.artifacts / "final")
-            api.delete_namespace(namespace, _request_timeout=REQUEST_TIMEOUT)
+            try:
+                dump_diagnostics(api, namespace, args.artifacts / "final")
+            finally:
+                api.delete_namespace(namespace, _request_timeout=REQUEST_TIMEOUT)
 
 
 if __name__ == "__main__":

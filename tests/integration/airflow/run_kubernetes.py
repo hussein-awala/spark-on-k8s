@@ -169,17 +169,19 @@ def main():
             summary["error"] = {"type": type(error).__name__, "message": str(error)}
             raise
         finally:
-            # Partial cases remain available in logs even when the runner deadline expires.
-            diagnostics(api, namespace, args.artifacts / "cluster")
-            runner_log = args.artifacts / "cluster" / "airflow-runner-airflow.log"
-            if runner_log.exists() and not summary["results"]:
-                summary["results"] = [
-                    json.loads(line.removeprefix(PREFIX))
-                    for line in runner_log.read_text().splitlines()
-                    if line.startswith(PREFIX)
-                ]
-            output.write_text(json.dumps(summary, indent=2) + "\n")
-            api.delete_namespace(namespace, _request_timeout=REQUEST_TIMEOUT)
+            try:
+                # Partial cases remain available in logs even when the runner deadline expires.
+                diagnostics(api, namespace, args.artifacts / "cluster")
+                runner_log = args.artifacts / "cluster" / "airflow-runner-airflow.log"
+                if runner_log.exists() and not summary["results"]:
+                    summary["results"] = [
+                        json.loads(line.removeprefix(PREFIX))
+                        for line in runner_log.read_text().splitlines()
+                        if line.startswith(PREFIX)
+                    ]
+                output.write_text(json.dumps(summary, indent=2) + "\n")
+            finally:
+                api.delete_namespace(namespace, _request_timeout=REQUEST_TIMEOUT)
 
 
 if __name__ == "__main__":

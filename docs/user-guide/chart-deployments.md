@@ -521,10 +521,21 @@ probes changes the pod template, so upgrading a release with the History Server
 enabled restarts its pods once.
 
 Override individual probe fields under `sparkHistory.readinessProbe` and
-`sparkHistory.livenessProbe`, or set a probe to `null` to remove it. Helm merges
-your probe with the default, so set `httpGet: null` beside another handler such as
-`tcpSocket`. An authentication filter on the History Server UI must allow the
-probe path, or the probe must use `tcpSocket`.
+`sparkHistory.livenessProbe`, or set a probe to `null` to remove it. Each rendered
+probe needs exactly one handler object from `httpGet`, `tcpSocket`, `exec` or
+`grpc`. Helm merges overrides with the default HTTP check. To switch to a TCP
+check, clear `httpGet` in the same override.
+
+```yaml
+sparkHistory:
+  readinessProbe:
+    httpGet: null
+    tcpSocket:
+      port: 18080
+```
+
+Run `helm template` to check the merged handlers. An authentication filter on
+the History Server UI must allow the probe path for any remaining HTTP checks.
 
 ### Enable remote submission
 

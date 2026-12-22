@@ -583,6 +583,76 @@ def test_chart_integration_remote_values_use_the_remote_block(tmp_path):
     assert {item["key"] for item in volume["secret"]["items"]} == {"token", "policy.json"}
 
 
+@pytest.mark.parametrize("command", ["lint", "template"])
+@pytest.mark.parametrize("probe", ["readinessProbe", "livenessProbe"])
+@pytest.mark.parametrize(
+    "handler,value", [("exec", ["true"]), ("httpGet", False), ("tcpSocket", 18080), ("grpc", "18080")]
+)
+def test_history_probe_handlers_require_objects_before_counting(tmp_path, command, probe, handler, value):
+    # A malformed second handler must not disappear from the count beside the default HTTP check.
+    values = {"sparkHistory": {**HISTORY, probe: {handler: value}}}
+    result = invoke(tmp_path, values, command=command, extra=["--strict"] if command == "lint" else [])
+    assert result.returncode != 0
+    message = result.stdout + result.stderr
+    assert probe in message and handler in message and "object" in message
+
+
+@pytest.mark.parametrize("probe", ["readinessProbe", "livenessProbe"])
+def test_null_history_probe_handlers_leave_the_default_http_check_in_place(tmp_path, probe):
+    values = {"sparkHistory": {**HISTORY, probe: {"exec": None, "grpc": None, "tcpSocket": None}}}
+    [container] = history_pod(resources(tmp_path, values))["spec"]["containers"]
+    assert container[probe]["httpGet"] == {"path": "/api/v1/version", "port": 18080}
+
+
+@pytest.mark.parametrize("probe", ["readinessProbe", "livenessProbe"])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"httpGet": None},
+        {"tcpSocket": {"port": 18080}},
+        {"httpGet": None, "grpc": {"port": 18080}, "exec": {"command": ["true"]}},
+    ],
+)
+def test_history_probe_handler_count_is_checked_after_helm_merges_defaults(tmp_path, probe, settings):
+    values = {"sparkHistory": {**HISTORY, probe: settings}}
+    assert f"sparkHistory.{probe} requires exactly one handler" in rejected(tmp_path, values)
+
+
+def test_history_probe_replacement_lints_and_renders_on_upgrade(tmp_path):
+    replacement = {"httpGet": None, "tcpSocket": {"port": 18080}}
+    values = {"sparkHistory": {**HISTORY, "readinessProbe": replacement}}
+    lint = invoke(tmp_path, values, command="lint", extra=["--strict"])
+    assert lint.returncode == 0, lint.stdout + lint.stderr
+    assert "requires exactly one handler" not in lint.stdout + lint.stderr
+
+    docs = resources(tmp_path, values, extra=["--is-upgrade"])
+    [container] = history_pod(docs)["spec"]["containers"]
+    assert container["readinessProbe"]["tcpSocket"] == {"port": 18080}
+    assert "httpGet" not in container["readinessProbe"]
+    del replacement["httpGet"]
+    assert "requires exactly one handler" in rejected(tmp_path, values, extra=["--is-upgrade"])
+
+
+@pytest.mark.parametrize("handler,details", [("exec", {"command": ["true"]}), ("grpc", {"port": 18080})])
+def test_history_probe_handler_can_replace_the_default_http_check(tmp_path, handler, details):
+    history = {**HISTORY, "livenessProbe": {"httpGet": None, handler: details}}
+    [container] = history_pod(resources(tmp_path, {"sparkHistory": history}))["spec"]["containers"]
+    assert container["livenessProbe"][handler] == details
+    assert "httpGet" not in container["livenessProbe"]
+
+
+def test_history_probe_checks_only_apply_to_rendered_probes(tmp_path):
+    # A disabled History Server has no deployment to receive a partially configured probe.
+    values = {"sparkHistory": {"enabled": False, "readinessProbe": {"httpGet": None}}}
+    assert len(kinds(resources(tmp_path, values), "Deployment")) == 1
+
+    history = {**HISTORY, "readinessProbe": None, "livenessProbe": {"timeoutSeconds": 15}}
+    [container] = history_pod(resources(tmp_path, {"sparkHistory": history}))["spec"]["containers"]
+    assert "readinessProbe" not in container
+    assert container["livenessProbe"]["timeoutSeconds"] == 15
+    assert container["livenessProbe"]["httpGet"] == {"path": "/api/v1/version", "port": 18080}
+
+
 def test_history_probes_target_the_ui_port_and_can_be_replaced_or_removed(tmp_path):
     docs = resources(tmp_path, {"sparkHistory": HISTORY})
     container = history_pod(docs)["spec"]["containers"][0]

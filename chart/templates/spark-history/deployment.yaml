@@ -1,4 +1,19 @@
 {{- if .Values.sparkHistory.enabled }}
+{{- /* Lint can merge defaults twice and restore an explicitly cleared httpGet.
+       Count handlers on the final install or upgrade render. */}}
+{{- if or .Release.IsInstall .Release.IsUpgrade }}
+{{- range $name := list "readinessProbe" "livenessProbe" }}
+{{- with $probe := get $.Values.sparkHistory $name }}
+{{- $count := 0 }}
+{{- range $handler := list "httpGet" "tcpSocket" "exec" "grpc" }}
+{{- if kindIs "map" (get $probe $handler) }}{{- $count = add1 $count }}{{- end }}
+{{- end }}
+{{- if ne $count 1 }}
+{{- fail (printf "sparkHistory.%s requires exactly one handler. Set httpGet to null when replacing it, or set the whole probe to null to disable it" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

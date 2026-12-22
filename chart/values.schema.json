@@ -195,7 +195,27 @@
         "object",
         "null"
       ],
-      "description": "A Kubernetes Probe, or null to remove it."
+      "description": "A Kubernetes Probe, or null to remove it.",
+      "properties": {
+        "httpGet": {
+          "$ref": "#/definitions/probeHandler"
+        },
+        "tcpSocket": {
+          "$ref": "#/definitions/probeHandler"
+        },
+        "exec": {
+          "$ref": "#/definitions/probeHandler"
+        },
+        "grpc": {
+          "$ref": "#/definitions/probeHandler"
+        }
+      }
+    },
+    "probeHandler": {
+      "type": [
+        "object",
+        "null"
+      ]
     }
   },
   "properties": {

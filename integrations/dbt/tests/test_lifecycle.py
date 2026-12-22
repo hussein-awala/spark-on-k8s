@@ -137,6 +137,53 @@ def test_same_owner_serializes_worker_startup(tmp_path):
     assert all(endpoint is owner.endpoint for endpoint in endpoints)
 
 
+def test_cancelled_worker_cannot_reuse_a_ready_endpoint(tmp_path):
+    owner = InvocationOwner(tmp_path / "receipt")
+    owner._inputs = ("connect", {})
+    owner.endpoint = Endpoint("host", 100)
+    owner.cancel()
+    with pytest.raises(RuntimeError, match="cancelled"):
+        owner.ensure_endpoint("connect", {})
+
+
+@pytest.mark.parametrize("method", ["connect", "thrift"])
+@pytest.mark.parametrize("expired", [False, True], ids=["cancelled", "timeout"])
+def test_interrupt_during_preflight_prevents_server_creation(tmp_path, monkeypatch, method, expired):
+    from contextlib import nullcontext
+
+    from spark_on_k8s_dbt import lifecycle, thrift_server
+
+    owner = InvocationOwner(tmp_path / "receipt")
+    sdk = Mock()
+    sdk.k8s_client_manager.client.return_value = nullcontext(object())
+    api = Mock()
+    api.read_namespace.return_value.metadata.uid = "namespace-uid"
+    clock = Mock(return_value=100)
+    monkeypatch.setattr(lifecycle, "time", SimpleNamespace(monotonic=clock))
+
+    def interrupt(*args, **kwargs):
+        if expired:
+            clock.return_value += owner.config.startup_timeout
+        else:
+            owner.cancel()
+
+    api.read_namespaced_service_account.side_effect = interrupt
+    monkeypatch.setattr(lifecycle.k8s, "CoreV1Api", lambda raw: api)
+    monkeypatch.setattr(lifecycle, "RecordingSDK", lambda manager, record: sdk)
+    sdk.create_connect_server.side_effect = AssertionError("Connect creation reached after interrupt")
+    thrift = Mock()
+    thrift.return_value.create.side_effect = AssertionError("Thrift creation reached after interrupt")
+    monkeypatch.setattr(thrift_server, "ThriftServer", thrift)
+    with pytest.raises(
+        TimeoutError if expired else RuntimeError, match="timed out" if expired else "cancelled"
+    ):
+        owner.ensure_endpoint(method, compute(tmp_path))
+    sdk.create_connect_server.assert_not_called()
+    thrift_server.ThriftServer.assert_not_called()
+    owner.close(dbt_exit_code=1 if expired else 130)
+    assert json.loads(owner.receipt.read_text())["stage"] == "not_started"
+
+
 def test_partial_submission_is_retained_and_tunnel_closes(tmp_path):
     owner = InvocationOwner(tmp_path / "receipt")
     owner.state["run"] = {"driver_uid": "confirmed"}

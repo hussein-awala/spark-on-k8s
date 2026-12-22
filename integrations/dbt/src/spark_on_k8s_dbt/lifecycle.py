@@ -176,6 +176,8 @@ class InvocationOwner:
         with self._lock:
             if self._closed:
                 raise RuntimeError("The managed dbt invocation has already finished")
+            if self._cancelled.is_set():
+                raise RuntimeError("Managed Spark startup was cancelled")
             if self._inputs is not None:
                 if self._inputs != (method, compute):
                     raise ValueError("One dbt invocation cannot mix compute configurations or transports")
@@ -213,6 +215,9 @@ class InvocationOwner:
             self._save()
             deadline = self._api_deadline
             try:
+                # The worker may have been interrupted during the read-only
+                # preflight. Check again before requesting any compute.
+                self._remaining(deadline)
                 if method == "connect":
                     self.handle = self.sdk.create_connect_server(config.server)
                     self._record_server(self.handle.to_dict())

@@ -177,3 +177,63 @@ def test_sdk_refuses_name_only_legacy_handle_before_cluster_access(cancellation)
     with pytest.raises(ValueError, match="driver UID"):
         SparkOnK8S().cancel_run(legacy)
     cancellation.factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        '{"schema_version": 2, "schema_version": 1, "run": RUN}',
+        '{"schema_version": 1, "run": {}, "run": RUN}',
+        '{"schema_version": 1, "run": {"driver_uid": "other", FIELDS}}',
+    ],
+)
+def test_cancel_rejects_ambiguous_receipt_even_if_last_identity_matches(cancellation, duplicate):
+    run = json.dumps(cancellation.run.to_dict())
+    cancellation.receipt.write_text(duplicate.replace("RUN", run).replace("FIELDS", run[1:-1]))
+    result = CliRunner().invoke(
+        app_cli, ["cancel", "--receipt", str(cancellation.receipt), "--output", "json"]
+    )
+    assert result.exit_code == 1
+    document = json.loads(result.stdout)
+    assert document["run"] is None
+    assert document["namespace"] == ""
+    assert document["error"]["code"] == "operation_error"
+    assert "duplicate" in document["error"]["message"].lower()
+    cancellation.factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("driver_uid", "   "),
+        ("namespace", "bad namespace"),
+        ("app_id", "job,other"),
+        ("driver_pod", "bad pod"),
+    ],
+)
+def test_cancel_reports_invalid_identity_before_cluster_lookup(cancellation, field, value):
+    document = json.loads(cancellation.receipt.read_text())
+    document["run"][field] = value
+    cancellation.receipt.write_text(json.dumps(document))
+    result = CliRunner().invoke(
+        app_cli, ["cancel", "--receipt", str(cancellation.receipt), "--output", "json"]
+    )
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["run"] is None
+    assert payload["namespace"] == ""
+    assert payload["error"]["code"] == "operation_error"
+    cancellation.factory.assert_not_called()
+
+
+def test_cancel_accepts_additional_receipt_fields(cancellation):
+    document = json.loads(cancellation.receipt.read_text())
+    document.update(operation="submit", status=None)
+    document["run"]["extra"] = "new field"
+    cancellation.receipt.write_text(json.dumps(document))
+    result = CliRunner().invoke(
+        app_cli, ["cancel", "--receipt", str(cancellation.receipt), "--output", "json"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["run"] == cancellation.run.to_dict()
+    cancellation.api.delete_namespaced_pod.assert_called_once()

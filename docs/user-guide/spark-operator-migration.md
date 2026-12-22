@@ -183,8 +183,15 @@ Notable approximations and unsupported fields:
   its own pod. Bake them into the image and use `local://`, or use a remote URI.
 - `sparkConf` keys that shape a cluster-mode driver pod
   (`spark.kubernetes.driver.secrets.*`, `.volumes.*`, `.podTemplateFile` and
-  similar) are unsupported; driver labels, annotations, node selectors, resources
-  and the driver service account are translated into SparkJob fields instead.
+  similar) are unsupported. Driver and executor labels, annotations and node
+  selectors in Spark properties use the corresponding SparkJob maps. Driver
+  resources and the driver service account use the corresponding SparkJob fields.
+- The assessor resolves pod settings first, then the application's `image` and
+  `nodeSelector`, then Spark properties. If only the driver overrides the
+  application image, the executor keeps the application image. Within `sparkConf`,
+  a shared selector takes priority over a conflicting role selector. The assessor
+  marks conflicting properties as unsupported and keeps the earlier settings in
+  the draft regardless of the order of the YAML fields.
 - `restartPolicy` other than `Never`, schedules, `timeToLiveSeconds`,
   `sparkUIOptions`, `driverIngressOptions`, `monitoring`, `batchScheduler`,
   `sparkConfigMap`, `hadoopConfigMap`, `proxyUser` and operator pod `template`

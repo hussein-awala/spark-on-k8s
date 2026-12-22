@@ -420,6 +420,30 @@ def test_explicit_executor_image_is_preserved_even_when_equal_to_the_driver(driv
     assert driver_conf(pod)[key] == image
 
 
+@pytest.mark.parametrize("property_first", [False, True])
+@pytest.mark.parametrize("conflict", [False, True])
+def test_shared_executor_image_precedes_raw_properties_in_either_manifest_order(property_first, conflict):
+    key = "spark.kubernetes.executor.container.image"
+    document = load("pyspark-pi.yaml")
+    source = document["spec"]
+    source["driver"]["image"] = "driver:1"
+    shared = source["image"]
+    source["sparkConf"][key] = "other:2" if conflict else shared
+    if property_first:
+        source["image"] = source.pop("image")
+    result = assess_document(document)
+    assert result["migration_ready"] is not conflict
+    by_path = findings(result)
+    assert by_path["spec.image"]["status"] == "mapped"
+    finding = by_path[f"spec.sparkConf[{key}]"]
+    assert finding["status"] == ("unsupported" if conflict else "mapped")
+    if conflict:
+        assert "spec.image" in finding["note"]
+    pod = plan_resources(result["draft"])["Pod"]
+    assert pod["spec"]["containers"][0]["image"] == "driver:1"
+    assert driver_conf(pod)[key] == shared
+
+
 def test_images_resources_names_and_conflicts():
     document = load("pyspark-pi.yaml")
     document["metadata"]["name"] = "Nightly.PI_Report"
@@ -439,6 +463,99 @@ def test_images_resources_names_and_conflicts():
     assert conflict["status"] == "unsupported"
     assert "spec.driver.memory" in conflict["note"]
     assert spec["driver_resources"]["memory"] == 512
+
+
+@pytest.mark.parametrize(
+    "field, property_name, target",
+    [
+        ("labels", "label", "executor_labels"),
+        ("annotations", "annotation", "executor_annotations"),
+        ("nodeSelector", "node.selector", "executor_node_selector"),
+    ],
+)
+def test_executor_metadata_and_spark_properties_cannot_silently_disagree(field, property_name, target):
+    key = f"spark.kubernetes.executor.{property_name}.example.org/pool"
+    source = {"example.org/pool": "workers"}
+    result = assess_patch(spec(executor={field: source}, sparkConf={key: "other"}))
+    assert result["migration_ready"] is False
+    finding = findings(result)[f"spec.sparkConf[{key}]"]
+    assert finding["status"] == "unsupported"
+    assert f"spec.executor.{field}[example.org/pool]" in finding["note"]
+    draft = result["draft"]
+    assert key not in draft["spec"]["spark_conf"]
+    assert draft["spec"][target]["example.org/pool"] == "workers"
+    assert driver_conf(plan_resources(draft)["Pod"])[key] == "workers"
+
+    matching = assess_patch(spec(executor={field: source}, sparkConf={key: "workers"}))
+    assert matching["migration_ready"] is True
+    assert findings(matching)[f"spec.sparkConf[{key}]"]["target"] == f"spec.{target}[example.org/pool]"
+    assert driver_conf(plan_resources(matching["draft"])["Pod"])[key] == "workers"
+
+
+@pytest.mark.parametrize("selector_first", [False, True])
+def test_executor_property_conflicting_with_application_selector_is_order_independent(selector_first):
+    key = "spark.kubernetes.executor.node.selector.pool"
+    document = load("pyspark-pi.yaml")
+    fields = document["spec"]
+    fields["nodeSelector"] = {"pool": "workers"}
+    fields["sparkConf"][key] = "other"
+    if selector_first:
+        fields["sparkConf"] = fields.pop("sparkConf")
+    result = assess_document(document)
+    assert result["migration_ready"] is False
+    assert findings(result)[f"spec.sparkConf[{key}]"]["status"] == "unsupported"
+    pod = plan_resources(result["draft"])["Pod"]
+    assert pod["spec"]["nodeSelector"]["pool"] == "workers"
+    assert driver_conf(pod)[key] == "workers"
+
+
+@pytest.mark.parametrize("role", ["driver", "executor"])
+def test_shared_and_pod_selector_properties_are_order_independent(role):
+    shared = "spark.kubernetes.node.selector.zone"
+    specific = f"spark.kubernetes.{role}.node.selector.zone"
+    properties = {shared: "common", specific: "different"}
+    results = [
+        assess_patch(spec(sparkConf=values)) for values in (properties, dict(reversed(properties.items())))
+    ]
+    assert results[0] == results[1]
+    result = results[0]
+    assert result["migration_ready"] is False
+    assert findings(result)[f"spec.sparkConf[{specific}]"]["status"] == "unsupported"
+    pod = plan_resources(result["draft"])["Pod"]
+    assert pod["spec"]["nodeSelector"]["zone"] == "common"
+    assert driver_conf(pod)["spark.kubernetes.executor.node.selector.zone"] == "common"
+
+
+@pytest.mark.parametrize(
+    "suffix, value",
+    [("label.team=legacy", "batch"), ("node.selector.po\x00ol", "batch"), ("annotation.note", "a\x00b")],
+)
+def test_executor_property_translation_rejects_unrepresentable_spark_arguments(suffix, value):
+    key = f"spark.kubernetes.executor.{suffix}"
+    result = assess_patch(spec(sparkConf={key: value}))
+    assert result["migration_ready"] is False
+    assert findings(result)[f"spec.sparkConf[{key}]"]["status"] == "unsupported"
+    pod = plan_resources(result["draft"])["Pod"]
+    args = pod["spec"]["containers"][0]["args"]
+    assert f"{key}={value}" not in args
+    assert driver_conf(pod)["spark.kubernetes.executor.label.team"] == "analytics"
+
+
+def test_executor_annotation_property_preserves_equals_in_values():
+    key = "spark.kubernetes.executor.annotation.example.org/note"
+    result = assess_patch(spec(sparkConf={key: "x=y"}))
+    assert result["migration_ready"] is True
+    assert driver_conf(plan_resources(result["draft"])["Pod"])[key] == "x=y"
+
+
+def test_executor_spark_label_takes_precedence_over_the_metadata_default():
+    key = "spark.kubernetes.executor.label.team"
+    result = assess_patch(spec(sparkConf={key: "workers"}))
+    assert result["migration_ready"] is True
+    assert findings(result)["metadata.labels[team]"]["target"] == "spec.driver_labels[team]"
+    pod = plan_resources(result["draft"])["Pod"]
+    assert pod["metadata"]["labels"]["team"] == "analytics"
+    assert driver_conf(pod)[key] == "workers"
 
 
 def test_dynamic_allocation_starts_with_the_largest_count():

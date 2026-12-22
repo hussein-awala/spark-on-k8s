@@ -712,9 +712,16 @@ class SparkOnK8SOperator(BaseOperator):
                 describe_error(error),
             )
 
+    def _reset_driver_state(self) -> None:
+        """Forget the previous attempt before validation or lookup can fail."""
+        self._driver_pod_name = None
+        self._spark_app_id = None
+        self._driver_log_streamed = False
+
     def execute(self, context: Context):
         from spark_on_k8s.utils.app_manager import SparkAppManager
 
+        self._reset_driver_state()
         # Templated and compared by value: an unknown value would silently skip or change waiting.
         if self.app_waiter not in set(AppWaiter):
             raise AirflowException(
@@ -804,6 +811,9 @@ class SparkOnK8SOperator(BaseOperator):
         raise failure
 
     def execute_complete(self, context: Context, event: dict, **kwargs):
+        # A resumed task may still have the full ID for this driver if its XCom is unavailable.
+        if (self.namespace, self._driver_pod_name) != (event["namespace"], event["pod_name"]):
+            self._reset_driver_state()
         self.namespace = event["namespace"]
         self._driver_pod_name = event["pod_name"]
         self._restore_console_metadata(context)
@@ -937,6 +947,8 @@ class SparkSqlOnK8SOperator(SparkOnK8SOperator):
         self.sql = sql
 
     def execute(self, context: Context):
+        # SQL preparation can fail before the base operator starts.
+        self._reset_driver_state()
         # Like the SDK and CLI SQL paths, keep user ConfigMaps and add the generated statements.
         configmaps = list(self.driver_ephemeral_configmaps_volumes or [])
         if any(reserves_sql_mount(configmap["mount_path"]) for configmap in configmaps):

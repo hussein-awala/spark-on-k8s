@@ -17,6 +17,7 @@ from spark_on_k8s.api.main import app
 from spark_on_k8s.api.submission_policy import SubmissionPolicy, SubmissionSettings
 from spark_on_k8s.client import SparkOnK8S
 from spark_on_k8s.history.settings import HistorySettings
+from spark_on_k8s.utils.spark_app_status import SparkAppTargetError
 from starlette.websockets import WebSocketDisconnect
 
 TOKEN = "an-audit-test-operator-token-with-48-characters"
@@ -205,15 +206,49 @@ def test_ambiguous_kubernetes_failure_records_the_intended_run_as_unknown(
     )
 
 
+@pytest.mark.parametrize("body", [b"\xff", b'{"spec":{"containers":[{}]}}'])
+def test_unreadable_delete_receipt_has_an_unknown_outcome(monkeypatch, events, body):
+    from types import SimpleNamespace
+
+    import aiohttp
+    from kubernetes_asyncio import client as k8s
+    from spark_on_k8s.k8s import async_client
+
+    manager = async_client.KubernetesAsyncClientManager(
+        client_configuration=k8s.Configuration(host="https://cluster.example"), in_cluster=False
+    )
+    monkeypatch.setattr(KubernetesClientSingleton, "client_manager", manager)
+    monkeypatch.setattr(async_client.config, "load_kube_config", mock.AsyncMock())
+    pod = SimpleNamespace(metadata=SimpleNamespace(name="report-driver", uid="driver-uid"))
+    monkeypatch.setattr(
+        k8s.CoreV1Api, "list_namespaced_pod", mock.AsyncMock(return_value=SimpleNamespace(items=[pod]))
+    )
+    # Exercise the real asynchronous client's response decoding after the DELETE was accepted.
+    accepted = mock.Mock(status=202, reason="Accepted", headers={}, read=mock.AsyncMock(return_value=body))
+    request = mock.AsyncMock(return_value=accepted)
+    monkeypatch.setattr(aiohttp.ClientSession, "request", request)
+
+    response = TestClient(app).delete("/app/analytics/report")
+
+    request.assert_awaited_once()
+    assert request.await_args.kwargs["method"] == "DELETE"
+    assert request.await_args.kwargs["url"].endswith("/namespaces/analytics/pods/report-driver")
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    [event] = events()
+    assert (event["event"], event["outcome"], event["code"]) == ("app.delete", "unknown", "internal_error")
+
+
 @pytest.mark.parametrize(
     "error, status, outcome, code",
     [
         (None, 200, "succeeded", "ok"),
         (AsyncApiException(status=404, reason="private body"), 404, "rejected", "application_not_found"),
         (AsyncApiException(status=403, reason="private body"), 403, "denied", "forbidden"),
-        (ValueError("Pod private-driver is not running"), 409, "rejected", "application_state"),
+        (SparkAppTargetError("Pod private-driver is not running"), 409, "rejected", "application_state"),
         (AsyncApiException(status=429, reason="private body"), 429, "rejected", "too_many_requests"),
         # The signal or deletion may have reached Kubernetes before the failure.
+        (ValueError("private response decoding error"), 500, "unknown", "internal_error"),
         (AsyncApiException(status=503, reason="private body"), 500, "unknown", "internal_error"),
         (RuntimeError("private failure"), 500, "unknown", "internal_error"),
     ],

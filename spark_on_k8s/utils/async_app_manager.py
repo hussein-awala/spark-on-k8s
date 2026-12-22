@@ -18,6 +18,7 @@ from spark_on_k8s.utils.spark_app_status import (
     SparkAppDeletedError,
     SparkAppStartupTimeoutError,
     SparkAppStatus,
+    SparkAppTargetError,
     driver_container_name,
     driver_pod_selector,
     get_app_status,
@@ -288,7 +289,7 @@ class AsyncSparkAppManager(LoggingMixin):
                 )
             container_name = driver_container_name(pod)
             if pod.status.phase != "Running":
-                raise ValueError(f"Pod {pod.metadata.name} is not running")
+                raise SparkAppTargetError(f"Pod {pod.metadata.name} is not running")
             async with WsApiClient(configuration=client.configuration) as websocket_client:
                 v1_ws = k8s_async.CoreV1Api(api_client=websocket_client)
                 response = await v1_ws.connect_get_namespaced_pod_exec(

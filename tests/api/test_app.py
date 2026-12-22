@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from kubernetes_asyncio.client import ApiException
 from spark_on_k8s.api.app import router
+from spark_on_k8s.utils.spark_app_status import SparkAppTargetError
 
 
 @pytest.mark.parametrize("query, force", [("", False), ("?force=false", False), ("?force=true", True)])
@@ -39,9 +40,9 @@ def test_kill_app_forwards_the_target_and_returns_success():
     "error, status",
     [
         # The driver finished, disappeared or is ambiguous between listing and the action.
-        (ValueError("Pod private-driver is not running"), 409),
-        (ValueError("No pods found for app private-app"), 409),
-        (ValueError("Multiple driver pods found for app private-app; use a run receipt"), 409),
+        (SparkAppTargetError("Pod private-driver is not running"), 409),
+        (SparkAppTargetError("No pods found for app private-app"), 409),
+        (SparkAppTargetError("Multiple driver pods found for app private-app; use a run receipt"), 409),
         (ApiException(status=404, reason="private Kubernetes body"), 404),
         (ApiException(status=403, reason="private Kubernetes body"), 403),
         (ApiException(status=409, reason="private Kubernetes body"), 409),

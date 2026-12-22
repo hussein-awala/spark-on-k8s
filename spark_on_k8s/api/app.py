@@ -9,6 +9,7 @@ from spark_on_k8s.api.audit import count_kubernetes_error
 from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.api.utils import handle_exception
 from spark_on_k8s.utils.async_app_manager import AsyncSparkAppManager
+from spark_on_k8s.utils.spark_app_status import SparkAppTargetError
 
 router = APIRouter(
     prefix="/app",
@@ -35,8 +36,8 @@ def _target_error(e: Exception) -> HTTPException | None:
         rejected.headers = e.headers
         e = rejected
     count_kubernetes_error(e)
-    # The manager raises ValueError when the driver is missing, not running or ambiguous.
-    status = e.status if isinstance(e, ApiException) else 409 if isinstance(e, ValueError) else None
+    # Kubernetes response decoding can raise ValueError after a mutation was accepted.
+    status = e.status if isinstance(e, ApiException) else 409 if isinstance(e, SparkAppTargetError) else None
     if status not in _TARGET_ERRORS:
         return None
     code, message = _TARGET_ERRORS[status]

@@ -10,7 +10,9 @@ from spark_on_k8s.utils import app_manager, run
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus
 
 
-def test_overall_wait_deadline_covers_running_jobs_and_caps_sleep(monkeypatch):
+@pytest.mark.parametrize("phase", [SparkAppStatus.Running, SparkAppStatus.Pending])
+@pytest.mark.parametrize("startup_timeout", [0, 5])
+def test_overall_wait_deadline_caps_sleep(monkeypatch, phase, startup_timeout):
     clock = [100.0]
     monkeypatch.setattr(run.time, "monotonic", lambda: clock[0])
     slept = []
@@ -21,10 +23,12 @@ def test_overall_wait_deadline_covers_running_jobs_and_caps_sleep(monkeypatch):
 
     monkeypatch.setattr(run.time, "sleep", sleep)
     manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
-    status = Mock(return_value=SparkAppStatus.Running)
+    status = Mock(return_value=phase)
     monkeypatch.setattr(manager, "app_status", status)
     with pytest.raises(TimeoutError, match="wait timeout"):
-        manager.wait_for_app(namespace="spark", pod_name="driver", timeout=3, poll_interval=10)
+        manager.wait_for_app(
+            namespace="spark", pod_name="driver", timeout=3, startup_timeout=startup_timeout, poll_interval=10
+        )
     assert slept == [3]
     assert status.call_args.kwargs["request_timeout"] == 3
 
@@ -112,3 +116,99 @@ def test_log_stream_closes_generator_on_keyboard_interrupt(monkeypatch):
         )
     assert closed == [True]
     watch.stop.assert_called_once()
+
+
+@pytest.mark.parametrize("method", ["wait_for_app", "stream_logs"])
+@pytest.mark.parametrize("phase", ["Pending", "Running"])
+def test_pending_poll_sleep_respects_startup_timeout_and_rechecks_at_deadline(monkeypatch, method, phase):
+    from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError
+
+    clock = [100.0]
+    sleeps = []
+
+    def advance(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(app_manager.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(run.time, "sleep", advance)
+    api = Mock()
+    api.read_namespaced_pod.side_effect = [
+        SimpleNamespace(
+            status=SimpleNamespace(phase=current),
+            spec=SimpleNamespace(containers=[SimpleNamespace(name="driver")]),
+        )
+        for current in ("Pending", phase, "Succeeded")
+    ]
+    monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
+    watcher = Mock()
+    watcher.stream.return_value = iter(())
+    monkeypatch.setattr(app_manager.watch, "Watch", Mock(return_value=watcher))
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+    wait = getattr(manager, method)
+    options = {"namespace": "spark", "pod_name": "driver", "startup_timeout": 2}
+
+    if phase == "Pending":
+        with pytest.raises(SparkAppStartupTimeoutError, match="App startup timeout"):
+            wait(**options)
+        assert sleeps == [2]
+        watcher.stream.assert_not_called()
+        assert api.read_namespaced_pod.call_count == 2
+    else:
+        wait(**options)
+        # Once Running, observation can continue beyond the startup deadline.
+        assert sleeps == ([2, 10] if method == "wait_for_app" else [2])
+
+
+def test_disabled_startup_timeout_keeps_the_pending_poll_interval(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+    manager.app_status = Mock(side_effect=[SparkAppStatus.Pending, SparkAppStatus.Succeeded])
+
+    status = manager.wait_for_app(namespace="spark", pod_name="driver", startup_timeout=0, poll_interval=7)
+
+    assert status == SparkAppStatus.Succeeded
+    assert sleeps == [7]
+
+
+def test_initial_unavailable_read_uses_startup_budget_before_overall_deadline(monkeypatch):
+    from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError
+
+    sleeps = []
+    monkeypatch.setattr(app_manager.time, "monotonic", lambda: 100 + sum(sleeps))
+    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+    manager.app_status = Mock(side_effect=[app_manager.ApiException(status=503), SparkAppStatus.Pending])
+
+    with pytest.raises(SparkAppStartupTimeoutError):
+        manager.wait_for_app(
+            namespace="spark", pod_name="driver", startup_timeout=2, poll_interval=10, timeout=4
+        )
+
+    assert sleeps == [2]
+    assert [call.kwargs["request_timeout"] for call in manager.app_status.call_args_list] == [4, 2]
+
+
+@pytest.mark.parametrize(
+    "first,timeout,expected_sleeps",
+    [
+        (SparkAppStatus.Pending, 5, [4, 1]),
+        (SparkAppStatus.Pending, 4, [4, 4]),
+        (SparkAppStatus.Running, 5, [4, 4]),
+    ],
+    ids=["pending", "uncertain-at-deadline", "already-running"],
+)
+def test_retry_sleeps_never_infer_a_startup_timeout(monkeypatch, first, timeout, expected_sleeps):
+    sleeps = []
+    monkeypatch.setattr(app_manager.time, "monotonic", lambda: 100 + sum(sleeps))
+    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
+    manager.app_status = Mock(
+        side_effect=[first, app_manager.ApiException(status=503), SparkAppStatus.Succeeded]
+    )
+
+    manager.wait_for_app(namespace="spark", pod_name="driver", startup_timeout=timeout, poll_interval=4)
+
+    assert sleeps == expected_sleeps
+    assert manager.app_status.call_count == 3

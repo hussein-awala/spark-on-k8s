@@ -123,7 +123,7 @@ def test_unexpected_log_errors_are_not_retried(log_case):
 
 def test_pending_driver_timeout_does_not_start_streaming(log_case, monkeypatch):
     log_case.api.read_namespaced_pod.return_value = SimpleNamespace(status=SimpleNamespace(phase="Pending"))
-    monkeypatch.setattr(app_manager.time, "time", Mock(side_effect=[100, 106]))
+    monkeypatch.setattr(app_manager.time, "monotonic", Mock(side_effect=[100, 106]))
 
     with pytest.raises(TimeoutError, match="App startup timeout"):
         log_case.manager.stream_logs(namespace="spark", pod_name="driver", startup_timeout=5)

@@ -7,7 +7,7 @@ import aiohttp
 import pytest
 import urllib3
 from spark_on_k8s.utils import app_manager, async_app_manager
-from spark_on_k8s.utils.spark_app_status import SparkAppStatus
+from spark_on_k8s.utils.spark_app_status import SparkAppStartupTimeoutError, SparkAppStatus
 
 
 @pytest.mark.parametrize("already_running", [False, True])
@@ -157,3 +157,53 @@ def test_waiters_report_definitive_api_errors_at_once(monkeypatch, asynchronous,
         _wait(asynchronous, monkeypatch, [SparkAppStatus.Running, error, SparkAppStatus.Succeeded])
 
     assert raised.value is error
+
+
+def test_async_waiter_retries_a_total_request_timeout(monkeypatch):
+    # aiohttp's total request timer raises TimeoutError directly, outside ClientError.
+    statuses = [
+        TimeoutError("request timed out"),
+        SparkAppStatus.Running,
+        *_transient_errors(True),
+        SparkAppStatus.Succeeded,
+    ]
+
+    result, status = _wait(True, monkeypatch, statuses)
+
+    assert result == SparkAppStatus.Succeeded
+    assert status.await_count == len(statuses)
+
+
+def test_async_waiter_reports_the_last_consecutive_request_timeout(monkeypatch):
+    errors = [TimeoutError("request timed out") for _ in range(5)]
+
+    with pytest.raises(TimeoutError) as raised:
+        _wait(True, monkeypatch, [*errors, SparkAppStatus.Succeeded])
+
+    assert raised.value is errors[-1]
+
+
+def test_async_waiter_keeps_the_pending_startup_deadline_after_a_request_timeout():
+    manager = async_app_manager.AsyncSparkAppManager(k8s_client_manager=MagicMock())
+    manager.app_status = AsyncMock(
+        side_effect=[TimeoutError(), SparkAppStatus.Pending, SparkAppStatus.Succeeded]
+    )
+
+    with pytest.raises(SparkAppStartupTimeoutError):
+        asyncio.run(
+            manager.wait_for_app(
+                namespace="spark", pod_name="test-driver", startup_deadline=0, poll_interval=0
+            )
+        )
+
+    assert manager.app_status.await_count == 2
+
+
+def test_async_waiter_propagates_cancellation_during_a_timeout_retry(monkeypatch):
+    cancelled = asyncio.CancelledError()
+
+    with pytest.raises(asyncio.CancelledError) as raised:
+        _wait(True, monkeypatch, [TimeoutError(), cancelled, SparkAppStatus.Succeeded])
+
+    assert raised.value is cancelled
+    async_app_manager.asyncio.sleep.assert_awaited_once_with(10)

@@ -807,6 +807,26 @@ class SparkOnK8SOperator(BaseOperator):
         raise failure
 
     def execute_complete(self, context: Context, event: dict, **kwargs):
+        # A nonterminal or malformed event must never start log replay or finish cleanup.
+        outcomes = (
+            SparkAppStatus.Succeeded,
+            SparkAppStatus.Failed,
+            SparkAppStatus.Unknown,
+            "deleted",
+            "startup_timeout",
+            "error",
+        )
+        if (
+            not isinstance(event, dict)
+            or event.get("status") not in outcomes
+            or not all(
+                isinstance(event.get(key), str) and event[key].strip() for key in ("namespace", "pod_name")
+            )
+            or (event["status"] in ("deleted", "error") and not isinstance(event.get("error"), str))
+            or (event["status"] == "error" and not isinstance(event.get("stacktrace"), str))
+        ):
+            self._reset_driver_state()
+            raise AirflowException("Invalid SparkOnK8STrigger event, leaving the driver untouched")
         # A resumed task may still have the full ID for this driver if its XCom is unavailable.
         if (self.namespace, self._driver_pod_name) != (event["namespace"], event["pod_name"]):
             self._reset_driver_state()

@@ -501,6 +501,26 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         assert result.stderr.startswith("Error: ")
 
 
+@pytest.mark.parametrize("value", ["!!map []", "!!map ''"])
+def test_empty_non_mapping_tags_cannot_validate_as_empty_spark_configuration(tmp_path, value):
+    file = tmp_path / "job.yaml"
+    file.write_text(yaml.safe_dump(definition()) + f"  spark_conf: {value}\n")
+    result = CliRunner().invoke(job_cli, ["validate", str(file), "--all-profiles", "--output", "json"])
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["error"]["code"] == "invalid_job"
+    assert "!!map" in report["error"]["message"]
+    assert report["profiles"][0]["error"] == report["error"]
+
+
+def test_explicit_yaml_tags_remain_valid_for_matching_job_values(tmp_path):
+    file = tmp_path / "job.yaml"
+    file.write_text(
+        yaml.safe_dump(definition()) + "  spark_conf: !!map {spark.sql.shuffle.partitions: !!int '8'}\n"
+    )
+    assert JobSpec.from_file(file).spec["spark_conf"] == {"spark.sql.shuffle.partitions": 8}
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -511,6 +531,11 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         "9" * 5000,
         "!!bool maybe",
         "!!timestamp soon",
+        '!!int ""',
+        '!!float "_"',
+        "1:" * 200 + "1.1",
+        "!!map [first]",
+        "!!map []",
         "[" * 3000 + "]" * 3000,
     ],
     ids=[
@@ -521,14 +546,19 @@ def test_cli_reports_an_undecodable_template_file_without_a_traceback(tmp_path, 
         "huge-integer",
         "boolean-tag",
         "timestamp-tag",
+        "empty-integer-tag",
+        "empty-float-tag",
+        "overflowing-sexagesimal-float",
+        "mapping-tag-on-sequence",
+        "mapping-tag-on-empty-sequence",
         "nesting",
     ],
 )
 @pytest.mark.parametrize("command", ["validate", "plan", "submit"])
 def test_cli_reports_values_pyyaml_cannot_construct_as_invalid_job_yaml(tmp_path, command, value):
-    # PyYAML resolves these plain scalars as dates or numbers, then fails with a non-YAML error.
+    # Invalid tags and scalar constructors can raise exceptions outside the YAML error hierarchy.
     file = tmp_path / "job.yaml"
-    file.write_text(yaml.safe_dump(definition()) + f"  app_arguments: [--run-date, {value}]\n")
+    file.write_text(yaml.safe_dump(definition()) + f"  app_arguments: [private-sentinel, {value}]\n")
     with pytest.raises(JobValidationError, match="Invalid job YAML"):
         JobSpec.from_file(file)
     with patch("spark_on_k8s.k8s.sync_client.KubernetesClientManager.create_client") as connect:
@@ -536,6 +566,7 @@ def test_cli_reports_values_pyyaml_cannot_construct_as_invalid_job_yaml(tmp_path
         connect.assert_not_called()
     assert isinstance(result.exception, SystemExit), repr(result.exception)
     assert result.exit_code == 1
+    assert "private-sentinel" not in result.output
     if command == "plan":
         assert result.stdout == ""
         assert result.stderr.startswith("Error: Invalid job YAML")

@@ -75,6 +75,8 @@ class _UniqueLoader(yaml.SafeLoader):
 
 
 def _mapping(loader, node, deep=False):
+    if not isinstance(node, yaml.MappingNode):
+        raise JobValidationError("Invalid job YAML. The !!map tag requires a mapping.")
     result = {}
     for key_node, value_node in node.value:
         key = loader.construct_object(key_node, deep=deep)
@@ -259,7 +261,7 @@ class JobSpec:
             raise
         except yaml.YAMLError as error:
             raise JobValidationError("Invalid job YAML.") from error
-        except (ValueError, KeyError, AttributeError) as error:
+        except (ValueError, LookupError, AttributeError, OverflowError) as error:
             # PyYAML builds resolved scalars such as 2024-02-30 or 0x_ with plain, non-YAML errors.
             raise JobValidationError(
                 "Invalid job YAML: a value is not a valid number, boolean or timestamp; quote text values."

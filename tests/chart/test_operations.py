@@ -388,6 +388,44 @@ def test_service_monitor_requires_its_api_and_scrapes_only_the_api_service(tmp_p
     assert environment(docs)["SPARK_ON_K8S_METRICS_ENABLED"] == "true"
 
 
+@pytest.mark.parametrize("fullname,namespaces", [("on", "analytics"), ("null", "*")])
+def test_yaml_scalar_service_names_stay_strings_in_api_resources_and_references(
+    tmp_path, fullname, namespaces
+):
+    values = {
+        "fullnameOverride": fullname,
+        "namespaces": namespaces,
+        "rbac": {"legacyNames": True},
+        "autoscaling": {"enabled": True},
+        "ingress": {"enabled": True},
+        "networkPolicy": {"enabled": True},
+        "podDisruptionBudget": {"enabled": True},
+        "metrics": {"enabled": True, "serviceMonitor": {"enabled": True}},
+    }
+    docs = resources(tmp_path, values, extra=SERVICE_MONITOR_API)
+    # Only the test hook and namespace-scoped RoleBinding append a suffix in legacy mode.
+    suffixes = {"Pod": "-test-connection", "RoleBinding": "-view"}
+    for doc in docs:
+        assert doc["metadata"]["name"] == fullname + suffixes.get(doc["kind"], ""), doc["kind"]
+    [binding] = [d for d in docs if d["kind"].endswith("Binding")]
+    assert binding["roleRef"]["name"] == fullname
+    [hpa] = kinds(docs, "HorizontalPodAutoscaler")
+    assert hpa["spec"]["scaleTargetRef"]["name"] == fullname
+    [ingress] = kinds(docs, "Ingress")
+    [path] = ingress["spec"]["rules"][0]["http"]["paths"]
+    assert path["backend"]["service"]["name"] == fullname
+    [monitor] = kinds(docs, "ServiceMonitor")
+    assert monitor["spec"]["endpoints"][0]["relabelings"][0]["regex"] == fullname
+
+
+def test_legacy_ingress_backend_keeps_the_service_name_as_a_string(tmp_path):
+    values = {"fullnameOverride": "false", "ingress": {"enabled": True}}
+    docs = resources(tmp_path, values, extra=["--kube-version", "1.18.20"])
+    [ingress] = kinds(docs, "Ingress")
+    [path] = ingress["spec"]["rules"][0]["http"]["paths"]
+    assert path["backend"]["serviceName"] == "false"
+
+
 def test_service_monitor_authenticates_with_the_remote_token_secret(tmp_path):
     values = {
         "metrics": {"enabled": True, "serviceMonitor": {"enabled": True}},

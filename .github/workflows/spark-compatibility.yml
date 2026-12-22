@@ -13,6 +13,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/spark-compatibility.yml"
   push:
     branches: [main]
@@ -26,6 +27,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/spark-compatibility.yml"
 
 permissions:
@@ -85,10 +87,9 @@ jobs:
           UV_PROJECT_ENVIRONMENT="$GITHUB_WORKSPACE/.venv" uv sync --locked --no-default-groups --extra sql
           uv build --wheel --out-dir "$RUNNER_TEMP/spark-wheel"
           uv pip install --python .venv/bin/python --no-deps --reinstall "$RUNNER_TEMP"/spark-wheel/*.whl
-      - name: Install verified kind and create the disposable cluster
+      - uses: ./.github/actions/install-kind
+      - name: Create the disposable cluster
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name spark-compat --image "$KIND_NODE" \
             --kubeconfig "$RUNNER_TEMP/spark-kubeconfig" --wait 120s
       - name: Build Java against the matching Spark jars and load the test image

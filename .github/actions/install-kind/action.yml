@@ -1,0 +1,15 @@
+name: Install verified kind
+description: Restore or download the pinned Linux AMD64 kind binary and verify it before use.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/kind-linux-amd64
+        key: kind-linux-amd64-${{ hashFiles('scripts/install-kind.sh') }}
+    - shell: bash
+      env:
+        KIND_CACHE_FILE: ${{ runner.temp }}/kind-linux-amd64
+      run: |
+        bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

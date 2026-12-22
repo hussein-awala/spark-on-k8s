@@ -149,3 +149,22 @@ def test_logs_wait_for_terminal_phase_before_reporting_success():
     instance.app_manager.wait_for_app.assert_called_once_with(
         namespace="default", pod_name="sql-driver", should_print=True
     )
+
+
+@pytest.mark.parametrize("default_map", [None, {"submit": {"logs": True}}])
+def test_explicit_sql_wait_overrides_default_logs(monkeypatch, default_map):
+    from spark_on_k8s.cli.options import logs_option
+
+    monkeypatch.setattr(logs_option, "default", default_map is None)
+    with mock.patch("spark_on_k8s.client.SparkOnK8S", autospec=True) as client:
+        instance = client.return_value
+        configure_client(instance)
+        result = CliRunner().invoke(
+            sql_cli,
+            ["submit", "--image", "spark:test", "--sql", "SELECT 1", "--wait"],
+            default_map=default_map,
+        )
+
+    assert result.exit_code == 0, result.output
+    instance.app_manager.wait_for_app.assert_called_once()
+    instance.app_manager.stream_logs.assert_not_called()

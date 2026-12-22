@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import click
+from click.core import ParameterSource
 
 from spark_on_k8s.utils.configuration import Configuration
 from spark_on_k8s.utils.run import MAX_RUNTIME_LIMIT
@@ -40,6 +41,18 @@ def validate_dictionary_option(ctx: Context, param: Parameter, value: list[str])
 def validate_list_option(ctx: Context, param: Parameter, value: str) -> list[str]:
     list_values = value.split(",") if value else []
     return list_values
+
+
+def submission_waiter(*, wait: bool, logs: bool) -> str:
+    """Explicit flags override the configured waiter. Explicit --logs also waits."""
+    if wait and logs:
+        # Click orders parameter sources from most explicit to least explicit.
+        ctx = click.get_current_context()
+        wait_source = ctx.get_parameter_source("wait") or ParameterSource.DEFAULT
+        logs_source = ctx.get_parameter_source("logs") or ParameterSource.DEFAULT
+        if wait_source < logs_source:
+            return "wait"
+    return "log" if logs else "wait" if wait else "no_wait"
 
 
 def _default_or_required(value: str | None) -> dict:
@@ -98,7 +111,7 @@ wait_option = click.Option(
     is_flag=True,
     default=Configuration.SPARK_ON_K8S_APP_WAITER == "wait",
     show_default=True,
-    help="Wait for the app to finish.",
+    help="Wait for the app to finish. Overrides configured log streaming unless --logs is also given.",
 )
 logs_option = click.Option(
     ("--logs",),

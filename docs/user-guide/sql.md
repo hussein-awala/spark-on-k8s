@@ -35,9 +35,10 @@ Use exactly one of `--file` and `--sql`. `--logs` streams output and waits;
 `--wait` waits without streaming. Both return a nonzero CLI exit status when the
 application fails (exit code `3`; timeouts use `5`). Add `--output json` for the
 shared versioned submission receipt, or `--timeout 300` to bound observation after
-submission. A timeout does not delete or stop the application. Without either
-waiter flag, submission returns before the
-job finishes. Use the regular `app` commands to inspect its status or logs.
+submission. A timeout does not delete or stop the application. If you pass both
+flags, `--logs` takes precedence. Without either flag, `sql submit` uses
+`SPARK_ON_K8S_APP_WAITER`. The default `no_wait` returns after submission.
+Use the regular `app` commands to inspect the job's status or logs.
 
 ## Python
 

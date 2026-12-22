@@ -8,6 +8,7 @@ from pathlib import Path
 
 import click
 
+from spark_on_k8s.diagnostics import validate_target
 from spark_on_k8s.utils.run import RunHandle
 
 receipt_option = click.option(
@@ -45,12 +46,20 @@ def receipt_writer(destination: Path | None, *, field: str = "run"):
         os.unlink(temporary)
 
 
+def _receipt_object(pairs):
+    # A cancellation must identify one driver, independent of JSON parser key ordering.
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON keys in run receipt")
+    return result
+
+
 def read_receipt(path: Path) -> RunHandle:
     with path.open("rb") as stream:
         data = stream.read(65537)
     if len(data) > 65536:
         raise ValueError("Run receipt exceeds 64 KiB")
-    document = json.loads(data)
+    document = json.loads(data, object_pairs_hook=_receipt_object)
     if (
         not isinstance(document, dict)
         or type(document.get("schema_version")) is not int
@@ -59,6 +68,10 @@ def read_receipt(path: Path) -> RunHandle:
         raise ValueError("Expected a version 1 run receipt")
     run = document.get("run")
     fields = {"namespace", "app_id", "driver_pod", "driver_uid"}
-    if not isinstance(run, dict) or any(not isinstance(run.get(key), str) or not run[key] for key in fields):
+    if not isinstance(run, dict) or any(
+        not isinstance(run.get(key), str) or not run[key].strip() for key in fields
+    ):
         raise ValueError("Receipt must contain namespace, app_id, driver_pod and driver_uid")
+    validate_target(run["namespace"], run["app_id"], label=True)
+    validate_target(run["namespace"], run["driver_pod"])
     return RunHandle(**{key: run[key] for key in fields})

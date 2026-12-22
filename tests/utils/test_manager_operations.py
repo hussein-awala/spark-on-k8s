@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
+import aiohttp
 import pytest
 from spark_on_k8s.utils import app_manager, async_app_manager
 
@@ -53,8 +54,14 @@ def manager_case(request, monkeypatch):
     monkeypatch.setattr(client_module, "CoreV1Api", Mock(side_effect=make_api))
     if asynchronous:
         monkeypatch.setattr(module, "WsApiClient", Mock(return_value=websocket))
-    execute = AsyncMock() if asynchronous else Mock()
-    monkeypatch.setattr(module, "stream", execute)
+        execute = AsyncMock()
+        ws_api.connect_get_namespaced_pod_exec = execute
+        execute.return_value.__aenter__.return_value.__aiter__.return_value = [
+            SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=b'\x03{"status":"Success"}')
+        ]
+    else:
+        execute = Mock()
+        monkeypatch.setattr(module, "stream", execute)
     manager = manager_type(k8s_client_manager=clients)
 
     def call(method, **kwargs):
@@ -78,7 +85,6 @@ def manager_case(request, monkeypatch):
         clients=clients,
         execute=execute,
         websocket=websocket,
-        ws_api=ws_api,
         asynchronous=asynchronous,
         assert_closed=assert_closed,
     )
@@ -124,9 +130,9 @@ def test_kill_targets_the_selected_pod_and_driver_container(manager_case, target
             namespace="analytics", label_selector="spark-app-id=report-123,spark-role=driver"
         )
         manager_case.api.read_namespaced_pod.assert_not_called()
-    exec_api = manager_case.ws_api if manager_case.asynchronous else manager_case.api
+    args = () if manager_case.asynchronous else (manager_case.api.connect_get_namespaced_pod_exec,)
     manager_case.execute.assert_called_once_with(
-        exec_api.connect_get_namespaced_pod_exec,
+        *args,
         "actual-driver",
         "analytics",
         command=["/bin/sh", "-c", "kill 1"],
@@ -135,7 +141,7 @@ def test_kill_targets_the_selected_pod_and_driver_container(manager_case, target
         stdin=False,
         stdout=True,
         tty=False,
-        _preload_content=manager_case.asynchronous,
+        _preload_content=False,
     )
     if manager_case.asynchronous:
         manager_case.execute.assert_awaited_once()

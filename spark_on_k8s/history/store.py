@@ -60,6 +60,12 @@ class RunStore:
         finally:
             connection.close()
 
+    @staticmethod
+    def _check_schema_version(db):
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in {0, 1}:
+            raise ValueError("Unsupported run-history database schema version")
+
     def initialize(self):
         # The directory is provisioned by the operator, avoiding silently ephemeral storage.
         # SQLite may report BUSY immediately while another worker changes journal mode.
@@ -68,6 +74,8 @@ class RunStore:
             try:
                 with self.connection() as db:
                     db.execute("PRAGMA busy_timeout=100")
+                    # WAL persists across connections, even when initialization later fails.
+                    self._check_schema_version(db)
                     db.execute("PRAGMA journal_mode=WAL")
                 break
             except sqlite3.OperationalError as error:
@@ -78,9 +86,8 @@ class RunStore:
                     raise
                 time.sleep(0.01)
         with self.connection(write=True) as db:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in {0, 1}:
-                raise ValueError("Unsupported run-history database schema version")
+            # Recheck under the write lock in case another worker updated the schema.
+            self._check_schema_version(db)
             db.execute("""CREATE TABLE IF NOT EXISTS runs (
                 uid TEXT PRIMARY KEY, namespace TEXT NOT NULL, app_id TEXT, name TEXT NOT NULL,
                 driver_pod TEXT NOT NULL, image TEXT, spark_version TEXT, status TEXT NOT NULL,

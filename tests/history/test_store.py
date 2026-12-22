@@ -290,11 +290,32 @@ def test_invalid_filters_are_rejected(database, options):
 def test_future_schema_is_not_silently_rewritten(tmp_path):
     path = tmp_path / "future.sqlite3"
     with sqlite3.connect(path) as db:
+        db.execute("PRAGMA journal_mode=DELETE")
         db.execute("PRAGMA user_version=9")
     with pytest.raises(ValueError, match="schema version"):
         RunStore(path).initialize()
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+
+
+def test_schema_upgrade_between_initialization_connections_is_respected(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded.sqlite3"
+    store = RunStore(path)
+    connect = store.connection
+
+    def upgrade_before_write(*, write=False, **kwargs):
+        if write:
+            with sqlite3.connect(path) as other:
+                other.execute("PRAGMA user_version=9")
+        return connect(write=write, **kwargs)
+
+    monkeypatch.setattr(store, "connection", upgrade_before_write)
+    with pytest.raises(ValueError, match="schema version"):
+        store.initialize()
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() == []
 
 
 def test_retention_is_enforced_even_when_kubernetes_remains_unavailable(database):

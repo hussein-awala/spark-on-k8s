@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from copy import deepcopy
 
 from kubernetes_asyncio import client as k8s, config
 
@@ -70,12 +71,20 @@ class KubernetesAsyncClientManager:
         Returns:
             k8s.ApiClient: Kubernetes client.
         """
+        # Both loaders mutate their input, or the process default when given None.
+        # Preserve explicitly supplied client objects and isolate shared defaults per client.
+        configuration = self.client_configuration
+        if configuration is None:
+            configuration = k8s.Configuration()
+        elif configuration is Configuration.SPARK_ON_K8S_ASYNC_CLIENT_CONFIG:
+            configuration = deepcopy(configuration)
+
         if not self.in_cluster:
             await config.load_kube_config(
                 config_file=self.config_file,
                 context=self.context,
-                client_configuration=self.client_configuration,
+                client_configuration=configuration,
             )
         else:
-            config.load_incluster_config(client_configuration=self.client_configuration)
-        return k8s.ApiClient(configuration=self.client_configuration)
+            config.load_incluster_config(client_configuration=configuration)
+        return k8s.ApiClient(configuration=configuration)

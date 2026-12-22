@@ -169,3 +169,20 @@ Namespaces the API serves: "*", or a comma-separated list that defaults to the r
 {{- join "," (uniq $namespaces) }}
 {{- end }}
 {{- end }}
+
+{{/* A literal API port override changes the listener. Runtime substitutions must match service.port. */}}
+{{- define "spark-on-k8s.apiPort" -}}
+{{- $port := int .Values.service.port -}}
+{{- range .Values.env -}}
+{{- if and (eq .name "SPARK_ON_K8S_API_PORT") (hasKey . "value") -}}
+{{- $value := .value | toString | trim -}}
+{{- if not (contains "$(" $value) -}}
+{{- $port = atoi $value -}}
+{{- if or (lt $port 1) (gt $port 65535) -}}
+{{- fail "SPARK_ON_K8S_API_PORT must be between 1 and 65535" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $port -}}
+{{- end }}

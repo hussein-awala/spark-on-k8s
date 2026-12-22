@@ -112,6 +112,116 @@ test("pagination and refresh preserve the loaded scope, search, and status filte
     .toEqual([null, "page-two", null, "page-two"]);
 });
 
+for (const [status, restart] of [
+  [429, false],
+  [502, false],
+  [400, true],
+  [410, true],
+] as const) {
+  test(`retry after page error ${status} ${restart ? "restarts the listing" : "reuses the continuation"}`, async ({
+    page,
+  }) => {
+    const firstPage = Array.from({ length: 50 }, (_, index) =>
+      application({ app_id: `app-${index}`, name: `Workload ${index}` }),
+    );
+    const requests: (string | null)[] = [];
+    await page.route(/\/webserver\/api\/apps\?/, (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get(
+        "continue_from",
+      );
+      requests.push(cursor);
+      if (requests.length === 2)
+        return route.fulfill({
+          status,
+          json: {
+            schema_version: 1,
+            error: {
+              code: status === 400 ? "invalid_request" : "kubernetes_error",
+              message: "Page unavailable",
+            },
+          },
+        });
+      return route.fulfill({
+        json: cursor
+          ? { items: [application()], next_cursor: null }
+          : {
+              items: firstPage,
+              next_cursor: requests.length === 1 ? "next" : "new",
+            },
+      });
+    });
+    await page.goto("/tests/fixture.html?history=false");
+    const more = page.getByRole("button", { name: "Load more" });
+    await more.click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Page unavailable");
+    await expect(
+      page.getByText("Showing 50 of 50 loaded applications"),
+    ).toBeVisible();
+    if (restart) await expect(more).toHaveCount(0);
+    await alert.getByRole("button", { name: "Try again" }).click();
+    await expect
+      .poll(() => requests)
+      .toEqual([null, "next", restart ? null : "next"]);
+    if (restart) {
+      await more.click();
+      await expect.poll(() => requests.at(-1)).toBe("new");
+    }
+    await expect(
+      page.getByText("Showing 51 of 51 loaded applications"),
+    ).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+}
+
+test("a failed page during full refresh retries the full listing without mixing snapshots", async ({
+  page,
+}) => {
+  const requests: (string | null)[] = [];
+  let generation = 0;
+  await page.route(/\/webserver\/api\/apps\?/, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get(
+      "continue_from",
+    );
+    requests.push(cursor);
+    if (!cursor) generation++;
+    if (generation === 2 && cursor)
+      return route.fulfill({
+        status: 503,
+        json: { detail: "Page unavailable" },
+      });
+    return route.fulfill({
+      json: cursor
+        ? { items: [application()], next_cursor: null }
+        : {
+            items: Array.from({ length: 50 }, (_, i) =>
+              application({
+                app_id: `app-${i}`,
+                name: `Generation ${generation} job ${i}`,
+              }),
+            ),
+            next_cursor: `page-${generation}`,
+          },
+    });
+  });
+  await page.goto("/tests/fixture.html?history=false");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(
+    page.getByText("Showing 51 of 51 loaded applications"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Page unavailable");
+  await expect(
+    page.getByText("Generation 1 job 0", { exact: true }),
+  ).toBeVisible();
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByText("Generation 3 job 0", { exact: true }),
+  ).toBeVisible();
+  expect(requests).toEqual([null, "page-1", null, "page-2", null, "page-3"]);
+});
+
 test("live errors can be retried and history errors do not hide live workloads", async ({
   page,
 }) => {

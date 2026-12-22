@@ -86,6 +86,15 @@ export function errorMessage(error: unknown): string {
     : "Something went wrong. Please try again.";
 }
 
+export class ConsoleRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function checkResponse(response: Response): Promise<Response> {
   if (response.ok) return response;
   let message = `The request failed (${response.status}). Please try again.`;
@@ -102,7 +111,7 @@ export async function checkResponse(response: Response): Promise<Response> {
   } catch {
     if (body && !body.trimStart().startsWith("<")) message = body.slice(0, 500);
   }
-  throw new Error(message);
+  throw new ConsoleRequestError(message, response.status);
 }
 
 export function createConsoleTransport(

@@ -565,11 +565,16 @@ class ThriftServer:
             with self._api() as api:
                 while True:
                     _, _, _, _, namespace_exists = self._preflight(api, state, deadline)
+                    previous = state.get("owned_uids")
                     remaining = self._remaining(api, state, deadline) if namespace_exists else []
                     if not remaining:
                         state["owned_resources_remaining"] = []
                         self._publish(state, "deleted")
                         return {"status": "deleted", "owned_resources_remaining": []}
+                    if state["owned_uids"] != previous:
+                        # An executor first observed after deletion was requested
+                        # may be gone by the time recovery looks for its ConfigMaps.
+                        self.record(deepcopy(state))
                     deadline.sleep(poll_interval)
         except ThriftServerError:
             raise

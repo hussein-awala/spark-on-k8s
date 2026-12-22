@@ -10,6 +10,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from spark_on_k8s.diagnostics import validate_target
+
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 UNCERTAIN_SUBMISSION = "A submission may still have succeeded; inspect existing runs before retrying."
 
@@ -142,10 +144,7 @@ class RemoteClient:
             ):
                 raise invalid("The API returned an unexpected operation result.", response.status)
             if operation == "submit":
-                run = result.get("run")
-                if not isinstance(run, dict) or not all(
-                    isinstance(run.get(k), str) and run[k] for k in ("namespace", "app_id", "driver_pod")
-                ):
+                if not _valid_run(result.get("run"), document):
                     raise invalid("The API returned an invalid run receipt.", response.status)
             elif not isinstance(result.get("plan"), dict):
                 raise invalid("The API returned an invalid plan.", response.status)
@@ -161,3 +160,18 @@ class RemoteClient:
                 timer.cancel()
                 timer.join()
             connection.close()
+
+
+def _valid_run(run: object, document: dict) -> bool:
+    if not isinstance(run, dict):
+        return False
+    try:
+        validate_target(run.get("namespace"), run.get("app_id"), label=True)
+        validate_target(run.get("namespace"), run.get("driver_pod"))
+    except ValueError:
+        return False
+    # Older receipts omit the UID. A supplied UID must still be usable as an identity.
+    if "driver_uid" in run and (not isinstance(run["driver_uid"], str) or not run["driver_uid"].strip()):
+        return False
+    spec = document.get("spec") if isinstance(document, dict) else None
+    return not isinstance(spec, dict) or run["namespace"] == spec.get("namespace", "default")

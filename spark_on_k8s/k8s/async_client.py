@@ -56,11 +56,30 @@ class KubernetesAsyncClientManager:
         Yields:
             k8s.ApiClient: Kubernetes client.
         """
+        import asyncio
+
         async_client = await self.create_client()
+        failure = None
         try:
             yield async_client
-        finally:
-            await async_client.close()
+        except BaseException as error:
+            failure = error
+
+        # A disconnect can cancel the caller during close, even after a clean log EOF.
+        closing = asyncio.gather(async_client.close(), return_exceptions=True)
+        while not closing.done():
+            try:
+                await asyncio.shield(closing)
+            except asyncio.CancelledError as cancelled:
+                if failure is None:
+                    failure = cancelled
+        [cleanup_error] = closing.result()
+        if isinstance(cleanup_error, BaseException):
+            if failure is None:
+                raise cleanup_error
+            failure.add_note(f"Kubernetes client cleanup also failed ({type(cleanup_error).__name__})")
+        if failure is not None:
+            raise failure
 
     async def create_client(self) -> k8s.ApiClient:
         """Load the Kubernetes configuration and create a Kubernetes client.

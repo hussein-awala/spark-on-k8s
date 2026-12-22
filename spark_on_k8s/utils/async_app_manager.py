@@ -154,15 +154,7 @@ class AsyncSparkAppManager(LoggingMixin):
                     status = await self.app_status(
                         namespace=namespace, pod_name=pod_name, app_id=app_id, client=api
                     )
-                    failed_reads = 0
-                    if status in termination_statuses:
-                        break
-                    if status == SparkAppStatus.Pending and startup_deadline is not None:
-                        remaining = startup_deadline - time.time()
-                        if remaining <= 0:
-                            raise SparkAppStartupTimeoutError("App startup timeout")
-                        sleep_interval = min(poll_interval, remaining)
-                except (ApiException, aiohttp.ClientError) as e:
+                except (ApiException, aiohttp.ClientError, TimeoutError) as e:
                     if isinstance(e, ApiException) and e.status == 404:
                         # Uncertain status is not absence: a vanished driver is not a completed one.
                         raise SparkAppDeletedError(
@@ -170,7 +162,7 @@ class AsyncSparkAppManager(LoggingMixin):
                             "its outcome is unknown"
                         ) from None
                     failed_reads += 1
-                    transient = isinstance(e, aiohttp.ClientError) or is_transient_status_code(e.status)
+                    transient = not isinstance(e, ApiException) or is_transient_status_code(e.status)
                     if not transient or failed_reads >= TRANSIENT_STATUS_READ_ATTEMPTS:
                         raise
                     detail = f"HTTP {e.status}" if isinstance(e, ApiException) else type(e).__name__
@@ -181,6 +173,15 @@ class AsyncSparkAppManager(LoggingMixin):
                     )
                     await asyncio.sleep(sleep_interval)
                     continue
+                # SparkAppStartupTimeoutError is also a TimeoutError. Check the deadline outside read retries.
+                failed_reads = 0
+                if status in termination_statuses:
+                    break
+                if status == SparkAppStatus.Pending and startup_deadline is not None:
+                    remaining = startup_deadline - time.time()
+                    if remaining <= 0:
+                        raise SparkAppStartupTimeoutError("App startup timeout")
+                    sleep_interval = min(poll_interval, remaining)
                 self.log(
                     msg=f"{target} status is {status}, sleep {sleep_interval}s",
                     level=logging.INFO,

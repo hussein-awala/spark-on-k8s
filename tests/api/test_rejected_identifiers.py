@@ -76,3 +76,49 @@ def test_other_listing_errors_keep_their_handling(continue_from, status):
             "/apps/list_apps/analytics", params={"continue_from": continue_from}
         )
     assert "continuation token" not in response.text
+
+
+@pytest.mark.parametrize(
+    "path,api_class",
+    [
+        ("/apps/list_apps", "spark_on_k8s.api.apps.CoreV1Api"),
+        ("/apps/list_apps/analytics", "spark_on_k8s.api.apps.CoreV1Api"),
+        ("/webserver/api/apps", "spark_on_k8s.api.console.k8s.CoreV1Api"),
+    ],
+)
+@pytest.mark.parametrize(
+    "status,cursor,list_status,console_status",
+    [
+        (400, "bad", 400, 400),
+        (422, "bad", 400, 400),
+        (410, "expired", 400, 410),
+        (400, "", 502, 502),
+        (403, "", 403, 403),
+        (404, "", 404, 404),
+        (429, "next", 429, 429),
+        (503, "next", 502, 502),
+    ],
+)
+def test_application_lists_report_kubernetes_failures_once(
+    path, api_class, status, cursor, list_status, console_status
+):
+    from spark_on_k8s.api.audit import metric_lines
+    from spark_on_k8s.api.main import app
+
+    with (
+        mock.patch("spark_on_k8s.api.KubernetesClientSingleton.client", new_callable=mock.AsyncMock),
+        mock.patch(api_class) as core,
+    ):
+        core.return_value.list_namespaced_pod = mock.AsyncMock(
+            side_effect=ApiException(status=status, reason="private Kubernetes details")
+        )
+        response = TestClient(app, raise_server_exceptions=False).get(path, params={"continue_from": cursor})
+
+    expected = console_status if path == "/webserver/api/apps" else list_status
+    assert response.status_code == expected
+    assert "private" not in response.text
+    error = response.json()["error"]
+    assert error["code"] == ("invalid_request" if expected == 400 else "kubernetes_error")
+    if expected == 400:
+        assert "continuation token" in error["message"]
+    assert f'spark_on_k8s_api_kubernetes_errors_total{{status_class="{status // 100}xx"}} 1' in metric_lines()

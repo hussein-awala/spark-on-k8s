@@ -9,9 +9,9 @@ from kubernetes_asyncio import client as k8s
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from spark_on_k8s.api import AsyncHttpClientSingleton, KubernetesClientSingleton, logger
-from spark_on_k8s.api.audit import count_kubernetes_error
 from spark_on_k8s.api.configuration import APIConfiguration
 from spark_on_k8s.api.namespace_scope import namespace_scope
+from spark_on_k8s.api.utils import kubernetes_error
 from spark_on_k8s.utils.console_models import (
     AIRFLOW_TASK_ANNOTATION,
     AirflowTaskContext,
@@ -75,21 +75,6 @@ def _application_from_pod(pod: k8s.V1Pod, namespace: str) -> ConsoleApplication:
     )
 
 
-def _kubernetes_error(error: k8s.ApiException) -> HTTPException:
-    count_kubernetes_error(error)
-    messages = {
-        403: "Access to the requested Kubernetes resources is forbidden.",
-        404: "The requested Kubernetes resource was not found.",
-        410: "The application page expired. Reload the application list.",
-        429: "Kubernetes is busy. Retry the request shortly.",
-    }
-    status = error.status if error.status in messages else 502
-    return HTTPException(
-        status_code=status,
-        detail={"code": "kubernetes_error", "message": messages.get(status, "Kubernetes is unavailable.")},
-    )
-
-
 @router.get("/apps", response_model=ConsoleApplicationsPage)
 async def list_applications(
     namespace: Annotated[
@@ -110,8 +95,11 @@ async def list_applications(
             options["_continue"] = continue_from
         pods = await client.list_namespaced_pod(**options)
     except k8s.ApiException as error:
+        # A malformed token is a client error. Keep the existing 410 for an expired page.
+        if continue_from and error.status in {400, 422}:
+            raise kubernetes_error(error, invalid_cursor=True) from None
         logger.exception("Console Kubernetes application listing failed")
-        raise _kubernetes_error(error) from error
+        raise kubernetes_error(error) from error
     except Exception as error:
         logger.exception("Console Kubernetes client failed")
         raise HTTPException(
@@ -185,7 +173,7 @@ async def get_application_by_pod(namespace: str, driver_pod: str) -> ConsoleAppl
         pod = await client.read_namespaced_pod(namespace=namespace, name=driver_pod)
     except k8s.ApiException as error:
         logger.exception("Console Kubernetes driver lookup failed")
-        raise _kubernetes_error(error) from error
+        raise kubernetes_error(error) from error
     except Exception as error:
         logger.exception("Console Kubernetes client failed")
         raise HTTPException(
@@ -229,7 +217,7 @@ async def diagnose_application(
             event_limit=event_limit,
         )
     except k8s.ApiException as error:
-        raise _kubernetes_error(error) from error
+        raise kubernetes_error(error) from error
     except ValueError as error:
         raise HTTPException(
             409,

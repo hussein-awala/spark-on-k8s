@@ -41,6 +41,8 @@ class _ManifestLoader(yaml.SafeLoader):
 
 
 def _construct_mapping(loader, node, deep=False):
+    if not isinstance(node, yaml.MappingNode):
+        raise ManifestError("Invalid YAML. The !!map tag requires a mapping.")
     result = {}
     for key_node, value_node in node.value:
         key = loader.construct_object(key_node, deep=deep)
@@ -1513,11 +1515,18 @@ def load_manifests(content: bytes | str) -> list[Any]:
         raise ManifestError("Manifests must be no larger than 1 MiB.")
     try:
         return list(yaml.load_all(content, Loader=_ManifestLoader))
+    except ManifestError:
+        raise
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
         # Do not echo YAML snippets: the input can contain credentials.
         raise ManifestError(f"Invalid YAML{where}.") from error
+    except (ValueError, LookupError, AttributeError, OverflowError) as error:
+        # PyYAML can raise plain exceptions while resolving numbers, booleans and timestamps.
+        raise ManifestError("Invalid YAML scalar. Quote text values.") from error
+    except RecursionError as error:
+        raise ManifestError("Invalid YAML. The document is nested too deeply.") from error
 
 
 def assess_manifests(content: bytes | str) -> dict[str, Any]:

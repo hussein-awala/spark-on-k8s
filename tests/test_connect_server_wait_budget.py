@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from spark_on_k8s.connect import ConnectProfile
-from spark_on_k8s.connect_server import ConnectServerTimeout
+from spark_on_k8s.connect_server import ConnectServerError, ConnectServerTimeout
 
 _SPEC = importlib.util.spec_from_file_location(
     "server_tests", Path(__file__).with_name("test_connect_server.py")
@@ -77,8 +77,6 @@ def test_wait_reports_terminal_state_during_query_before_sleeping(
 ):
     from datetime import UTC, datetime
 
-    from spark_on_k8s.connect_server import ConnectServerError
-
     sdk, api, objects = cluster
     handle = sdk.create_connect_server(server_tests.config())
     profile = ConnectProfile(endpoint="sc://localhost:15002", tls=False)
@@ -102,6 +100,24 @@ def test_wait_reports_terminal_state_during_query_before_sleeping(
     assert error.value.phase == "readiness"
     assert attempts == [2]
     assert clock[0] == 1001.0
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+def test_wait_rechecks_kubernetes_after_a_malformed_client_error(cluster, monkeypatch, clock):
+    sdk, api, _ = cluster
+    handle = sdk.create_connect_server(server_tests.config())
+    profile = ConnectProfile(endpoint="sc://localhost:15002", tls=False)
+
+    def answer(request):
+        api.read_namespaced_pod.side_effect = lambda **kwargs: None
+        return 1, {"schema_version": 1, "status": "error", "code": "client_unavailable", "error": []}
+
+    attempts = child(monkeypatch, clock, needs=1, answer=answer)
+    with pytest.raises(ConnectServerError, match="empty response"):
+        sdk.wait_connect_server_ready(handle, profile=profile, timeout=2, poll_interval=5)
+
+    assert attempts == [2]
     api.delete_namespaced_service.assert_not_called()
     api.delete_namespaced_pod.assert_not_called()
 

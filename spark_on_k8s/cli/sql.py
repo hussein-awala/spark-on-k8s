@@ -21,6 +21,7 @@ from spark_on_k8s.cli.options import (
     namespace_option,
     service_account_option,
     spark_conf_option,
+    submission_waiter,
     wait_option,
 )
 from spark_on_k8s.cli.receipts import receipt_option
@@ -71,7 +72,7 @@ def submit(
     if (sql is None) == (sql_file is None):
         raise click.UsageError("Provide exactly one of --sql or --file")
     logs, wait = options.pop("logs"), options.pop("wait")
-    waiter = "log" if logs else "wait" if wait else "no_wait"
+    waiter = submission_waiter(wait=wait, logs=logs)
     options["app_name"] = options.pop("name")
     for role in ("driver", "executor"):
         options[f"{role}_resources"] = PodResources(

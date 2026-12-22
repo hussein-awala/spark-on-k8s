@@ -37,8 +37,13 @@ A successful waiting submission has this shape:
 }
 ```
 
-Without `--wait` or `--logs`, exit code 0 means the application resources were
-submitted, and `status` is `null`. It does not mean the workload succeeded.
+With no waiter flags, `app submit` uses `SPARK_ON_K8S_APP_WAITER` (default
+`no_wait`). Use `--wait` to wait without streaming even when the setting is
+`log`. Passing `--logs` always streams and waits, including when both flags
+are present.
+
+In `no_wait` mode, exit code 0 means the application resources were submitted,
+and `status` is `null`. The workload can still fail.
 The receipt identifies the actual generated application ID and driver pod.
 It is retained in runtime error output if submission succeeded before waiting
 failed, timed out, or was interrupted. An error during resource creation can leave partial resources. The client records

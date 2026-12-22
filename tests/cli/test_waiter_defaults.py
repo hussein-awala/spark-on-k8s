@@ -10,7 +10,16 @@ import pytest
 
 @pytest.mark.parametrize(
     "configured_waiter, flags, expected_waiter",
-    [("log", [], "log"), ("wait", [], "wait"), ("no_wait", [], "no_wait"), ("no_wait", ["--logs"], "log")],
+    [
+        ("log", [], "log"),
+        ("wait", [], "wait"),
+        ("no_wait", [], "no_wait"),
+        ("no_wait", ["--logs"], "log"),
+        ("log", ["--wait"], "wait"),
+        ("wait", ["--logs"], "log"),
+        ("log", ["--logs", "--wait"], "log"),
+        ("log", ["--wait", "--logs"], "log"),
+    ],
 )
 def test_submit_uses_configured_waiter(monkeypatch, configured_waiter, flags, expected_waiter):
     # Unrelated parent settings must not affect the child CLI's startup.

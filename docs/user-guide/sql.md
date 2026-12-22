@@ -62,12 +62,13 @@ print(client.app_manager.app_status(namespace="spark", pod_name=pod_name))
 
 The return value is the driver Pod name, as with `submit_app`. Set `dry_run=True`
 to return an offline `ApplicationPlan`; its `to_dict()` preview redacts SQL
-contents and other ConfigMap data. Generated SQL mounts take precedence over
-matching mounts in a driver template. Explicit conflicting SDK mounts and nested
-driver-template mounts that could shadow the SQL files are rejected. SQL runs in a
-single Spark session and preserves temporary views between statements. The first
-failed statement stops execution and fails the application. Statements already
-completed are not rolled back: this is not a multi-statement transaction.
+contents and other ConfigMap data. The SQL runner replaces an exact `/configmap`
+mount in the selected driver container. Aliases such as `/configmap/`, nested
+mounts and conflicting SDK mounts are rejected. Sidecar mounts are independent.
+
+SQL runs in a single Spark session and preserves temporary views between
+statements. The first failed statement stops execution and fails the application.
+Spark does not roll back completed statements.
 
 The client splits SQL before submission, preserving quoted semicolons and
 comments. It mounts the runner and a JSON statement list in a managed ConfigMap

@@ -317,6 +317,61 @@ def test_nested_mounts_cannot_shadow_sql_or_runner(path, source):
         prepare_sql_options(sql="SELECT 1", **options)
 
 
+@pytest.mark.parametrize("path", ["/configmap/", "//configmap", "/./configmap", "/other/../configmap"])
+def test_template_mount_aliases_cannot_compete_with_the_sql_configmap(path):
+    mount = {"name": "data", "mountPath": path}
+    template = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "spec": {
+            "volumes": [{"name": "data", "emptyDir": {}}],
+            "containers": [{"name": "custom", "volumeMounts": [mount]}],
+        },
+    }
+    with mock.patch.object(SparkOnK8S, "submit_app", autospec=True) as submit:
+        with pytest.raises(ValueError, match="/configmap"):
+            SparkOnK8S().submit_sql(sql="SELECT 1", image="spark:test", driver_pod_template=template)
+    submit.assert_not_called()
+    assert mount["mountPath"] == path
+
+
+def test_sql_mount_replaces_exact_driver_entry_and_preserves_sidecar_and_adjacent_mounts():
+    from copy import deepcopy
+
+    sidecar = {
+        "name": "metrics",
+        "image": "monitor:test",
+        "volumeMounts": [{"name": "data", "mountPath": "/configmap/"}],
+    }
+    mounts = [{"name": "data", "mountPath": path} for path in ("/data", "/configmap", "/configmaps")]
+    template = {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "spec": {
+            "volumes": [{"name": "data", "emptyDir": {}}],
+            "containers": [sidecar, {"name": "custom", "volumeMounts": mounts}],
+        },
+    }
+    original = deepcopy(template)
+    plan = SparkOnK8S().submit_sql(
+        sql="SELECT 1",
+        image="spark:test",
+        driver_pod_template=template,
+        driver_container_name="custom",
+        dry_run=True,
+    )
+    configmap = next(item for item in plan.resources if item["kind"] == "ConfigMap")
+    pod = next(item for item in plan.resources if item["kind"] == "Pod")
+    driver, metrics = pod["spec"]["containers"]
+    assert driver["volumeMounts"] == [
+        mounts[0],
+        {"name": configmap["metadata"]["name"], "mountPath": "/configmap"},
+        mounts[2],
+    ]
+    assert metrics == sidecar
+    assert template == original
+
+
 def test_only_selected_template_driver_has_reserved_mounts(tmp_path):
     import yaml
     from spark_on_k8s.sql import prepare_sql_options

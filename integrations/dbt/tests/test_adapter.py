@@ -640,6 +640,64 @@ def test_release_version_and_package_description_are_publishable():
     assert links and all(link.startswith("https://") for link in links)
 
 
+@pytest.mark.parametrize("schemas", [[], ["one", "two"]])
+def test_docs_catalog_requires_one_schema_per_query(schemas):
+    from dbt_common.exceptions import CompilationError
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    with pytest.raises(CompilationError, match="one schema"):
+        adapter._get_one_catalog(SimpleNamespace(database=None), schemas, frozenset())
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_docs_catalog_handles_an_empty_schema_without_type_warnings():
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    adapter.list_relations = Mock(return_value=[])
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["empty"], frozenset())
+    assert len(table.rows) == 0
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_docs_catalog_merges_schemas_without_an_owner():
+    from dbt_common.clients.agate_helper import merge_tables
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    catalogs = []
+    for schema in ("001", "false"):
+        relation = adapter.Relation.create(
+            schema=schema,
+            identifier="orders",
+            type="table",
+            information="Schema: root\n |-- id: int (nullable = true)\n",
+        )
+        adapter.list_relations = Mock(return_value=[relation])
+        catalogs.append(adapter._get_one_catalog(SimpleNamespace(database=None), [schema], frozenset()))
+    assert merge_tables(catalogs).columns["table_schema"].values() == ("001", "false")
+
+
+def test_docs_catalog_preserves_identifiers_that_look_like_scalars():
+    from dbt.task.docs.generate import Catalog
+
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    relation = adapter.Relation.create(
+        schema="001",
+        identifier="003",
+        type="table",
+        information=(
+            "Owner: true\nStatistics: 500 bytes, 2 rows\nSchema: root\n |-- null: string (nullable = true)\n"
+        ),
+    )
+    adapter.list_relations = Mock(return_value=[relation])
+    table = adapter._get_one_catalog(SimpleNamespace(database=None), ["001"], frozenset())
+    row = dict(table.rows[0].items())
+    assert (row["table_schema"], row["table_name"], row["table_owner"]) == ("001", "003", "true")
+    assert row["column_name"] == "null"
+    assert row["column_index"] == 0 and row["stats:bytes:value"] == 500
+    assert row["stats:bytes:include"] is True
+    [entry] = Catalog([row]).values()
+    assert entry.metadata.name == "003" and "null" in entry.columns
+
+
 def test_registered_adapter_run_metadata_uses_explicit_package_name():
     from dbt.adapters.factory import get_adapter_class_by_name, load_plugin
     from dbt.task.run import _get_adapter_info

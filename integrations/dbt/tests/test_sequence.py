@@ -259,6 +259,24 @@ def test_deadline_starts_no_new_command_but_never_interrupts_one(tmp_path, monke
     ]
 
 
+@pytest.mark.parametrize("first, expected", [(OK, 5), (FAILED, 1)])
+def test_deadline_expires_while_preparing_next_command(tmp_path, monkeypatch, first, expected):
+    clock = Clock()
+    monkeypatch.setattr(cli.time, "monotonic", clock)
+    session = Session(monkeypatch, first, OK)
+
+    def slow_check(owner):
+        # A driver read or tunnel restart can consume the whole remaining budget.
+        session.events.append(("prepare",))
+        clock.now += 60
+
+    monkeypatch.setattr(InvocationOwner, "prepare_next_command", slow_check)
+    result = session.run(tmp_path, "--keep-going", "--deadline", "60", "--", "seed", "--", "build")
+    assert session.events == [("invoke", "seed"), ("prepare",), ("close", expected)]
+    assert result.exit_code == receipt(tmp_path)["dbt_exit_code"] == expected
+    assert "1 not run (the 60s deadline passed)" in managed_lines(result)[-1]
+
+
 def test_earlier_failure_keeps_its_code_when_the_deadline_passes(tmp_path, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(cli.time, "monotonic", clock)

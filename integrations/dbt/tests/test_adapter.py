@@ -56,6 +56,9 @@ def test_profile_deserialization_and_spark_parent_plugin():
     [
         ({"method": "session"}, "only method"),
         ({"method": "connect", "query_timeout": 30}, "query_timeout"),
+        ({"connect_retries": True}, "connect_retries"),
+        ({"connect_timeout": None}, "connect_timeout"),
+        ({"poll_interval": 0.5}, "poll_interval"),
         ({"query_retries": 1}, "must be 0"),
         ({"host": "external"}, "Do not set host"),
         ({"port": 10000}, "Do not set host"),

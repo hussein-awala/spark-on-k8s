@@ -489,6 +489,53 @@ def test_executor_owned_configmap_is_observed_after_driver_and_executor_are_gone
     assert resumed.wait_deleted(durable, timeout=1)["status"] == "deleted"
 
 
+def test_cleanup_recovery_keeps_executor_uids_first_seen_while_waiting(cluster, monkeypatch):
+    from spark_on_k8s.utils.run import WaitDeadline
+
+    def stop_after_poll(self, interval):
+        raise TimeoutError("cleanup deadline reached")
+
+    monkeypatch.setattr(WaitDeadline, "sleep", stop_after_poll)
+    server, records = backend(cluster)
+    handle = server.create()
+    server.delete(handle)
+    objects = cluster[2]
+    # The executor appeared after the pre-deletion inventory was taken.
+    objects["pod"]["late"] = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(
+            name="late", uid="late-uid", labels={"spark-app-id": handle["run"]["app_id"]}
+        )
+    )
+    with pytest.raises(ThriftServerError, match="not observed"):
+        server.wait_deleted(records[-1])
+    assert "late-uid" in records[-1]["owned_uids"]
+    assert records[-1]["stage"] == "deletion_requested"
+
+    # No extra receipt writes while the same executor remains visible.
+    saved = len(records)
+    with pytest.raises(ThriftServerError, match="not observed"):
+        server.wait_deleted(records[-1])
+    assert len(records) == saved
+
+    # On a fresh process only the ConfigMap and its owner reference survive.
+    objects["pod"].clear()
+    objects["config_map"]["late-map"] = k8s.V1ConfigMap(
+        metadata=k8s.V1ObjectMeta(
+            name="late-map",
+            uid="map-uid",
+            owner_references=[
+                k8s.V1OwnerReference(api_version="v1", kind="Pod", name="late", uid="late-uid")
+            ],
+        )
+    )
+    resumed = ThriftServer(cluster[0], None, records.append)
+    with pytest.raises(ThriftServerError, match="not observed"):
+        resumed.wait_deleted(records[-1])
+    assert "map-uid" in records[-1]["owned_uids"]
+    objects["config_map"].clear()
+    assert resumed.wait_deleted(records[-1])["status"] == "deleted"
+
+
 def test_missing_namespace_is_absence_but_is_never_deleted(cluster):
     server, records = backend(cluster)
     handle = server.create()

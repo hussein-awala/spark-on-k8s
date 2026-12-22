@@ -171,6 +171,27 @@ def test_cli_preserves_structured_errors_and_does_not_retry(
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("operation", ["plan", "submit"])
+@pytest.mark.parametrize("output", ["json", "text"])
+def test_cli_reports_api_request_timeout_without_retry(http_server, tmp_path, monkeypatch, operation, output):
+    url, state, requests = http_server
+    error = {"code": "request_timeout", "message": "The job document was not received in time."}
+    state.update(status=408, body={"schema_version": 1, "error": error})
+    file = tmp_path / "job.json"
+    file.write_text(json.dumps(DOCUMENT))
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", TOKEN)
+    result = CliRunner().invoke(remote_cli, [operation, str(file), "--api-url", url, "--output", output])
+
+    assert [path for path, _, _ in requests] == [f"/spark/jobs/v1/{operation}"]
+    assert result.exit_code == 5, result.output
+    if output == "json":
+        assert json.loads(result.stdout) == {"schema_version": 1, "operation": operation, "error": error}
+        assert result.stderr == ""
+    else:
+        assert result.stdout == ""
+        assert result.stderr == f"Error: {error['message']}\n"
+
+
 @pytest.mark.parametrize("stall", ["headers", "body", "trickle"])
 def test_http_deadline_interrupts_stalled_headers_and_detached_body_socket(http_server, stall):
     url, state, requests = http_server

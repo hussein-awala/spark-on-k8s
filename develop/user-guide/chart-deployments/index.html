@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="bdb1ef965938623aa11d59eded875b99d0c269a5">
+    <meta name="documentation-source" content="2a7d6281c6e260c47535a47a16f1d33097dfc3eb">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/bdb1ef965938623aa11d59eded875b99d0c269a5"><code>bdb1ef965938</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2a7d6281c6e260c47535a47a16f1d33097dfc3eb"><code>2a7d6281c6e2</code></a>.
   
 
           </div>
@@ -6151,10 +6151,16 @@ remote-submission token or policy, or a kubeconfig selected with
 <code>SPARK_ON_K8S_CONFIG_FILE</code>. The chart sets <code>SPARK_ON_K8S_IN_CLUSTER=true</code> unless
 <code>env</code> sets <code>SPARK_ON_K8S_IN_CLUSTER</code> or <code>SPARK_ON_K8S_CONFIG_FILE</code>, so a selected
 kubeconfig is used instead of the pod's service account. Its home directory is <code>/home/spark-on-k8s</code>; <code>/root</code>
-is not readable. Keep <code>service.port</code> at 1024 or above, because some container
-runtimes do not let a non-root process bind lower ports. Mount a remote-submission
-Secret as a directory rather than with <code>subPath</code>, so a
-<a href="../remote-submission/#rotate-the-token">token rotation</a> reaches running pods.</p>
+is not readable.</p>
+<p>The API listens on <code>service.port</code> by default. Some container runtimes require a
+non-root process to use port 1024 or above. To expose port 80 on the Service,
+set <code>service.port</code> to <code>80</code> and give <code>SPARK_ON_K8S_API_PORT</code> a literal string value
+such as <code>"8080"</code> in <code>env</code>. The Service target, probes and NetworkPolicy follow the
+listener. For a runtime value such as <code>valueFrom</code>, set <code>service.port</code> to match
+the resolved port because Helm cannot read that value.</p>
+<p>Mount a remote-submission Secret as a directory so that
+<a href="../remote-submission/#rotate-the-token">token rotation</a> reaches running pods.
+Avoid <code>subPath</code> for this mount.</p>
 <p>A run-history claim written by an earlier root API process holds root-owned
 files. On volume types that support <code>fsGroup</code>, such as most block-storage CSI
 drivers and <code>local</code> volumes, the kubelet makes them group-writable at the first
@@ -6509,7 +6515,7 @@ need a reviewed recreation because Deployment selectors are immutable.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 04:07:35 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 07:59:58 UTC">December 22, 2026</span>
   </span>
 
     

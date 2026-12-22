@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="87fc78fa6dd32089dd33419d9d3424acdb5d82e4">
+    <meta name="documentation-source" content="460fbc6bbbd6dcdf1c46ef2f46bd1f65ed6e6141">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/87fc78fa6dd32089dd33419d9d3424acdb5d82e4"><code>87fc78fa6dd3</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/460fbc6bbbd6dcdf1c46ef2f46bd1f65ed6e6141"><code>460fbc6bbbd6</code></a>.
   
 
           </div>
@@ -5965,8 +5965,15 @@ translations are:</p>
   its own pod. Bake them into the image and use <code>local://</code>, or use a remote URI.</li>
 <li><code>sparkConf</code> keys that shape a cluster-mode driver pod
   (<code>spark.kubernetes.driver.secrets.*</code>, <code>.volumes.*</code>, <code>.podTemplateFile</code> and
-  similar) are unsupported; driver labels, annotations, node selectors, resources
-  and the driver service account are translated into SparkJob fields instead.</li>
+  similar) are unsupported. Driver and executor labels, annotations and node
+  selectors in Spark properties use the corresponding SparkJob maps. Driver
+  resources and the driver service account use the corresponding SparkJob fields.</li>
+<li>The assessor resolves pod settings first, then the application's <code>image</code> and
+  <code>nodeSelector</code>, then Spark properties. If only the driver overrides the
+  application image, the executor keeps the application image. Within <code>sparkConf</code>,
+  a shared selector takes priority over a conflicting role selector. The assessor
+  marks conflicting properties as unsupported and keeps the earlier settings in
+  the draft regardless of the order of the YAML fields.</li>
 <li><code>restartPolicy</code> other than <code>Never</code>, schedules, <code>timeToLiveSeconds</code>,
   <code>sparkUIOptions</code>, <code>driverIngressOptions</code>, <code>monitoring</code>, <code>batchScheduler</code>,
   <code>sparkConfigMap</code>, <code>hadoopConfigMap</code>, <code>proxyUser</code> and operator pod <code>template</code>
@@ -6003,7 +6010,7 @@ resource.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 01:06:29 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 18:30:09 UTC">December 22, 2026</span>
   </span>
 
     

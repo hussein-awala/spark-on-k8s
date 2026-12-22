@@ -38,6 +38,7 @@ jobs:
               - "uv.lock"
               - "pyproject.toml"
               - ".github/workflows/**"
+              - ".github/actions/install-kind/**"
 
   core-api:
     name: Core/API (${{ matrix.os }}, Python ${{ matrix.python-version }})

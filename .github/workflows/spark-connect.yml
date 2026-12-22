@@ -19,6 +19,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/spark-connect.yml"
   push:
     branches: [main]
@@ -36,6 +37,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/spark-connect.yml"
 
 permissions:
@@ -145,10 +147,9 @@ jobs:
           assert version("pyspark-client") == os.environ["SPARK_VERSION"]
           PYTHON
           uv pip check --python .venv/bin/python
+      - uses: ./.github/actions/install-kind
       - name: Create a disposable kind cluster
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name spark-connect-ci --image "$KIND_NODE" \
             --kubeconfig "$RUNNER_TEMP/connect-kubeconfig" --wait 120s
       - name: Verify and load the pinned Spark image with its bundled Connect JAR

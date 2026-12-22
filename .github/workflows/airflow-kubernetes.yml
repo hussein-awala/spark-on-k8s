@@ -10,6 +10,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/airflow-kubernetes.yml"
   push:
     branches: [main]
@@ -20,6 +21,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
       - ".github/workflows/airflow-kubernetes.yml"
 
 permissions:
@@ -81,10 +83,9 @@ jobs:
           cp tests/integration/airflow/Dockerfile tests/integration/airflow/Spark.Dockerfile \
             tests/integration/airflow/run_suite.py tests/integration/airflow/spark_job.py "$build_dir/"
           cp -R tests/integration/airflow/dags "$build_dir/dags"
-      - name: Install verified kind and create a disposable cluster
+      - uses: ./.github/actions/install-kind
+      - name: Create a disposable cluster
         run: |
-          bash scripts/install-kind.sh "$RUNNER_TEMP/bin/kind"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/kind" create cluster --name airflow-compat --image "$KIND_NODE" \
             --kubeconfig "$RUNNER_TEMP/airflow-kubeconfig" --wait 120s
       - name: Build and load Airflow runner and Spark fixture images

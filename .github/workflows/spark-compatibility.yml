@@ -57,6 +57,8 @@ jobs:
     env:
       SPARK_IMAGE: ${{ matrix.image }}
       SPARK_VERSION: ${{ matrix.spark }}
+      ICEBERG_JAR: iceberg-spark-runtime-4.0_2.13-1.12.0.jar
+      ICEBERG_SHA512: 03b923f05fb7c9224dbf36a0a443726915a4b81fd9ff171e7c90395e992220294197918c3725076485f6e72bfdd4838d46599a37416ccdd77abc757330b02aff
       KIND_NODE: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,17 +120,26 @@ jobs:
             /opt/spark/work-dir/check_starters.py --case etl \
             --project /opt/spark/work-dir/starters --work-dir /tmp/starter-check \
             --spark-version "$SPARK_VERSION" 2>&1 | tee "$RUNNER_TEMP/starter-results/etl.log"
+      - name: Cache the pinned Spark 4.0 Iceberg runtime
+        if: matrix.spark == '4.0.5'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/${{ env.ICEBERG_JAR }}
+          key: iceberg-runtime-${{ env.ICEBERG_SHA512 }}
       - name: Check Iceberg merge, replay, and snapshot reads on supported Spark 4.0
         timeout-minutes: 5
         if: matrix.spark == '4.0.5'
-        env:
-          ICEBERG_SHA512: 03b923f05fb7c9224dbf36a0a443726915a4b81fd9ff171e7c90395e992220294197918c3725076485f6e72bfdd4838d46599a37416ccdd77abc757330b02aff
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/iceberg-spark-runtime-4.0_2.13-1.12.0.jar"
-          curl --fail --location --retry 3 \
-            https://repo.maven.apache.org/maven2/org/apache/iceberg/iceberg-spark-runtime-4.0_2.13/1.12.0/iceberg-spark-runtime-4.0_2.13-1.12.0.jar \
-            -o "$jar"
+          jar="$RUNNER_TEMP/$ICEBERG_JAR"
+          if [[ ! -e "$jar" && ! -L "$jar" ]]; then
+            artifact="org/apache/iceberg/iceberg-spark-runtime-4.0_2.13/1.12.0/$ICEBERG_JAR"
+            curl --fail --location --retry 3 --remove-on-error \
+              "https://repo.maven.apache.org/maven2/$artifact" -o "$jar" ||
+              curl --fail --location --retry 3 --remove-on-error \
+                "https://maven-central.storage-download.googleapis.com/maven2/$artifact" -o "$jar"
+          fi
+          [[ -f "$jar" && ! -L "$jar" ]]
           echo "$ICEBERG_SHA512  $jar" | sha512sum --check
           chmod 644 "$jar"
           mkdir -p "$RUNNER_TEMP/starter-results"

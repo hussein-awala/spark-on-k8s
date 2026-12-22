@@ -1,11 +1,83 @@
 from __future__ import annotations
 
+import hashlib
+import os
+import re
+import subprocess
 from pathlib import Path
 from unittest import mock
 
 import pytest
 import yaml
 from spark_on_k8s.jobs import JobSpec
+
+
+@pytest.mark.parametrize(
+    "cached, primary, mirror, expected_downloads, runs",
+    [
+        ("valid", "", "", 0, True),
+        ("corrupt", "valid", "", 0, False),
+        (None, "valid", "", 1, True),
+        (None, "bad", "valid", 1, False),
+        (None, "", "valid", 2, True),
+        (None, "", "bad", 2, False),
+        (None, "", "", 2, False),
+    ],
+)
+def test_iceberg_cache_and_download_fallback(tmp_path, cached, primary, mirror, expected_downloads, runs):
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/spark-compatibility.yml"
+    job = yaml.safe_load(workflow.read_text())["jobs"]["spark-on-kind"]
+    steps = job["steps"]
+    cache = next(step for step in steps if step.get("uses", "").startswith("actions/cache@"))
+    runtime = next(step for step in steps if "--case iceberg" in step.get("run", ""))
+    assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", cache["uses"])
+    assert re.fullmatch("[0-9a-f]{128}", job["env"]["ICEBERG_SHA512"])
+    assert cache["if"] == runtime["if"] == "matrix.spark == '4.0.5'"
+    assert steps.index(cache) < steps.index(runtime)
+    assert cache["with"] == {
+        "path": "${{ runner.temp }}/${{ env.ICEBERG_JAR }}",
+        "key": "iceberg-runtime-${{ env.ICEBERG_SHA512 }}",
+    }
+    jar = tmp_path / job["env"]["ICEBERG_JAR"]
+    if cached:
+        jar.write_text(cached)
+    # Simulate downloads (empty means HTTP failure) and capture whether Spark would run.
+    commands = """
+if [[ "$OSTYPE" == darwin* ]]; then
+    sha512sum() { shasum -a 512 "$@"; }
+fi
+curl() {
+    echo "$*" >> downloads
+    case "$*" in
+        *"https://repo.maven.apache.org/"*) data="$PRIMARY" ;;
+        *"https://maven-central.storage-download.googleapis.com/"*) data="$MIRROR" ;;
+        *) return 1 ;;
+    esac
+    [[ -n "$data" ]] || return 22
+    printf '%s' "$data" > "${!#}"
+}
+docker() { touch started; }
+"""
+    result = subprocess.run(
+        ["bash", "-c", commands + runtime["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "SPARK_VERSION": "4.0.5",
+            "RUNNER_TEMP": str(tmp_path),
+            "ICEBERG_JAR": jar.name,
+            "ICEBERG_SHA512": hashlib.sha512(b"valid").hexdigest(),
+            "PRIMARY": primary,
+            "MIRROR": mirror,
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    downloads = tmp_path / "downloads"
+    assert (len(downloads.read_text().splitlines()) if downloads.exists() else 0) == expected_downloads
+    assert (result.returncode == 0) is runs, result.stderr
+    assert (tmp_path / "started").exists() is runs
 
 
 @pytest.mark.parametrize("starter", ["etl", "lakehouse"])

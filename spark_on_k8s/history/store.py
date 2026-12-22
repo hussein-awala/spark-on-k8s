@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from threading import Event
 
 STATUSES = {"Pending", "Running", "Succeeded", "Failed", "Unknown"}
 
@@ -126,7 +127,7 @@ class RunStore:
         if row["owner"] != lease.owner or row["token"] != lease.token or row["expires"] <= self.clock():
             raise LostLease("The run-history collector lease expired or changed")
 
-    def snapshot(self, namespace: str, records: list[dict], lease: Lease):
+    def snapshot(self, namespace: str, records: list[dict], lease: Lease, *, cancelled: Event | None = None):
         """Commit a complete namespaced snapshot, or roll it back in its entirety."""
         with self.connection(write=True) as db:
             self._fence(db, lease)
@@ -180,6 +181,8 @@ class RunStore:
             self._prune(db, now)
             # The transaction lock prevents takeover during the write; this second check also fences expiry.
             self._fence(db, lease)
+            if cancelled is not None and cancelled.is_set():
+                raise InterruptedError("Run-history snapshot was cancelled")
 
     def _prune(self, db, now):
         db.execute("DELETE FROM runs WHERE last_seen < ?", (now - self.retention_seconds,))

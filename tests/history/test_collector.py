@@ -301,10 +301,10 @@ def test_lost_lease_cannot_publish_an_inflight_snapshot(setup):
     collector, api = setup
     original = collector.store.snapshot
 
-    def steal(namespace, records, lease):
+    def steal(namespace, records, lease, **kwargs):
         collector.store.release(lease)
         collector.store.acquire("other-process", 30)
-        original(namespace, records, lease)
+        original(namespace, records, lease, **kwargs)
 
     collector.store.snapshot = steal
     api.list_namespaced_pod.return_value = page([pod()])
@@ -395,6 +395,39 @@ def test_shutdown_release_failure_does_not_prevent_other_client_cleanup(setup, c
     assert collector.lease is None
     assert "could not be released" in caplog.text
     assert "private database path" not in caplog.text
+
+
+def test_shutdown_during_snapshot_rolls_back_before_releasing_lease(setup):
+    collector, api = setup
+    api.list_namespaced_pod.side_effect = [page([pod("existing")]), page([pod("new")])]
+    writing, resume = threading.Event(), threading.Event()
+    prune = collector.store._prune
+
+    def pause_before_commit(db, now):
+        prune(db, now)
+        writing.set()
+        assert resume.wait(5)
+
+    async def scenario():
+        await collector.collect_once()
+        collector.store._prune = pause_before_commit
+        await collector.start()
+        try:
+            assert await asyncio.to_thread(writing.wait, 5)
+            stopping = asyncio.create_task(collector.stop())
+            await asyncio.wait_for(collector.stop_event.wait(), 2)
+            await asyncio.sleep(0)  # Deliver cancellation while the transaction is still open.
+        finally:
+            resume.set()
+        await stopping
+
+    asyncio.run(scenario())
+    rows = collector.store.list_runs()["items"]
+    assert [row["uid"] for row in rows] == ["existing"]
+    assert rows[0]["disappeared_at"] is None
+    state = collector.store.health()["analytics"]
+    assert state["successes"] == 1 and state["failures"] == 0
+    assert collector.store.acquire("replacement", 30) is not None
 
 
 def test_shutdown_during_lease_acquisition_still_releases_the_lease(setup):

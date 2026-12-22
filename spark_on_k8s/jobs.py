@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 import re
 from dataclasses import dataclass
@@ -87,6 +88,28 @@ def _mapping(loader, node, deep=False):
 
 
 _UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+
+
+def _unique_json_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise JobValidationError("Job keys must be unique strings.")
+    return result
+
+
+def _reject_json_constant(token):
+    # NaN and signed Infinity are plain YAML strings, outside standard JSON.
+    raise json.JSONDecodeError("Non-standard JSON constant", token, 0)
+
+
+def _load_document(content):
+    # PyYAML can read JSON exponents as strings and split escaped Unicode surrogate pairs.
+    try:
+        return json.loads(
+            content, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return yaml.load(content, Loader=_UniqueLoader)
 
 
 def _object(value, allowed: set[str] | None, path: str) -> dict:
@@ -210,11 +233,15 @@ class JobSpec:
         profiles = _object(document.get("profiles", {}), None, "profiles")
         for overlay in profiles.values():
             _object(overlay, {"spec", "kubernetes"}, "profile")
-        resolved = copy.deepcopy(document)
-        if profile is not None:
-            if profile not in profiles:
-                raise JobValidationError(f"Unknown profile: {profile}.")
-            resolved = _merge(resolved, profiles[profile])
+        try:
+            resolved = copy.deepcopy(document)
+            if profile is not None:
+                if profile not in profiles:
+                    raise JobValidationError(f"Unknown profile: {profile}.")
+                resolved = _merge(resolved, profiles[profile])
+        except RecursionError as error:
+            # JSON decoding can accept deeper documents than copying or merging can handle.
+            raise JobValidationError("The job document is nested too deeply.") from error
         spec = _object(resolved.get("spec", {}), _FIELDS, "spec")
         _validate_spec(spec)
         connection = _object(
@@ -256,7 +283,7 @@ class JobSpec:
         if len(content) > MAX_JOB_BYTES:
             raise JobValidationError("Job files must be no larger than 1 MiB.")
         try:
-            document = yaml.load(content, Loader=_UniqueLoader)
+            document = _load_document(content)
         except JobValidationError:
             raise
         except yaml.YAMLError as error:

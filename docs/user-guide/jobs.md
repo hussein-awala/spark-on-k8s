@@ -3,6 +3,10 @@
 Use one versioned job definition from your laptop, CI, or an Airflow DAG. Job files
 need only the base package: no Airflow or API installation is required.
 
+The reader recognizes JSON by its contents, regardless of the filename, and
+otherwise uses YAML. In JSON, `1e-5` is a number. Quote it as `"1e-5"` to pass
+it as a string in `app_arguments`.
+
 ```yaml
 apiVersion: spark-on-k8s/v1
 kind: SparkJob

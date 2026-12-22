@@ -62,6 +62,33 @@ def test_history_configuration_rolls_pods_and_preserves_scheduling(tmp_path):
         assert after["spec"][key] == values["sparkHistory"][key]
 
 
+def test_custom_pod_labels_keep_the_api_and_history_selectors_distinct(tmp_path):
+    labels = {
+        "app.kubernetes.io/instance": "another-release",
+        "app.kubernetes.io/name": "shared",
+        "app.kubernetes.io/version": "custom",
+        "example.com/team": "analytics",
+    }
+    values = {
+        "podLabels": labels,
+        "sparkHistory": {"enabled": True, "image": {"tag": "fixture"}, "podLabels": labels},
+    }
+    docs = render(tmp_path, values)
+    services = {d["metadata"]["name"]: d["spec"]["selector"] for d in docs if d["kind"] == "Service"}
+    assert len(services) == 2
+    deployments = [d for d in docs if d["kind"] == "Deployment"]
+    assert len(deployments) == 2
+    for deployment in deployments:
+        selector = deployment["spec"]["selector"]["matchLabels"]
+        pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+        assert selector.items() <= pod_labels.items()
+        assert [name for name, match in services.items() if match.items() <= pod_labels.items()] == [
+            deployment["metadata"]["name"]
+        ]
+        assert pod_labels["app.kubernetes.io/version"] == "custom"
+        assert pod_labels["example.com/team"] == "analytics"
+
+
 def test_long_history_suffix_does_not_collide(tmp_path):
     for key in ("nameOverride", "fullnameOverride"):
         docs = render(

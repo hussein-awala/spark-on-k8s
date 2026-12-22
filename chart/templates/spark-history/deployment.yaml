@@ -21,7 +21,7 @@ spec:
         {{- end }}
       labels:
         {{- include "spark-on-k8s.sparkHistory.selectorLabels" . | nindent 8 }}
-        {{- with .Values.sparkHistory.podLabels }}
+        {{- with (omit (.Values.sparkHistory.podLabels | default dict) "app.kubernetes.io/name" "app.kubernetes.io/instance") }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:

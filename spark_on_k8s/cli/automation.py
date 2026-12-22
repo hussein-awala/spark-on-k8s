@@ -29,6 +29,7 @@ def text_command_errors():
     from kubernetes.client import ApiException
     from kubernetes.config import ConfigException
     from urllib3.exceptions import HTTPError
+    from yaml import YAMLError
 
     try:
         yield
@@ -37,7 +38,13 @@ def text_command_errors():
         raise click.ClickException(
             f"Kubernetes API {error.status}: {error.reason or 'request failed'}"
         ) from None
-    except (ValueError, ConfigException, HTTPError) as error:
+    except BrokenPipeError:
+        # Click handles a closed output pipe without writing an error to stderr.
+        raise
+    except YAMLError:
+        # Parser diagnostics can include the source line from the kubeconfig.
+        raise click.ClickException("Invalid YAML in Kubernetes configuration") from None
+    except (OSError, ValueError, ConfigException, HTTPError) as error:
         raise click.ClickException(str(error)) from None
 
 

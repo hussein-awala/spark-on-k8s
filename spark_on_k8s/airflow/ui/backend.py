@@ -377,6 +377,11 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
         application = await application_for(request, binding)
         path = verified_app_path(binding, application)
         try:
+            # A retry may have adopted this driver while the Spark service was responding.
+            if await binding_for(request, reference) != binding:
+                raise failure(
+                    "binding_changed", "The task's Spark application changed. Refresh and try again.", 409
+                )
             await upstream(request, method, f"app/{path}")
         finally:
             if (key := snapshot_key(binding)) is not None:

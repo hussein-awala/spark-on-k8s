@@ -609,6 +609,57 @@ def test_session_parameters_cannot_override_compute_configuration(method, key):
         credentials(method=method, server_side_parameters={key: "unrelated"})
 
 
+@pytest.mark.parametrize("fallback", [False, True], ids=["show", "describe"])
+@pytest.mark.parametrize(
+    "metadata, expected_type, provider",
+    [
+        (
+            [
+                ("Type", "MANAGED"),
+                ("Provider", "parquet"),
+                ("Comment", "Was Type: VIEW, Provider: delta\nType: VIEW\nProvider: delta"),
+            ],
+            "table",
+            None,
+        ),
+        ([("Type", "VIEW"), ("View Text", "select 'Provider: iceberg' as note")], "view", None),
+        ([("Type", "EXTERNAL"), ("Provider", "hudi")], "table", "hudi"),
+        ([("Type", "MANAGED"), ("Provider", "delta  ")], "table", "delta"),
+        ([("Provider", "iceberg"), ("Type", "MANAGED")], "table", "iceberg"),
+        ([("Type", "MANAGED"), ("Comment", "first line\nProvider: delta")], "table", None),
+        ([("Type", "MANAGED"), ("Provider", "delta_archive")], "table", None),
+    ],
+)
+def test_relation_kind_and_format_use_metadata_fields(fallback, metadata, expected_type, provider):
+    adapter = SparkOnK8SAdapter.__new__(SparkOnK8SAdapter)
+    table = ("analytics", "orders", False)
+    information = "\n".join(f"{key}: {value}" for key, value in metadata)
+    if fallback:
+        # DESCRIBE lists column definitions before the table metadata.
+        description = [
+            ("Provider", "string", ""),
+            ("Comment", "string", ""),
+            ("Type", "string", ""),
+            ("# Detailed Table Information", "", ""),
+            *((key, value, "") for key, value in metadata),
+        ]
+        adapter.execute_macro = Mock(
+            side_effect=[
+                DbtRuntimeError("SHOW TABLE EXTENDED is not supported for v2 tables"),
+                [table],
+                description,
+            ]
+        )
+    else:
+        adapter.execute_macro = Mock(return_value=[(*table, information)])
+    [relation] = adapter.list_relations_without_caching(adapter.Relation.create(schema="analytics"))
+    assert relation.type == expected_type
+    assert relation.is_delta is (provider == "delta")
+    assert relation.is_hudi is (provider == "hudi")
+    assert relation.is_iceberg is (provider == "iceberg")
+    assert information in relation.information
+
+
 def test_runtime_sql_parameters_remain_supported():
     creds = credentials(
         method="connect",

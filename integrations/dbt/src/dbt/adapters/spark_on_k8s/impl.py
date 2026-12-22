@@ -4,14 +4,54 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from dbt.adapters.contracts.relation import RelationType
 from dbt.adapters.spark import SparkAdapter
 from dbt.adapters.spark_on_k8s.__version__ import version
 from dbt.adapters.spark_on_k8s.connections import SparkOnK8SConnectionManager
 from dbt_common.exceptions import DbtRuntimeError
 
 
+def _relation_metadata(information: str | None) -> tuple[RelationType, str | None]:
+    """Read the fields from SHOW TABLE EXTENDED or dbt-spark's DESCRIBE fallback."""
+    provider = None
+    table_seen = False
+    for line in (information or "").splitlines():
+        key, _, value = line.partition(": ")
+        value = value.strip()
+        if key == "Type" and not table_seen:
+            if value == "VIEW":
+                # The view SQL can itself contain a Provider line.
+                return RelationType.View, None
+            table_seen = value in {"MANAGED", "EXTERNAL"}
+        elif key == "Provider":
+            # DESCRIBE can list a column named Provider before the metadata.
+            # Prefer the actual provider after Type when present.
+            provider = value
+            if table_seen:
+                break
+        elif key == "Comment" and table_seen:
+            # Later lines can be part of a multiline table comment.
+            break
+    return RelationType.Table, provider
+
+
 class SparkOnK8SAdapter(SparkAdapter):
     ConnectionManager = SparkOnK8SConnectionManager
+
+    def list_relations_without_caching(self, schema_relation):
+        relations = []
+        for relation in super().list_relations_without_caching(schema_relation):
+            kind, provider = _relation_metadata(relation.information)
+            relations.append(
+                replace(
+                    relation,
+                    type=kind,
+                    is_delta=provider == "delta",
+                    is_hudi=provider == "hudi",
+                    is_iceberg=provider == "iceberg",
+                )
+            )
+        return relations
 
     @classmethod
     def get_adapter_run_info(cls, config):

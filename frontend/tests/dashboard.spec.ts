@@ -367,6 +367,151 @@ test("destructive actions confirm requests without claiming delayed deletion has
   ).toHaveCount(0);
 });
 
+async function openPendingConfirmation(page: Page, action: string) {
+  const firstPage = [
+    application(),
+    ...Array.from({ length: 49 }, (_, index) =>
+      application({ app_id: `other-${index}`, name: `Other ${index}` }),
+    ),
+  ];
+  let pending: Route | undefined;
+  let loads = 0;
+  await page.route(/\/webserver\/api\/apps\?/, (route) => {
+    if (new URL(route.request().url()).searchParams.has("continue_from"))
+      return route.fulfill({
+        json: {
+          items: [
+            application({ app_id: "extra", name: "Additional workload" }),
+          ],
+          next_cursor: null,
+        },
+      });
+    if (++loads === 2) {
+      pending = route;
+      return;
+    }
+    return route.fulfill({ json: { items: firstPage, next_cursor: "second" } });
+  });
+  const changes: string[] = [];
+  await page.route("**/app/analytics/report-1", (route) => {
+    changes.push(route.request().method());
+    return route.fulfill({ status: 204, body: "" });
+  });
+  await page.goto("/tests/fixture.html?history=false");
+  const row = page.getByRole("button", {
+    name: "Daily revenue report",
+    exact: true,
+  });
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  const refresh = dialog.getByRole("button", {
+    name: "Refresh application snapshot",
+  });
+  const change = dialog.getByRole("button", {
+    name: `${action} application`,
+    exact: true,
+  });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await refresh.click();
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  await change.click();
+  await expect(cancel).toBeVisible();
+  await expect(change).toBeDisabled();
+  return { pending: pending!, row, dialog, change, cancel, refresh, changes };
+}
+
+for (const action of ["Stop", "Delete"]) {
+  test(`stale ${action} confirmation cannot act on a recreated driver`, async ({
+    page,
+  }) => {
+    const { pending, dialog, change, cancel, changes } =
+      await openPendingConfirmation(page, action);
+    await pending.fulfill({
+      json: {
+        items: [
+          application({
+            created_at: "2026-11-07T10:20:00Z",
+            name: "Replacement driver",
+          }),
+        ],
+        next_cursor: null,
+      },
+    });
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Review the current application",
+    );
+    await expect(change).toBeDisabled();
+    await cancel.click();
+    await expect(
+      dialog.getByRole("heading", { name: "Replacement driver" }),
+    ).toBeVisible();
+    await change.click();
+    await expect(change).toBeEnabled();
+    expect(changes).toEqual([]);
+  });
+
+  test(`failed snapshot refresh blocks ${action} until a successful live refresh`, async ({
+    page,
+  }) => {
+    const { pending, row, dialog, change, cancel, refresh, changes } =
+      await openPendingConfirmation(page, action);
+    await pending.fulfill({
+      status: 503,
+      json: { detail: "Failed to reload current driver" },
+    });
+    await expect(
+      page.getByText("Applications could not be refreshed.", { exact: true }),
+    ).toBeAttached();
+    await expect(change).toBeDisabled();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Failed to reload current driver",
+    );
+    await cancel.click();
+    await dialog.getByRole("button", { name: "Close dialog" }).click();
+
+    // Appending another page cannot validate the original driver.
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect(
+      page.getByRole("button", { name: "Additional workload", exact: true }),
+    ).toBeVisible();
+    await row.click();
+    await change.click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Snapshot refresh failed",
+    );
+    await expect(change).toBeDisabled();
+    expect(changes).toEqual([]);
+
+    await cancel.click();
+    await refresh.click();
+    await expect(refresh).toBeEnabled();
+    await change.click();
+    await expect(cancel).toBeVisible();
+    await expect(change).toBeEnabled();
+    await change.click();
+    await expect
+      .poll(() => changes)
+      .toEqual([action === "Stop" ? "PATCH" : "DELETE"]);
+  });
+}
+
+test("Stop stays disabled when a refresh finds a finished driver", async ({
+  page,
+}) => {
+  const { pending, dialog, change, cancel, changes } =
+    await openPendingConfirmation(page, "Stop");
+  await pending.fulfill({
+    json: { items: [application({ status: "Succeeded" })], next_cursor: null },
+  });
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Review the current application",
+  );
+  await expect(change).toBeDisabled();
+  await cancel.click();
+  await expect(change).toHaveCount(0);
+  expect(changes).toEqual([]);
+});
+
 test("a repeated Escape cannot hide a pending confirmation or its failure", async ({
   page,
 }) => {

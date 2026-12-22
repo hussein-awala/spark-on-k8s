@@ -148,6 +148,7 @@ export function Applications({
   const [cursor, setCursor] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [snapshotCurrent, setSnapshotCurrent] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(config.historyEnabled);
   const [error, setError] = useState<string | null>(null);
@@ -180,6 +181,8 @@ export function Applications({
       const controller = new AbortController();
       appRequest.current = controller;
       busy.current = true;
+      // A later page may clear the request error, but cannot refresh earlier rows.
+      if (!append) setSnapshotCurrent(false);
       if (append) setLoadingMore(true);
       else setRefreshing(true);
       setError(null);
@@ -209,6 +212,7 @@ export function Applications({
           next = nextCursor;
         } while (!controller.signal.aborted);
         if (controller.signal.aborted) return;
+        if (!append) setSnapshotCurrent(true);
         setLive((previous) => {
           const result = [
             ...new Map(
@@ -360,8 +364,25 @@ export function Applications({
     (a, b) => a - b,
   );
 
+  // A refresh started before confirmation can replace the driver or revoke
+  // an action. An application ID alone does not identify that snapshot.
+  const sameTarget =
+    confirmation &&
+    selected &&
+    canManage(selected) &&
+    selected.app_id === confirmation.app.app_id &&
+    selected.namespace === confirmation.app.namespace &&
+    selected.namespace === namespace &&
+    selected.driver_pod === confirmation.app.driver_pod &&
+    selected.created_at === confirmation.app.created_at &&
+    (confirmation.action === "kill"
+      ? config.allowKill && selected.status === "Running"
+      : config.allowDelete);
+  const canConfirm =
+    sameTarget && snapshotCurrent && !refreshing && !loadingMore;
+
   async function performAction() {
-    if (!confirmation?.app.namespace || !canManage(confirmation.app)) return;
+    if (!confirmation?.app.namespace || !canConfirm || actionBusy) return;
     setActionBusy(true);
     setActionError(null);
     try {
@@ -920,6 +941,18 @@ export function Applications({
               ? "This stops the running driver. The application will stop processing, and its existing resources remain available for inspection."
               : "This removes the driver pod and its dependent resources. This action cannot be undone."}
           </p>
+          {!actionBusy && !sameTarget && (
+            <p role="alert">
+              The driver or available actions changed. Review the current
+              application before trying again.
+            </p>
+          )}
+          {!actionBusy && sameTarget && !refreshing && !snapshotCurrent && (
+            <p role="alert">
+              Snapshot refresh failed. {error} Cancel and refresh the
+              application snapshot before trying again.
+            </p>
+          )}
           {actionError && (
             <div className="notice notice-error" role="alert">
               {actionError}
@@ -935,7 +968,7 @@ export function Applications({
             </button>
             <button
               className="button button-danger"
-              disabled={actionBusy}
+              disabled={actionBusy || !canConfirm}
               onClick={() => void performAction()}
             >
               {actionBusy

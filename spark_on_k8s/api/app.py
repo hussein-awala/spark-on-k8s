@@ -57,6 +57,7 @@ def _target_error(e: Exception) -> HTTPException | None:
 @router.patch(
     "/{namespace}/{app_id}",
     summary="Kill a spark application",
+    response_class=Response,
 )
 async def kill_app(namespace: str, app_id: str):
     """This endpoint kills a spark application by its app_id.
@@ -79,6 +80,7 @@ async def kill_app(namespace: str, app_id: str):
 @router.delete(
     "/{namespace}/{app_id}",
     summary="Delete a spark application",
+    response_class=Response,
 )
 async def delete_app(namespace: str, app_id: str, force: bool = False):
     """This endpoint deletes a spark application by its app_id.

@@ -100,3 +100,34 @@ def test_failed_lifespan_releases_both_clients(clients, monkeypatch, failure):
     http[0].aclose.assert_awaited_once_with()
     assert KubernetesClientSingleton._client is None
     assert AsyncHttpClientSingleton._client is None
+
+
+@pytest.mark.parametrize("method, manager_method", [("patch", "kill_app"), ("delete", "delete_app")])
+def test_action_schema_matches_the_empty_success_response(method, manager_method):
+    client = TestClient(app)
+    with mock.patch("spark_on_k8s.api.app.AsyncSparkAppManager") as manager:
+        setattr(manager.return_value, manager_method, mock.AsyncMock())
+        response = client.request(method, "/app/analytics/report")
+    assert response.status_code == 200
+    assert response.content == b""
+    assert "content-type" not in response.headers
+    operation = client.get("/openapi.json").json()["paths"]["/app/{namespace}/{app_id}"][method]
+    assert "content" not in operation["responses"]["200"]
+
+
+@pytest.mark.parametrize("path", ["/apps/list_apps", "/apps/list_apps/{namespace}"])
+def test_list_schema_includes_pagination_header_and_array_body(path):
+    client = TestClient(app)
+    response = client.get(path.format(namespace="analytics"), params={"continue_from": "no-more-items"})
+    assert response.status_code == 200
+    assert response.json() == []
+    assert response.headers["X-Continue"] == "no-more-items"
+    page = client.get("/openapi.json").json()["paths"][path]["get"]["responses"]["200"]
+    schema = page["content"]["application/json"]["schema"]
+    assert schema["type"] == "array"
+    assert schema["items"]["$ref"] == "#/components/schemas/SparkApp"
+    token = page["headers"]["X-Continue"]
+    assert token["required"] is True
+    assert token["schema"]["type"] == "string"
+    assert "continue_from" in token["description"]
+    assert "no-more-items" in token["description"]

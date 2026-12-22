@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from decimal import localcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
@@ -259,6 +260,96 @@ def test_invalid_resource_configuration_is_unknown(conf):
     envelope = plan(spark_conf=conf)
     assert envelope["total_requests"]["maximum"] is None
     assert envelope["unknown"]
+
+
+@pytest.mark.parametrize(
+    "limit", ["500m", "0", "NaN", "broken", "$(CPU_LIMIT)", "1_000m", "١", "1e3m", "1K", "1e3Ki", " 1 "]
+)
+def test_job_budget_cannot_pass_with_an_unusable_executor_cpu_limit(tmp_path, limit):
+    document = job_document()
+    document["spec"]["spark_conf"] = {"spark.kubernetes.executor.limit.cores": limit}
+    path = tmp_path / "job.yaml"
+    path.write_text(yaml.safe_dump(document))
+    result = CliRunner().invoke(job_cli, ["plan", str(path), "--max-cpu", "3", "--output", "json"])
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["capacity"]["total_requests"]["maximum"] is None
+    assert report["budget"]["passed"] is False
+    pod = next(item for item in report["resources"] if item["kind"] == "Pod")
+    assert f"spark.kubernetes.executor.limit.cores={limit}" in pod["spec"]["containers"][0]["args"]
+
+
+@pytest.mark.parametrize("limit", ["0.25", "500m", "25e-2", "+.25", "1Ki"])
+def test_executor_cpu_limit_is_compared_to_the_kubernetes_request_only(limit):
+    envelope = plan(
+        spark_conf={
+            "spark.executor.cores": 2,
+            "spark.kubernetes.executor.request.cores": "250m",
+            "spark.kubernetes.executor.limit.cores": limit,
+        }
+    )
+    assert envelope["total_requests"]["maximum"]["cpu_cores"] == 1.5
+    assert check_budget(envelope, max_cpu=1.5)["passed"]
+
+
+@pytest.mark.parametrize("cpu_request", ["1_000m", "١", "1e3m", "1K", "1e3Ki", " 1 "])
+def test_executor_cpu_limit_cannot_validate_an_invalid_request(cpu_request):
+    envelope = plan(
+        spark_conf={
+            "spark.kubernetes.executor.request.cores": cpu_request,
+            "spark.kubernetes.executor.limit.cores": "1G",
+        }
+    )
+    assert envelope["total_requests"]["maximum"] is None
+    assert not check_budget(envelope, max_memory_mib=8192)["passed"]
+
+
+def test_executor_cpu_limit_uses_spark_integer_cores_when_request_is_absent():
+    envelope = plan(spark_conf={"spark.executor.cores": " 1 ", "spark.kubernetes.executor.limit.cores": "1"})
+    assert check_budget(envelope, max_cpu=3)["passed"]
+
+
+@pytest.mark.parametrize("precision", [2, 28])
+@pytest.mark.parametrize(
+    "limit, fits", [("249m", False), ("249.999999m", False), ("249.9999999m", True), ("250m", True)]
+)
+def test_executor_cpu_limit_boundary_is_independent_of_caller_precision(limit, fits, precision):
+    with localcontext() as context:
+        context.prec = precision
+        envelope = plan(
+            spark_conf={
+                "spark.executor.cores": 2,
+                "spark.kubernetes.executor.request.cores": "250m",
+                "spark.kubernetes.executor.limit.cores": limit,
+            }
+        )
+    assert check_budget(envelope, max_cpu=1.5)["passed"] is fits
+    if not fits:
+        assert envelope["total_requests"]["maximum"] is None
+        assert any("CPU limit" in reason for reason in envelope["unknown"])
+
+
+def test_executor_cpu_limit_compares_quantities_before_float_conversion():
+    # At this magnitude the two values are one nanocore apart but equal as Python floats.
+    envelope = plan(
+        spark_conf={
+            "spark.kubernetes.executor.request.cores": "16777216.000000001",
+            "spark.kubernetes.executor.limit.cores": "16777216",
+        }
+    )
+    assert not check_budget(envelope, max_cpu=1e9)["passed"]
+
+
+def test_executor_cpu_limit_and_request_use_kubernetes_nanocore_rounding():
+    envelope = plan(
+        spark_conf={
+            "spark.kubernetes.executor.request.cores": "999.99999995m",
+            "spark.kubernetes.executor.limit.cores": "999.9999999m",
+        }
+    )
+    assert envelope["executor_requests"]["cpu_cores"] == 1
+    assert check_budget(envelope, max_cpu=3)["passed"]
+    assert not check_budget(envelope, max_cpu=2.99999999999)["passed"]
 
 
 def test_budget_cli_fails_with_redacted_plan(tmp_path):

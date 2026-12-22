@@ -950,7 +950,9 @@ def _pod_image(a, path, value, context):
     if context.role == "driver":
         return a.assign(path, [(("image",), value)])
     driver = _pod_field(context.application, "driver", "image") or context.application.get("image")
-    if value == driver:
+    # Keep an explicit executor assignment when a Spark property could override it.
+    conf = context.application.get("sparkConf")
+    if value == driver and not (isinstance(conf, dict) and _EXECUTOR_IMAGE in conf):
         return a.record(path, MAPPED, "spec.image", "Same as the driver image.")
     a.assign(path, [(("spark_conf", _EXECUTOR_IMAGE), value)])
 

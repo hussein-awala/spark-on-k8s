@@ -254,14 +254,15 @@ def run(receipt_dir, keep_going, deadline, dbt_args):
                 if outcome and not keep_going:
                     sequence.stop("stopped after a failed command; --keep-going runs the rest")
                     break
-                if deadline is not None and time.monotonic() - started >= deadline:
-                    # The deadline only stops new commands; it never cancels one.
+                # Skip the driver check if already out of time. A slow check or
+                # tunnel restart can itself consume the remaining budget.
+                if index and (deadline is None or time.monotonic() - started < deadline):
+                    owner.prepare_next_command()
+                command_started = time.monotonic()
+                if deadline is not None and command_started - started >= deadline:
                     outcome = outcome or 5
                     sequence.stop(f"the {deadline:g}s deadline passed")
                     break
-                if index:
-                    owner.prepare_next_command()
-                command_started = time.monotonic()
                 result = dbtRunner().invoke(list(args))
                 code = 0 if result.success else 2 if result.exception is not None else 1
                 if result.exception is not None:

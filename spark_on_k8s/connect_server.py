@@ -521,13 +521,17 @@ def _api(raw):
 
 def _read(api, kind, name, namespace, deadline):
     try:
-        return getattr(api, f"read_namespaced_{kind}")(
+        resource = getattr(api, f"read_namespaced_{kind}")(
             name=name, namespace=namespace, **deadline.request_options()
         )
     except ApiException as exc:
         if exc.status == 404:
             return None
         raise
+    if resource is None:
+        # Only a confirmed 404 can exempt a resource from deletion preflight.
+        raise ConnectServerError(f"Kubernetes returned an empty response for {kind} {namespace}/{name}")
+    return resource
 
 
 def _driver(run, pod):

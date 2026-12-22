@@ -200,6 +200,29 @@ def test_status_only_404_is_missing_and_rbac_or_transport_error_propagates(clust
     api.delete_namespaced_pod.assert_not_called()
 
 
+@pytest.mark.parametrize("operation", ["connect_server_status", "delete_connect_server"])
+@pytest.mark.parametrize("resource", ["driver", "driver_service", "connect_service"])
+def test_empty_read_is_not_a_confirmed_404(cluster, operation, resource):
+    sdk, api, objects = cluster
+    handle = sdk.create_connect_server(config())
+    name = {
+        "driver": handle.run.driver_pod,
+        "driver_service": handle.run.app_id,
+        "connect_service": handle.service_name,
+    }[resource]
+    reader = api.read_namespaced_pod if resource == "driver" else api.read_namespaced_service
+    original = reader.side_effect
+    reader.side_effect = lambda **kwargs: None if kwargs["name"] == name else original(**kwargs)
+
+    with pytest.raises(ConnectServerError, match="empty response"):
+        getattr(sdk, operation)(handle)
+
+    api.delete_namespaced_pod.assert_not_called()
+    api.delete_namespaced_service.assert_not_called()
+    assert set(objects["pod"]) == {handle.run.driver_pod}
+    assert set(objects["service"]) == {handle.run.app_id, handle.service_name}
+
+
 @pytest.mark.parametrize("aware", [True, False])
 def test_status_reports_driver_age_and_optional_version_label(cluster, aware):
     from datetime import UTC, datetime, timedelta
@@ -568,11 +591,16 @@ def test_start_status_list_and_delete_do_not_import_pyspark(cluster, monkeypatch
     assert sdk.delete_connect_server(handle)["status"] == "deletion_requested"
 
 
-def test_missing_driver_service_during_create_exposes_confirmed_run(cluster):
+@pytest.mark.parametrize("empty_response", [False, True], ids=["missing", "empty"])
+def test_unverified_driver_service_during_create_exposes_confirmed_run(cluster, empty_response):
     sdk, api, _ = cluster
-    api.read_namespaced_service.side_effect = ApiException(status=404)
+    if empty_response:
+        api.read_namespaced_service.side_effect = lambda **kwargs: None
+    else:
+        api.read_namespaced_service.side_effect = ApiException(status=404)
     with pytest.raises(ConnectServerCreateError) as error:
         sdk.create_connect_server(config())
+    assert ("empty response" if empty_response else "missing") in str(error.value.__cause__)
     assert error.value.phase == "driver_service_verification"
     assert error.value.run.driver_uid
     assert error.value.cleanup["status"] == "requested"

@@ -299,3 +299,82 @@ def test_driver_already_deleted_is_not_reported_as_a_cleanup_failure():
         with pytest.raises(AirflowException, match="^The job finished with status: Failed$") as failure:
             operator.execute_complete({}, event)
     assert failure.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "Pending"},
+        {"status": "Running"},
+        {"status": "success"},
+        {"status": None},
+        {"status": ["Failed"]},
+        {"status": "Failed", "namespace": ""},
+        {"status": "Succeeded", "pod_name": None},
+        {"status": "startup_timeout", "pod_name": "  "},
+        {"status": "error", "error": "log unavailable"},
+        {"status": "error", "error": None, "stacktrace": "trace"},
+        {"status": "error", "error": "log unavailable", "stacktrace": []},
+        {"status": "deleted"},
+        {},
+    ],
+)
+def test_invalid_trigger_outcome_never_replays_logs_or_deletes_an_active_driver(fields):
+    from airflow.exceptions import AirflowException
+    from spark_on_k8s.airflow.operators import SparkOnK8SOperator
+
+    task = SparkOnK8SOperator(
+        task_id="invalid_outcome",
+        image="spark:test",
+        app_path="local:///app.py",
+        deferrable=True,
+        app_waiter="log",
+        on_finish_action="delete",
+    )
+    event = {"namespace": "spark", "pod_name": "application-driver", **fields}
+    ti = mock.Mock()
+    with (
+        mock.patch("spark_on_k8s.airflow.operators.SparkAppManager") as factory,
+        pytest.raises(AirflowException, match="Invalid SparkOnK8STrigger event"),
+    ):
+        task.execute_complete({"ti": ti}, event)
+
+    factory.assert_not_called()
+    ti.xcom_pull.assert_not_called()
+    ti.xcom_push.assert_not_called()
+    assert task._driver_pod_name is None
+
+
+@pytest.mark.parametrize(
+    "event", [None, [], {"namespace": "spark", "pod_name": "new-driver", "status": "Pending"}]
+)
+def test_invalid_trigger_event_forgets_previous_driver_before_cancellation(event):
+    from airflow.exceptions import AirflowException
+    from spark_on_k8s.airflow.operators import SparkOnK8SOperator
+
+    task = SparkOnK8SOperator(
+        task_id="invalid_resumption",
+        image="spark:test",
+        app_path="local:///app.py",
+        deferrable=True,
+        on_kill_action="delete",
+        failure_diagnostics=False,
+        failure_log_tail_lines=0,
+    )
+    task._driver_pod_name = "previous-driver"
+    task._spark_app_id = "previous-full-id"
+    task._driver_log_streamed = True
+    with (
+        mock.patch("spark_on_k8s.airflow.operators.SparkAppManager") as completion,
+        mock.patch("spark_on_k8s.utils.app_manager.SparkAppManager") as cancellation,
+        mock.patch("spark_on_k8s.airflow.operators.get_current_context", return_value={}),
+    ):
+        with pytest.raises(AirflowException, match="Invalid SparkOnK8STrigger event"):
+            task.execute_complete({}, event)
+        task.on_kill()
+
+    completion.assert_not_called()
+    cancellation.assert_not_called()
+    assert task._driver_pod_name is None
+    assert task._spark_app_id is None
+    assert not task._driver_log_streamed

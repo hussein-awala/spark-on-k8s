@@ -68,7 +68,10 @@ def _execute(operation, file, api_url, token_file, timeout, output):
             {"code": "interrupted", "message": "Interrupted; a submitted application was not stopped."},
         )
     except RemoteError as failure:
-        code = 5 if failure.code == "timeout" else 4 if failure.status == 404 else 1
+        if failure.code in {"timeout", "request_timeout"}:
+            code = 5
+        else:
+            code = 4 if failure.status == 404 else 1
         error = {"code": failure.code, "message": str(failure)}
     except (ValueError, TypeError, OSError, UnicodeError) as failure:
         # TypeError: a YAML-only value, such as an unquoted date, that the JSON request cannot carry.

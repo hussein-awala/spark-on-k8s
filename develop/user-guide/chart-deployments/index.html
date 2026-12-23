@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c147758ed41879f6f734573037ae36615078652a">
+    <meta name="documentation-source" content="ed6cc178048da3f97eb622a41e6667202312249f">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c147758ed41879f6f734573037ae36615078652a"><code>c147758ed418</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/ed6cc178048da3f97eb622a41e6667202312249f"><code>ed6cc178048d</code></a>.
   
 
           </div>
@@ -6418,10 +6418,18 @@ answering for about two minutes, after a one-minute initial delay. Adding the
 probes changes the pod template, so upgrading a release with the History Server
 enabled restarts its pods once.</p>
 <p>Override individual probe fields under <code>sparkHistory.readinessProbe</code> and
-<code>sparkHistory.livenessProbe</code>, or set a probe to <code>null</code> to remove it. Helm merges
-your probe with the default, so set <code>httpGet: null</code> beside another handler such as
-<code>tcpSocket</code>. An authentication filter on the History Server UI must allow the
-probe path, or the probe must use <code>tcpSocket</code>.</p>
+<code>sparkHistory.livenessProbe</code>, or set a probe to <code>null</code> to remove it. Each rendered
+probe needs exactly one handler object from <code>httpGet</code>, <code>tcpSocket</code>, <code>exec</code> or
+<code>grpc</code>. Helm merges overrides with the default HTTP check. To switch to a TCP
+check, clear <code>httpGet</code> in the same override.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">sparkHistory</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">readinessProbe</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">httpGet</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="w">    </span><span class="nt">tcpSocket</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">18080</span>
+</code></pre></div>
+<p>Run <code>helm template</code> to check the merged handlers. An authentication filter on
+the History Server UI must allow the probe path for any remaining HTTP checks.</p>
 <h3 id="enable-remote-submission">Enable remote submission<a class="headerlink" href="#enable-remote-submission" title="Permanent link">&para;</a></h3>
 <p><code>remote.enabled</code> configures <a href="../remote-submission/">remote submission</a>. The chart
 sets <code>SPARK_ON_K8S_SUBMISSION_ENABLED</code>, <code>SPARK_ON_K8S_SUBMISSION_TOKEN_FILE</code> and
@@ -6522,7 +6530,7 @@ need a reviewed recreation because Deployment selectors are immutable.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 18:47:13 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 01:28:34 UTC">December 23, 2026</span>
   </span>
 
     

@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from spark_on_k8s.utils.types import NOTSET
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from spark_on_k8s.utils.types import ConfigMap
 
 SQL_MOUNT_PATH = "/configmap"
@@ -111,27 +113,10 @@ def prepare_sql_options(
         reserves_sql_mount(mount.mount_path) for mount in mounts
     ):
         raise ValueError(f"SQL submission reserves the {SQL_MOUNT_PATH} mount path and its descendants")
-    template = options.get("driver_pod_template")
-    if template is not None:
-        from spark_on_k8s.utils.driver_pod_template import load_driver_pod_template
-
-        # Resolve files once and inspect only the selected driver. Exact template
-        # mounts are replaced by the generated mount; nested mounts would shadow it.
-        template = load_driver_pod_template(template)
-        options["driver_pod_template"] = template
-        containers = template["spec"]["containers"]
-        selected = options.get("driver_container_name")
-        if selected is None:
-            selected = (
-                "driver"
-                if any(item["name"] == "driver" for item in containers)
-                else (containers[0]["name"] if len(containers) == 1 else None)
-            )
-        driver = next((item for item in containers if item["name"] == selected), None)
-        if driver and any(
-            reserves_sql_mount(mount["mountPath"], template=True) for mount in driver.get("volumeMounts", [])
-        ):
-            raise ValueError(f"SQL driver templates cannot mount aliases or descendants of {SQL_MOUNT_PATH}")
+    if options.get("driver_pod_template") is not None:
+        options["driver_pod_template"] = resolve_sql_driver_template(
+            options["driver_pod_template"], options.get("driver_container_name")
+        )
     return {
         **options,
         "app_path": SQL_APP_PATH,
@@ -139,3 +124,25 @@ def prepare_sql_options(
         "class_name": None,
         "driver_ephemeral_configmaps_volumes": [*configmaps, sql_configmap],
     }
+
+
+def resolve_sql_driver_template(
+    template: str | Path | Mapping[str, Any], selected: str | None
+) -> dict[str, Any]:
+    """Resolve the template once and check mounts on the selected SQL driver."""
+    from spark_on_k8s.utils.driver_pod_template import load_driver_pod_template
+
+    template = load_driver_pod_template(template)
+    containers = template["spec"]["containers"]
+    if selected is None:
+        selected = (
+            "driver"
+            if any(item["name"] == "driver" for item in containers)
+            else (containers[0]["name"] if len(containers) == 1 else None)
+        )
+    driver = next((item for item in containers if item["name"] == selected), None)
+    if driver and any(
+        reserves_sql_mount(mount["mountPath"], template=True) for mount in driver.get("volumeMounts", [])
+    ):
+        raise ValueError(f"SQL driver templates cannot mount aliases or descendants of {SQL_MOUNT_PATH}")
+    return template

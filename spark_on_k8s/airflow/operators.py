@@ -15,7 +15,12 @@ from spark_on_k8s.airflow.operator_links import SparkOnK8SOperatorLink
 from spark_on_k8s.airflow.postmortem import MAX_LOG_TAIL_LINES, describe_error, log_failure_postmortem
 from spark_on_k8s.airflow.triggers import SparkOnK8STrigger
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
-from spark_on_k8s.sql import SQL_MOUNT_PATH, prepare_sql_configmap, reserves_sql_mount
+from spark_on_k8s.sql import (
+    SQL_MOUNT_PATH,
+    prepare_sql_configmap,
+    reserves_sql_mount,
+    resolve_sql_driver_template,
+)
 from spark_on_k8s.utils.app_manager import SparkAppManager
 from spark_on_k8s.utils.spark_app_status import (
     SparkAppDeletedError,
@@ -567,6 +572,9 @@ class SparkOnK8SOperator(BaseOperator):
             )
         return False
 
+    def _driver_template_for_submission(self) -> str | dict[str, Any] | None:
+        return self.driver_pod_template
+
     def _submit_new_job(self, context: Context):
         from spark_on_k8s.client import PodResources, SparkOnK8S
 
@@ -612,8 +620,9 @@ class SparkOnK8SOperator(BaseOperator):
             submit_app_kwargs["driver_init_containers"] = self.driver_init_containers
         if self.driver_host_aliases is not None:
             submit_app_kwargs["driver_host_aliases"] = self.driver_host_aliases
-        if self.driver_pod_template is not None:
-            submit_app_kwargs["driver_pod_template"] = self.driver_pod_template
+        driver_template = self._driver_template_for_submission()
+        if driver_template is not None:
+            submit_app_kwargs["driver_pod_template"] = driver_template
         if self.driver_container_name is not None:
             submit_app_kwargs["driver_container_name"] = self.driver_container_name
         if self.max_runtime is not None:
@@ -955,6 +964,14 @@ class SparkSqlOnK8SOperator(SparkOnK8SOperator):
             **kwargs,
         )
         self.sql = sql
+
+    def _driver_template_for_submission(self) -> dict[str, Any] | None:
+        # A retry adopting an existing driver does not need the local template.
+        if any(reserves_sql_mount(mount.mount_path) for mount in self.driver_volume_mounts or ()):
+            raise ValueError(f"SQL submission reserves the {SQL_MOUNT_PATH} mount path and its descendants")
+        if self.driver_pod_template is None:
+            return None
+        return resolve_sql_driver_template(self.driver_pod_template, self.driver_container_name)
 
     def execute(self, context: Context):
         # SQL preparation can fail before the base operator starts.

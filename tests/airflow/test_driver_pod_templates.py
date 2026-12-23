@@ -119,3 +119,97 @@ def test_driver_template_survives_dag_serialization_for_application_and_sql():
     for task in restored.tasks:
         assert task.driver_container_name == "spark-main"
         assert task.driver_pod_template["spec"]["containers"] == [{"name": "spark-main"}]
+
+
+@pytest.mark.parametrize("path", ["/configmap", "/tmp/../configmap/queries.json", "/configmap/spark_sql.py"])
+def test_explicit_sql_driver_mount_cannot_shadow_the_generated_files(path, monkeypatch):
+    from kubernetes import client as k8s
+    from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
+    from spark_on_k8s.client import SparkOnK8S
+
+    submit = MagicMock(return_value="sql-driver")
+    monkeypatch.setattr(SparkOnK8S, "submit_app", submit)
+    task = SparkSqlOnK8SOperator(
+        task_id="sql_mount",
+        image="spark:test",
+        sql="SELECT 1",
+        app_waiter="no_wait",
+        driver_volume_mounts=[k8s.V1VolumeMount(name="settings", mount_path=path)],
+    )
+    ti = MagicMock()
+    ti.xcom_pull.return_value = None
+    with pytest.raises(ValueError, match="/configmap"):
+        task.execute({"ti": ti})
+    submit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "container,path,blocked",
+    [
+        ("main", "/configmap/queries.json", True),
+        ("main", "/configmap/", True),
+        ("main", "/configmap", False),
+        ("sidecar", "/configmap/queries.json", False),
+    ],
+)
+def test_sql_driver_mount_checks_only_the_selected_rendered_template_container(
+    container, path, blocked, monkeypatch
+):
+    from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
+    from spark_on_k8s.client import SparkOnK8S
+
+    submit = MagicMock(return_value="sql-driver")
+    monkeypatch.setattr(SparkOnK8S, "submit_app", submit)
+    containers = [{"name": "sidecar", "image": "logging:test"}, {"name": "main"}]
+    target = next(item for item in containers if item["name"] == container)
+    target["volumeMounts"] = [{"name": "settings", "mountPath": "{{ path }}"}]
+    template = {"apiVersion": "v1", "kind": "Pod", "spec": {"containers": containers}}
+    task = SparkSqlOnK8SOperator(
+        task_id="sql_template",
+        image="spark:test",
+        sql="SELECT 1",
+        app_waiter="no_wait",
+        driver_container_name="{{ driver }}",
+        driver_pod_template=template,
+    )
+    task.render_template_fields({"driver": "main", "path": path})
+    ti = MagicMock()
+    ti.xcom_pull.return_value = None
+    if blocked:
+        with pytest.raises(ValueError, match="/configmap"):
+            task.execute({"ti": ti})
+        submit.assert_not_called()
+    else:
+        task.execute({"ti": ti})
+        submit.assert_called_once()
+
+
+def test_sql_rechecks_a_template_file_only_on_new_submissions(tmp_path, monkeypatch):
+    from spark_on_k8s.airflow.operators import SparkSqlOnK8SOperator
+    from spark_on_k8s.client import SparkOnK8S
+
+    template = tmp_path / "driver.yaml"
+    task = SparkSqlOnK8SOperator(
+        task_id="sql_retry",
+        image="spark:test",
+        sql="SELECT 1",
+        app_waiter="no_wait",
+        driver_pod_template=str(template),
+    )
+    submit = MagicMock(side_effect=RuntimeError("submission rejected"))
+    monkeypatch.setattr(SparkOnK8S, "submit_app", submit)
+    monkeypatch.setattr(task, "_try_to_adopt_job", MagicMock(side_effect=[True, False, False]))
+    ti = MagicMock()
+    task.execute({"ti": ti})  # An existing driver does not need the local file.
+    template.write_text("apiVersion: v1\nkind: Pod\nspec: {containers: [{name: driver}]}")
+    with pytest.raises(RuntimeError, match="submission rejected"):
+        task.execute({"ti": ti})
+    assert submit.call_args.kwargs["driver_pod_template"]["kind"] == "Pod"
+    assert task.driver_pod_template == str(template)
+    template.write_text(
+        "apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - name: driver\n"
+        "    volumeMounts: [{name: user, mountPath: /configmap/spark_sql.py}]"
+    )
+    with pytest.raises(ValueError, match="/configmap"):
+        task.execute({"ti": ti})
+    submit.assert_called_once()

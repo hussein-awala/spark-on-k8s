@@ -73,11 +73,13 @@ def prepare_sql_configmap(sql: str, *, allow_empty: bool = False, source_name: s
 def reserves_sql_mount(path: str, *, template: bool = False) -> bool:
     """Return whether a mount would replace or shadow the generated SQL ConfigMap.
 
-    Exact template mounts are replaced by the generated mount, so only their
-    descendants conflict.
+    The pod merge replaces only an exact mountPath match. An alias such as
+    /configmap/ would survive alongside the generated mount.
     """
+    if template and path == SQL_MOUNT_PATH:
+        return False
     path = posixpath.normpath("/" + path.lstrip("/"))
-    return (path == SQL_MOUNT_PATH and not template) or path.startswith(SQL_MOUNT_PATH + "/")
+    return path == SQL_MOUNT_PATH or path.startswith(SQL_MOUNT_PATH + "/")
 
 
 def prepare_sql_options(
@@ -129,7 +131,7 @@ def prepare_sql_options(
         if driver and any(
             reserves_sql_mount(mount["mountPath"], template=True) for mount in driver.get("volumeMounts", [])
         ):
-            raise ValueError(f"SQL driver templates cannot mount descendants of {SQL_MOUNT_PATH}")
+            raise ValueError(f"SQL driver templates cannot mount aliases or descendants of {SQL_MOUNT_PATH}")
     return {
         **options,
         "app_path": SQL_APP_PATH,

@@ -1065,6 +1065,33 @@ def test_actions_verify_current_driver_and_refresh_the_shared_snapshot(harness, 
         assert driver_lookups(h) == 3
 
 
+@pytest.mark.parametrize("method,path", [("post", "/api/kill"), ("delete", "/api/application")])
+@pytest.mark.parametrize("lookup_status,action_status", [(404, 409), (503, 502)])
+def test_failed_action_verification_discards_stale_snapshot(
+    harness, method, path, lookup_status, action_status
+):
+    import httpx
+
+    with harness(writes=True, snapshot_ttl=60) as h:
+        assert h.client.get("/api/application", params=QUERY).json()["status"] == "Running"
+        # The driver disappears or its lookup fails after the tab loads.
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = httpx.Response(lookup_status)
+        response = getattr(h.client, method)(
+            path, params=QUERY, headers={"Origin": "https://airflow.example", "X-Spark-On-K8s-Action": "true"}
+        )
+        assert response.status_code == action_status
+        assert all(request.method == "GET" for request in h.requests)
+        refreshed = h.client.get("/api/application", params=QUERY)
+        if lookup_status == 404:
+            assert refreshed.status_code == 200
+            assert refreshed.json()["source"] == "history"
+            assert refreshed.json()["status"] == "Unknown"
+        else:
+            assert refreshed.status_code == 502
+            assert refreshed.json()["detail"]["code"] == "service_error"
+        assert driver_lookups(h) == 3
+
+
 def test_zero_snapshot_ttl_reads_the_driver_for_every_request(harness):
     with harness(snapshot_ttl=0) as h:
         for path in ("/api/application", "/api/capabilities", "/api/history"):

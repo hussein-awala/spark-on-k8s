@@ -643,7 +643,15 @@ class SparkOnK8S(LoggingMixin):
                 configmaps=all_configmaps,
                 namespace=namespace,
             )
-            for ind, configmap in enumerate(application_configmaps_volumes):
+            template_volumes = {v["name"] for v in template["spec"].get("volumes", [])} if template else set()
+            for source, configmap in zip(all_configmaps, application_configmaps_volumes, strict=True):
+                # Generated names must not redirect a sidecar or init container's existing mounts.
+                generated_name = "name" not in source or source is executor_template_configmap
+                if generated_name and configmap.metadata.name in template_volumes:
+                    raise ValueError(
+                        f"Generated ConfigMap volume {configmap.metadata.name!r} conflicts with a "
+                        "driver pod template volume. Rename the template volume."
+                    )
                 volumes.append(
                     k8s.V1Volume(
                         name=configmap.metadata.name,
@@ -651,11 +659,10 @@ class SparkOnK8S(LoggingMixin):
                     )
                 )
 
-                configmap_mount_path = all_configmaps[ind]["mount_path"]
                 driver_volume_mounts.append(
                     k8s.V1VolumeMount(
                         name=configmap.metadata.name,
-                        mount_path=configmap_mount_path,
+                        mount_path=source["mount_path"],
                     )
                 )
         else:

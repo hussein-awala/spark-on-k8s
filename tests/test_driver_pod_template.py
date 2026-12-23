@@ -284,6 +284,56 @@ def test_sole_driver_container_is_selected_without_an_override(submission, name)
     )
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("source", ["implicit", "executor"])
+def test_generated_configmap_cannot_replace_sidecar_storage(submission, template, dry_run, source):
+    name = "report-0" if source == "implicit" else "report-executor-template"
+    template["spec"]["volumes"].append({"name": name, "emptyDir": {}})
+    template["spec"]["containers"][0]["volumeMounts"] = [{"name": name, "mountPath": "/metrics"}]
+    original = deepcopy(template)
+    options = (
+        {"driver_ephemeral_configmaps_volumes": [{"mount_path": "/configmap", "sources": []}]}
+        if source == "implicit"
+        else {"executor_pod_template": "apiVersion: v1\nkind: Pod\nspec: {containers: [{name: executor}]}"}
+    )
+    with pytest.raises(ValueError, match=f"ConfigMap.*{name}"):
+        submission.submit(
+            driver_pod_template=template, driver_container_name="spark-main", dry_run=dry_run, **options
+        )
+    submission.clients.client.assert_not_called()
+    assert submission.api.mock_calls == []
+    assert template == original
+
+
+def test_later_generated_configmap_cannot_redirect_an_init_container(submission, template):
+    template["spec"]["volumes"].append({"name": "report-1", "persistentVolumeClaim": {"claimName": "input"}})
+    template["spec"]["initContainers"] = [
+        {"name": "init", "image": "init:v1", "volumeMounts": [{"name": "report-1", "mountPath": "/input"}]}
+    ]
+    with pytest.raises(ValueError, match="ConfigMap.*report-1"):
+        submission.submit(
+            driver_pod_template=template,
+            driver_container_name="spark-main",
+            secret_values={"TOKEN": "secret"},
+            driver_ephemeral_configmaps_volumes=[
+                {"name": "config", "mount_path": "/config", "sources": []},
+                {"mount_path": "/queries", "sources": [{"name": "q.sql", "text": "SELECT 1"}]},
+            ],
+        )
+    submission.clients.client.assert_not_called()
+    assert submission.api.mock_calls == []
+
+
+def test_explicit_configmap_name_can_replace_a_template_volume(submission, template):
+    submission.submit(
+        driver_pod_template=template,
+        driver_container_name="spark-main",
+        driver_ephemeral_configmaps_volumes=[{"name": "scratch", "mount_path": "/scratch", "sources": []}],
+    )
+    pod = submission.api.create_namespaced_pod.call_args.kwargs["body"]
+    assert pod["spec"]["volumes"] == [{"name": "scratch", "configMap": {"name": "scratch"}}]
+
+
 def test_named_driver_is_selected_in_multi_container_template(submission, template):
     template["spec"]["containers"][1]["name"] = "driver"
     submission.submit(driver_pod_template=template)

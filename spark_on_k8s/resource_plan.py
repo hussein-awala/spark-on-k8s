@@ -3,8 +3,48 @@ from __future__ import annotations
 import math
 import re
 from decimal import ROUND_UP, Context, Decimal, localcontext
+from fnmatch import fnmatchcase
 
 from kubernetes.utils.quantity import parse_quantity
+
+# Spark properties that can change the executor estimates or make them unknown.
+_CAPACITY_KEYS = (
+    "spark.executor.cores",
+    "spark.executor.instances",
+    "spark.executor.memory",
+    "spark.executor.memoryOverhead",
+    "spark.executor.pyspark.memory",
+    "spark.memory.offHeap.enabled",
+    "spark.memory.offHeap.size",
+    "spark.kubernetes.executor.request.cores",
+    "spark.kubernetes.executor.limit.cores",
+    "spark.kubernetes.executor.podTemplateFile",
+    "spark.dynamicAllocation.enabled",
+    "spark.dynamicAllocation.minExecutors",
+    "spark.dynamicAllocation.initialExecutors",
+    "spark.dynamicAllocation.maxExecutors",
+    "spark.dynamicAllocation.executorAllocationRatio",
+)
+
+
+def _dynamic_capacity_key(key):
+    # Kubernetes expands $(NAME) in --conf arguments before Spark splits key=value.
+    # An escaped $$(NAME) leaves a literal dollar, which no capacity key contains.
+    if not isinstance(key, str) or "$(" not in key:
+        return False
+    # Each closing parenthesis must end a reference. Split once per token,
+    # even if a long malformed name contains many unmatched openers.
+    parts = key.split(")")
+    for index, token in enumerate(parts[:-1]):
+        prefix, _, name = token.partition("$(")
+        if not name:
+            return False
+        parts[index] = prefix
+    literal = "".join(parts)
+    if len(literal) > max(map(len, _CAPACITY_KEYS)) or re.search(r"[^a-zA-Z.]", literal):
+        return False
+    pattern = "*".join(parts)
+    return any(fnmatchcase(setting, pattern) for setting in _CAPACITY_KEYS)
 
 
 def _number(value):
@@ -100,6 +140,9 @@ def resource_envelope(pod, conf):
         counts = {"minimum": minimum, "initial": initial, "maximum": maximum}
     except (KeyError, ValueError, TypeError, ArithmeticError):
         unknown.append("Executor configuration cannot be quantified reliably.")
+    if any(_dynamic_capacity_key(key) for key in conf):
+        unknown.append("A Spark property name may expand to an executor resource setting in the driver.")
+        executor = counts = None
     totals = {}
     for phase in ("minimum", "initial", "maximum"):
         count_value = None if counts is None else counts[phase]

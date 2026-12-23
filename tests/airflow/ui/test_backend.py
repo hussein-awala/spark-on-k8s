@@ -654,6 +654,41 @@ def test_invalid_application_response_is_not_exposed(harness, payload):
         assert "task_context" not in response.text
 
 
+@pytest.mark.parametrize(
+    "method,path,write_method",
+    [
+        ("GET", "/api/application", None),
+        ("POST", "/api/kill", "PATCH"),
+        ("DELETE", "/api/application", "DELETE"),
+    ],
+)
+def test_driver_lookup_rejects_matching_history_and_recovers_with_live_record(
+    harness, method, path, write_method
+):
+    import httpx
+
+    with harness(writes=True) as h:
+        lookup = f"/service/webserver/api/apps/spark/pods/{POD}"
+        headers = {"Origin": "https://airflow.example", "X-Spark-On-K8s-Action": "true"}
+        # All identifiers and the task context match. Only the record's source differs.
+        h.responses[lookup] = httpx.Response(200, json={**APPLICATION, "source": "history"})
+        response = h.client.request(method, path, params=QUERY, headers=headers)
+        assert response.status_code == 502
+        assert response.json()["detail"]["code"] == "invalid_response"
+        assert "Spark example" not in response.text
+        assert [(request.method, request.url.path) for request in h.requests] == [("GET", lookup)]
+
+        h.responses[lookup] = httpx.Response(200, json=APPLICATION)
+        live = h.client.request(method, path, params=QUERY, headers=headers)
+        assert driver_lookups(h) == 2
+        if write_method:
+            assert live.status_code == 204
+            assert [request.method for request in h.requests] == ["GET", "GET", write_method]
+        else:
+            assert live.status_code == 200
+            assert live.json()["source"] == "kubernetes"
+
+
 def test_unreachable_service_has_safe_retryable_error(harness):
     import httpx
 

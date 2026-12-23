@@ -151,6 +151,8 @@ async def application_for(request, binding: TaskBinding) -> ConsoleApplication:
         raise failure(
             "invalid_response", "The Spark service returned an invalid application response.", 502
         ) from error
+    if application.source != "kubernetes":
+        raise failure("invalid_response", "The Spark service did not return a live driver record.", 502)
     if application.namespace != binding.namespace or application.driver_pod != binding.driver_pod:
         raise failure("binding_mismatch", "The Spark service returned a different application.", 502)
     if binding.app_id and application.app_id != binding.app_id:

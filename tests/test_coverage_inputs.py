@@ -27,7 +27,7 @@ def test_combined_coverage_requires_execution_in_every_profile(tmp_path, problem
     profiles.mkdir()
     modules = {
         "core-api": "client.py",
-        "airflow-3.4.0": "airflow/operators.py",
+        "airflow-3.4.1": "airflow/operators.py",
         "airflow-2.11.2": "airflow/triggers.py",
     }
     for profile, module in modules.items():
@@ -54,7 +54,7 @@ def test_combined_coverage_requires_execution_in_every_profile(tmp_path, problem
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(code)
         # Exercise the installed-wheel alias in the repository's coverage settings.
-        if profile == "airflow-3.4.0":
+        if profile == "airflow-3.4.1":
             source = tmp_path / ".venv/lib/python3.14/site-packages/spark_on_k8s" / module
         data = CoverageData(basename=str(path))
         data.add_lines({str(source): lines})

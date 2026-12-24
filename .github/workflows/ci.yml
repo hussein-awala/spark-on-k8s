@@ -150,7 +150,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-        airflow-version: ["3.4.0"]
+        airflow-version: ["3.4.1"]
         include:
           - python-version: "3.12"
             airflow-version: "2.11.2"
@@ -182,16 +182,25 @@ jobs:
           echo "VIRTUAL_ENV=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
           echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow" >> "$GITHUB_ENV"
-      - name: Resolve the Airflow extras under Airflow's constraints file
+      - name: Resolve both extras under the supported Airflow 3 constraints
         if: matrix.airflow-version != '2.11.2'
         run: |
-          # Airflow documents installation with its constraints file, so every pin there must
-          # satisfy this package's requirements. Airflow 2.11.2's file pins older kubernetes
-          # clients than this release supports, which the upgrade guide documents.
-          constraints="https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+          # Keep the 3.4.0 constraints regression check. Airflow's files omit Airflow itself.
+          upstream=https://raw.githubusercontent.com/apache/airflow
+          echo 'apache-airflow==3.4.0' > "$RUNNER_TEMP/previous.txt"
+          echo "apache-airflow==$AIRFLOW_VERSION" > "$RUNNER_TEMP/current.txt"
+          # 3.4.1's full file pins Kubernetes 37 and provider 12. Follow the upgrade guide.
+          curl -fsSL --retry 3 "$upstream/constraints-$AIRFLOW_VERSION/constraints-no-providers-$PYTHON_VERSION.txt" \
+            -o "$RUNNER_TEMP/airflow.txt"
+          # Only the native task tab requires FastAPI 0.162.x. Fail if the upstream pin changes.
+          grep -Fxq 'fastapi==0.165.1' "$RUNNER_TEMP/airflow.txt"
+          sed 's/^fastapi==0\.165\.1$/fastapi==0.162.7/' "$RUNNER_TEMP/airflow.txt" > "$RUNNER_TEMP/airflow-ui.txt"
           for extra in airflow airflow-ui; do
-            uv pip compile pyproject.toml --extra "$extra" --constraint "$constraints" \
-              --python-version "$PYTHON_VERSION" --quiet --output-file /dev/null
+            uv pip compile pyproject.toml --extra "$extra" --python-version "$PYTHON_VERSION" \
+              --constraint "$upstream/constraints-3.4.0/constraints-$PYTHON_VERSION.txt" \
+              --constraint "$RUNNER_TEMP/previous.txt" --quiet --output-file /dev/null
+            uv pip compile pyproject.toml --extra "$extra" --python-version "$PYTHON_VERSION" \
+              --constraint "$RUNNER_TEMP/$extra.txt" --constraint "$RUNNER_TEMP/current.txt" --quiet --output-file /dev/null
           done
       - name: Install Airflow dependencies
         run: |
@@ -398,7 +407,7 @@ jobs:
           # Apply the checkout and wheel path mappings before verifying each profile.
           package = Path("spark_on_k8s").resolve()
           combined = Coverage()
-          for profile in ("core-api", "airflow-3.4.0", "airflow-2.11.2"):
+          for profile in ("core-api", "airflow-3.4.1", "airflow-2.11.2"):
               path = f"coverage-data/.coverage.{profile}"
               current = Coverage(data_file=None)
               current.combine(data_paths=[path], strict=True, keep=True)

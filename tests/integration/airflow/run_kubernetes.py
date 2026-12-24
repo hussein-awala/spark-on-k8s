@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--kubeconfig", required=True)
     parser.add_argument("--context", default="kind-airflow-compat")
     parser.add_argument("--airflow-image", required=True)
-    parser.add_argument("--airflow-version", required=True, choices=["2.11.2", "3.4.0"])
+    parser.add_argument("--airflow-version", required=True, choices=["2.11.2", "3.4.1"])
     parser.add_argument("--spark-image", required=True)
     parser.add_argument("--spark-version", default="4.0.5")
     parser.add_argument("--artifacts", type=Path, required=True)

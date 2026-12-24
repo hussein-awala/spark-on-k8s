@@ -260,7 +260,7 @@ Applications must define their own handling of a repeated logical date.
 ## Verify the integration on Kubernetes
 
 The source workflow `.github/workflows/airflow-kubernetes.yml` builds the wheel
-and runs Airflow 2.11.2 and 3.4.0 in service-account-bearing pods against the
+and runs Airflow 2.11.2 and 3.4.1 in service-account-bearing pods against the
 representative Spark 4.0.5 image. It checks successful work, deliberate Spark
 failure after real executor work, and an unschedulable startup timeout, each in
 synchronous and deferred mode. Deferred cases run and resume the real trigger.

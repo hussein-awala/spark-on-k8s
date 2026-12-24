@@ -37,10 +37,10 @@ def test_cleanup_only_deletes_a_created_namespace(monkeypatch, tmp_path, integra
             monkeypatch.setitem(runner, name, MagicMock(return_value={}))
         monkeypatch.setitem(runner, "dump_diagnostics", capture)
     else:
-        args += ["--spark-image", "fixture", "--airflow-image", "runner", "--airflow-version", "3.4.0"]
+        args += ["--spark-image", "fixture", "--airflow-image", "runner", "--airflow-version", "3.4.1"]
         api.read_namespaced_pod.return_value.status.phase = "Succeeded"
         logs = "\n".join(
-            runner["PREFIX"] + json.dumps({"scenario": case, "passed": True, "airflow": "3.4.0"})
+            runner["PREFIX"] + json.dumps({"scenario": case, "passed": True, "airflow": "3.4.1"})
             for case in runner["CASES"]
         )
         monkeypatch.setitem(runner, "read_logs", lambda *args: logs)

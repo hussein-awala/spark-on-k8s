@@ -75,7 +75,7 @@ backend) and leaves the user's existing Airflow configuration untouched. Keep
 these settings on focused reruns too; do not copy one version's configuration into
 the other profile. Scratch homes remain available for inspecting failed runs.
 
-Airflow 3 (CI selects 3.4.0 on Python 3.11–3.14; use only `airflow-ui` so the
+Airflow 3 (CI selects 3.4.1 on Python 3.11–3.14; use only `airflow-ui` so the
 standalone API extra cannot hide a missing native-UI dependency):
 
 ```bash
@@ -89,6 +89,10 @@ standalone API extra cannot hide a missing native-UI dependency):
   uv pip check --python .venv-airflow3/bin/python
 )
 ```
+
+CI also resolves both extras against Airflow 3.4.0's original constraints and
+the [3.4.1 installation constraints](user-guide/airflow-upgrade.md#airflow-341-installation).
+Keep these checks separate from the installed-wheel tests, which use `uv.lock`.
 
 Airflow 2.11.2 uses a **fresh separate environment** on Python 3.11 or 3.12 (the
 CI legacy row uses 3.12). Never downgrade an Airflow 3 environment: its separate
@@ -195,7 +199,7 @@ at an arbitrary current kubeconfig context.
   deletes it until its owned objects are garbage-collected. Changes to lifecycle
   behavior extend this harness instead of adding a second client harness.
 - `.github/workflows/airflow-kubernetes.yml` runs
-  `tests/integration/airflow/run_kubernetes.py` against Airflow 2.11.2 and 3.4.0
+  `tests/integration/airflow/run_kubernetes.py` against Airflow 2.11.2 and 3.4.1
   on Python 3.12 with one representative Spark 4.0.5 image. Six cases cover success,
   executor-backed application failure and Pending/Unschedulable startup timeout,
   each synchronously and with real deferred-task resumption. The runner uses

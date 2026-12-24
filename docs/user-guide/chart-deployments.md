@@ -1,8 +1,9 @@
 # Chart deployment boundaries
 
-These controls describe the current source chart. Published charts, API images
-and Python packages have independent release histories; inspect the selected
-chart and image before upgrading. The chart is an API/console deployment with an
+These controls describe the current source chart. The Python package and API
+image share a version. The Helm chart has its own version and names its default
+API image version in `appVersion`. Inspect the selected chart and image before
+upgrading. The chart is an API/console deployment with an
 optional Spark History Server. It does not deploy a Spark scheduler, create a
 cloud workload identity, or configure applications submitted through the SDK.
 
@@ -585,6 +586,28 @@ workflow refuses an `app_version` below 0.13.0 or without a published
 repository already lists. Run it only after the package release has published the
 API image, selecting that release tag in the workflow's ref selector so the chart
 source matches the qualified application.
+
+## Upgrading from chart 0.4.0
+
+Review the values of the installed release with `helm get values`. Pass the
+reviewed values file again with `helm upgrade -f` or use
+`--reset-then-reuse-values` (Helm 3.14 or later) to apply the new defaults
+and keep your overrides. Keep the existing namespace scope and
+`rbac.legacyNames` setting to preserve RBAC objects in place.
+
+A saved `image.digest` takes precedence over a new tag. Replace it with the
+[verified digest](#verify-a-published-api-image) of the target API image.
+To use the new chart’s `appVersion` instead, clear both overrides with
+`--set-string image.digest= --set-string image.tag=`.
+
+Render the upgrade with `helm template` before applying it. Check any literal
+`SPARK_ON_K8S_API_PORT` override, which now controls the listener port used by
+the Service and probes. Remove conflicting custom volume mounts, configure
+exactly one handler per History Server probe, and include recorder namespaces
+in the API scope even when managing RBAC separately. After the upgrade, run
+`helm test` and verify that the Deployment uses the intended API image.
+
+## Migrating from chart 0.3.0 to 0.4.0
 
 When upgrading a release installed from published chart 0.3.0, pass your values
 file again, or use `--reset-then-reuse-values` (Helm 3.14 and later), instead of

@@ -684,10 +684,13 @@ def test_release_version_and_package_description_are_publishable():
     from pathlib import Path
 
     import spark_on_k8s_dbt
+    import yaml
     from dbt.adapters.spark_on_k8s.__version__ import version
 
     # dbt reports __version__.version; the CLI package and wheel metadata must agree.
     assert version == spark_on_k8s_dbt.__version__ == distribution_version("dbt-spark-on-k8s")
+    project = yaml.safe_load((Path(Plugin.include_path) / "dbt_project.yml").read_text())
+    assert project["version"] == version
     # The README is the PyPI description, where repository-relative links do not resolve.
     readme = (Path(__file__).parents[1] / "README.md").read_text()
     links = re.findall(r"\]\(([^)]+)\)", readme)
@@ -784,6 +787,8 @@ def test_docs_catalog_preserves_identifiers_that_look_like_scalars():
 
 
 def test_registered_adapter_run_metadata_uses_explicit_package_name():
+    from importlib.metadata import version
+
     from dbt.adapters.factory import get_adapter_class_by_name, load_plugin
     from dbt.task.run import _get_adapter_info
 
@@ -796,7 +801,7 @@ def test_registered_adapter_run_metadata_uses_explicit_package_name():
     result = SimpleNamespace(node=SimpleNamespace(config=config))
     metadata = _get_adapter_info(adapter, result)
     assert metadata["adapter_name"] == "spark_on_k8s"
-    assert metadata["adapter_version"] == "0.1.0"
+    assert metadata["adapter_version"] == version("dbt-spark-on-k8s")
     assert metadata["base_adapter_version"]
     assert metadata["model_adapter_details"] == {
         "adapter_type": "spark_on_k8s",

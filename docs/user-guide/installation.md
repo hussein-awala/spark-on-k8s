@@ -3,7 +3,8 @@
 Choose the package release before following examples. **`develop` documents the
 current `main` branch**, which can include features that are not yet on PyPI.
 For a published package, choose its matching documentation in the version selector.
-The Python package, API container and Helm chart have separate release versions.
+The Python package and API image share a version. The Helm chart and experimental
+dbt adapter each have their own [release schedule and version](../releases.md#packages-and-release-order).
 
 ## Published releases
 

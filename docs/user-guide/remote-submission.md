@@ -227,7 +227,9 @@ its driver. Labels support cost attribution; they are not an authorization or te
 
 The remote CLI needs only the core package and a YAML or JSON job file. It does not require the
 `api` extra, Airflow, or local Kubernetes credentials. The job's namespace, service account,
-image, path, class, arguments and resources must pass the server policy.
+image, path, class, arguments and resources must pass the server policy. Omit
+the top-level `profiles` and `kubernetes` keys, even when empty. The CLI rejects
+either key before making a request.
 
 ```bash
 export SPARK_ON_K8S_API_URL=https://spark.example.com/team
@@ -267,7 +269,11 @@ preview identity. Submission returns after resource creation and does not wait f
 The CLI uses the [automation exit codes](automation.md): 0 for an accepted operation, 1 for a
 remote/API/transport failure, 2 for invalid local input, 4 for a missing/disabled remote route,
 5 for a request timeout and 130 for interruption. Errors have `schema_version`, `operation` and
-`error: {code, message}`; command-line parsing errors still use Click's normal stderr output.
+`error: {code, message}`. Command-line parsing errors still use Click's normal stderr output.
+
+For exit code 5, check `error.code`. The API returns `request_timeout` (HTTP 408)
+when the upload misses its deadline, before it starts a job. A client-side
+`timeout` can occur after submission. Check existing runs before submitting again.
 
 ## HTTP contract and retry safety
 
@@ -285,7 +291,9 @@ cancel a server operation or stop a Spark job.
 occur after some or all resources were created. Inspect existing runs before retrying to avoid
 duplicates; partial resources may require operator cleanup. The CLI also reports
 `invalid_response` with this warning when a submission receives a success or 5xx status whose
-body is not a valid result: the server or a gateway may have accepted the job.
+body is not a valid result. This includes a receipt with a namespace different
+from the job's requested namespace (default `default`). The server or a gateway
+may have accepted the job.
 `Idempotency-Key` is explicitly rejected until a durable, shared idempotency implementation is
 available. In-memory deduplication would not be reliable across API workers or replicas.
 

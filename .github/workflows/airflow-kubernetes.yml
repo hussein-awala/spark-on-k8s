@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        airflow: ["2.11.2", "3.4.0"]
+        airflow: ["2.11.2", "3.4.1"]
     env:
       AIRFLOW_VERSION: ${{ matrix.airflow }}
       SPARK_VERSION: "4.0.5"

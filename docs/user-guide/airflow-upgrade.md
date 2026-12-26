@@ -41,10 +41,12 @@ argument was removed or renamed.
   and `airflow-ui` extras require Python below 3.15. The 0.12.x releases accepted
   Python 3.9, Airflow 2.6 and provider 7.
 - **How you notice:** The installer refuses the upgrade on Python 3.9 or 3.10, or
-  when Airflow, the provider or `kubernetes` is pinned to an older version, for
-  example by a constraints file. A worker without `sqlparse` fails SQL tasks with
-  `SQL submission requires the 'sql' extra`. Airflow 3.4.0's constraints files satisfy
-  both extras. Airflow 2.11.2's constraints files pin older `kubernetes`,
+  when a constraints file pins a version outside these ranges. A worker without
+  `sqlparse` fails SQL tasks with `SQL submission requires the 'sql' extra`.
+  Airflow 3.4.0's constraints files satisfy both extras. Airflow 3.4.1 pins
+  `kubernetes` 37.0.3 and the Kubernetes provider 12.0.0, both above the supported
+  ranges. See [Airflow 3.4.1 installation](#airflow-341-installation) below.
+  Airflow 2.11.2's constraints files pin older `kubernetes`,
   `kubernetes-asyncio`, provider and `sqlparse` versions than this release requires:
   on Airflow 2.11.2, override those pins or install without `--constraint`, then
   run `pip check`.
@@ -59,6 +61,19 @@ Spark images are configured per task and are not upgraded by this package. The
 tested runtimes are listed in [Spark compatibility](spark_compatibility.md). Change
 a task's Spark image in a separate step, so that a new failure can be attributed;
 Spark 4 also changes SQL behavior, including ANSI mode by default.
+
+### Airflow 3.4.1 installation
+
+Use Airflow's [constraints without providers](https://github.com/apache/airflow/tree/constraints-3.4.1)
+for your Python version (`constraints-no-providers-3.12.txt` for Python 3.12).
+This lets the installer choose a compatible Kubernetes client and provider for
+`spark-on-k8s[airflow]`. For `spark-on-k8s[airflow-ui]`, also replace
+`fastapi==0.165.1` with `fastapi==0.162.7` in a local copy of that file. The
+native task tab requires FastAPI 0.162.x.
+
+Pin `apache-airflow==3.4.1` explicitly when installing the extra. Test the
+resolved environment in staging and run `python -m pip check` before updating
+workers and triggerers.
 
 ## Upgrade triggerers with workers
 
@@ -280,7 +295,7 @@ deadline passed. Airflow's `execution_timeout` reaches the application only thro
 | The driver disappears while the task waits | The wait ended as if the application had finished | The task fails: the outcome is unknown; no cleanup runs |
 | The driver is already deleted when cleanup runs | The 404 failed the task, even after success | Treated as cleaned up |
 
-The operator does not handle `execution_timeout` itself. Airflow 2.11.2 and 3.4.0
+The operator does not handle `execution_timeout` itself. Airflow 2.11.2 and 3.4.1
 call `on_kill` when it interrupts synchronous waiting on a worker; the default
 `on_kill_action="delete"` then requests deletion. While a task is deferred, no
 worker holds its driver, so a failure that does not resume `execute_complete`
@@ -338,6 +353,6 @@ triggerer watches it. Do not rely on `execution_timeout` for that. The SDK and C
    scheduled runs of each affected DAG.
 
 The repository's own Kubernetes workflow covers success, Spark failure and startup
-timeout on Airflow 2.11.2 and 3.4.0; see
+timeout on Airflow 2.11.2 and 3.4.1; see
 [Verify the integration on Kubernetes](airflow.md#verify-the-integration-on-kubernetes).
 It does not replace testing your DAGs.

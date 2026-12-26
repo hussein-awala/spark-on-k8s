@@ -14,7 +14,7 @@ lookup has run against the cluster. Reattachment decisions by label and by retai
 XCom are covered by the operator regression tests. Production scheduler coverage
 needs a separate, explicitly scoped deployment fixture.
 
-The workflow runs Airflow 2.11.2 and 3.4.0 on Python 3.12 against one representative
+The workflow runs Airflow 2.11.2 and 3.4.1 on Python 3.12 against one representative
 Spark 4.0.5 image. Existing Spark compatibility CI owns the broader Spark matrix.
 Each Airflow version runs six cases: successful Spark execution, deliberate
 application failure after actual executor work, and an unschedulable startup

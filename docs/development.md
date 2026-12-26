@@ -246,16 +246,16 @@ at an arbitrary current kubeconfig context.
   checkout and runs two jobs, each on its own kind cluster. `tests/integration/chart/check.sh`
   installs and upgrades the source chart. `tests/integration/chart/upgrade.sh`
   rehearses upgrades from the newest published chart, pinned by digest with the
-  API image of its `appVersion`. It installs two releases with
-  `tests/integration/chart/published-values.yaml` and checks that plain `--reuse-values`
-  fails with the documented schema error. It upgrades one release by passing its
-  values again with `rbac.legacyNames: true`. It upgrades the other, which relied on
-  the old `"*"` namespace default, with `--reset-then-reuse-values`, `namespaces: "*"`
-  and the default names. After each upgrade and after rolling both back to the
-  published chart, it checks readiness, `helm test`, service-account access, the
-  pod user (non-root after upgrading, the old image's root user after rolling back)
-  and the RBAC object names. It pulls the published chart, API image and `busybox`
-  test image, so it needs network access.
+  API image of its `appVersion`. Both releases use
+  `tests/integration/chart/published-values.yaml`. The first grants write access
+  in `analytics` and keeps legacy RBAC names. The second explicitly requests
+  read-only access across namespaces with namespace-qualified RBAC names.
+  An invalid listener port must fail before changing the release. The rehearsal
+  then upgrades the first release by passing its values again and the second
+  with `--reset-then-reuse-values`, clearing the old image digest. Before and
+  after the upgrades and after rollback it verifies the image, readiness,
+  `helm test`, non-root pod user, custom label, permissions and RBAC object UIDs.
+  The published chart, API image and `busybox` test image require network access.
 
 Run the upgrade rehearsal locally on a disposable kind cluster. The separate
 kubeconfig keeps kind's context out of your default configuration; the script

@@ -8,14 +8,12 @@ set -euo pipefail
 # The baseline and the API image of its appVersion, both pinned by digest. Move it to
 # each newly published chart (docs/releases.md).
 published_repository=https://hussein.awala.fr/spark-on-k8s-chart
-published_chart=0.3.0
-published_chart_sha256=fe7ef05a8e69bf083cc1e21c559850f4351fca85ba9b4dd34c3d34979b478ced
-published_image_tag=0.6.0@sha256:38ff448d66824bc287cde677354518e0658f04fc702df03b29c82d8d0d5cf259
+published_chart=0.4.0
+published_chart_sha256=5539132284011a8dd55fd0f23fd844e3fc7a0b7c4caf811fb40e74cca4bec185
+published_app=0.13.0
+published_digest=sha256:c0330a511eafc53a13a9077801ce2d13ebf8a7d10821a089604f4aed05984a91
 repository=ghcr.io/hussein-awala/spark-on-k8s
 source_chart=$(sed -n 's/^version: //p' chart/Chart.yaml)
-# The source chart runs the API as non-root UID 10001; the published chart sets no user,
-# so its root API image must run as root again after a rollback.
-source_user=10001
 account=console-spark-on-k8s
 deployment=deployment/console-spark-on-k8s
 
@@ -33,15 +31,17 @@ expect_release() { # namespace revision chart-version
   fi
 }
 
-expect_api() { # namespace image readiness-path pod-user (empty: the image's own user)
+expect_api() { # namespace image
   local container='{.spec.template.spec.containers[0]' user
   test "$(kubectl get "$deployment" --namespace "$1" -o jsonpath="$container.image}")" = "$2" \
     || fail "$1 does not run $2"
   test "$(kubectl get "$deployment" --namespace "$1" \
-    -o jsonpath="$container.readinessProbe.httpGet.path}")" = "$3" || fail "$1 does not probe $3"
+    -o jsonpath="$container.readinessProbe.httpGet.path}")" = /ready || fail "$1 does not probe /ready"
   user=$(kubectl get "$deployment" --namespace "$1" \
     -o jsonpath='{.spec.template.spec.securityContext.runAsUser}')
-  test "$user" = "$4" || fail "$1 pods run as user '$user' instead of '$4'"
+  test "$user" = 10001 || fail "$1 pods run as user '$user' instead of 10001"
+  test "$(kubectl get "$deployment" --namespace "$1" \
+    -o jsonpath='{.spec.template.metadata.labels.team}')" = analytics || fail "$1 lost its team label"
   kubectl rollout status "$deployment" --namespace "$1" --timeout 120s
   helm test console --namespace "$1" --timeout 120s
 }
@@ -70,75 +70,76 @@ helm pull spark-on-k8s --repo "$published_repository" --version "$published_char
 published="$work/spark-on-k8s-$published_chart.tgz"
 echo "$published_chart_sha256  $published" | sha256sum -c -
 
+published_metadata=$(helm show chart "$published")
+grep -Fqx "appVersion: $published_app" <<<"$published_metadata" || fail "Unexpected published API version"
 kubectl create namespace analytics
-# upgrade-legacy edits one namespace and keeps its RBAC names. upgrade-default keeps the
-# published defaults (every namespace, read-only) and moves to namespace-qualified names.
+
+# Keep an existing legacy-named grant in analytics and a namespace-qualified,
+# read-only cluster grant. Chart 0.4.0 requires explicit opt-in to both scopes.
 legacy=(--namespace upgrade-legacy -f tests/integration/chart/published-values.yaml
-  --set namespaces=analytics --set readOnly=false)
-default=(--namespace upgrade-default -f tests/integration/chart/published-values.yaml)
-install=(--set-string image.tag="$published_image_tag" --create-namespace --wait --timeout 300s)
+  --set namespaces=analytics --set readOnly=false --set rbac.legacyNames=true)
+default=(--namespace upgrade-default -f tests/integration/chart/published-values.yaml
+  --set-string 'namespaces=*')
+install=(--set-string image.digest="$published_digest" --create-namespace --wait --timeout 300s)
 helm install console "$published" "${legacy[@]}" "${install[@]}"
 helm install console "$published" "${default[@]}" "${install[@]}"
-for namespace in upgrade-legacy upgrade-default; do
-  expect_release "$namespace" 1 "$published_chart"
-  expect_api "$namespace" "$repository:$published_image_tag" / ""
-done
-can create pods/exec analytics upgrade-legacy
-can list pods analytics upgrade-default
+suffix=$(printf '%s' "upgrade-default/$account" | sha256sum | cut -c1-8)
 role_uid=$(uid role/"$account" analytics)
 binding_uid=$(uid rolebinding/"$account"-edit analytics)
-kubectl get clusterrolebinding "$account"-view
+cluster_role_uid=$(uid clusterrole/"$account-$suffix" upgrade-default)
+cluster_binding_uid=$(uid clusterrolebinding/"$account-$suffix" upgrade-default)
 
-# Plain --reuse-values keeps only the old values, so the schema rejects the new chart.
+expect_access() {
+  same_uid role/"$account" analytics "$role_uid"
+  same_uid rolebinding/"$account"-edit analytics "$binding_uid"
+  same_uid clusterrole/"$account-$suffix" upgrade-default "$cluster_role_uid"
+  same_uid clusterrolebinding/"$account-$suffix" upgrade-default "$cluster_binding_uid"
+  can create pods/exec analytics upgrade-legacy
+  can get pods/exec analytics upgrade-legacy
+  can list pods analytics upgrade-default
+  test "$(kubectl auth can-i create pods/exec --namespace analytics \
+    --as="system:serviceaccount:upgrade-default:$account")" = no || fail "Read-only release can exec"
+  absent clusterrolebinding/"$account"-view
+}
+
+for namespace in upgrade-legacy upgrade-default; do
+  expect_release "$namespace" 1 "$published_chart"
+  expect_api "$namespace" "$repository@$published_digest"
+done
+expect_access
+
+# A bad listener override must be rejected before Helm changes the release.
 if output=$(helm upgrade console chart --namespace upgrade-default --reuse-values \
-  --set image.tag=chart-ci --set image.pullPolicy=Never 2>&1); then
-  fail "--reuse-values from chart $published_chart unexpectedly succeeded"
+  --set-string 'env[0].name=SPARK_ON_K8S_API_PORT,env[0].value=65536' 2>&1); then
+  fail "Invalid API listener port unexpectedly succeeded"
 fi
-grep -q "missing properties" <<<"$output" || fail "Unexpected --reuse-values failure: $output"
-echo "Plain --reuse-values was refused: $output"
+grep -q "SPARK_ON_K8S_API_PORT must be between 1 and 65535" <<<"$output" || fail "Unexpected failure: $output"
 expect_release upgrade-default 1 "$published_chart"
 
-# Documented path 1: pass the same values again, keeping the legacy RBAC names.
-helm upgrade console chart "${legacy[@]}" --set image.tag=chart-ci --set image.pullPolicy=Never \
-  --set rbac.legacyNames=true --wait --timeout 180s
-expect_release upgrade-legacy 2 "$source_chart"
-expect_api upgrade-legacy "$repository:chart-ci" /ready "$source_user"
-# Same names: Helm updates the existing objects in place instead of replacing them.
-same_uid role/"$account" analytics "$role_uid"
-same_uid rolebinding/"$account"-edit analytics "$binding_uid"
-can get pods/exec analytics upgrade-legacy
-
-# Documented path 2: --reset-then-reuse-values with the default namespace-qualified names.
-# The release relied on the old "*" default, so the upgrade sets it explicitly.
+# Replay the original values for one release. For the other, retain its values
+# but clear the published digest, which otherwise takes precedence over image.tag.
+upgrade=(--set image.tag=chart-ci --set image.pullPolicy=Never --wait --timeout 180s)
+helm upgrade console chart "${legacy[@]}" "${upgrade[@]}"
 helm upgrade console chart --namespace upgrade-default --reset-then-reuse-values \
-  --set image.tag=chart-ci --set image.pullPolicy=Never --set-string 'namespaces=*' \
-  --wait --timeout 180s
-expect_release upgrade-default 2 "$source_chart"
-expect_api upgrade-default "$repository:chart-ci" /ready "$source_user"
-suffix=$(printf '%s' "upgrade-default/$account" | sha256sum | cut -c1-8)
-# "*" now binds a chart-owned ClusterRole of that name instead of the built-in view role.
-kubectl get clusterrole "$account-$suffix"
-kubectl get clusterrolebinding "$account-$suffix"
-absent clusterrolebinding/"$account"-view
-can list pods analytics upgrade-default
+  --set-string image.digest= "${upgrade[@]}"
+for namespace in upgrade-legacy upgrade-default; do
+  expect_release "$namespace" 2 "$source_chart"
+  expect_api "$namespace" "$repository:chart-ci"
+done
+expect_access
 
-# Rolling back restores the published chart, its image and probes, and its RBAC names.
+# Rollback must restore the immutable image while keeping both grants in place.
 for namespace in upgrade-legacy upgrade-default; do
   helm rollback console 1 --namespace "$namespace" --wait --timeout 180s
   expect_release "$namespace" 3 "$published_chart"
-  expect_api "$namespace" "$repository:$published_image_tag" / ""
+  expect_api "$namespace" "$repository@$published_digest"
 done
-same_uid role/"$account" analytics "$role_uid"
-same_uid rolebinding/"$account"-edit analytics "$binding_uid"
-can create pods/exec analytics upgrade-legacy
-kubectl get clusterrolebinding "$account"-view
-absent clusterrolebinding/"$account-$suffix"
-absent clusterrole/"$account-$suffix"
-can list pods analytics upgrade-default
+expect_access
 
 for namespace in upgrade-legacy upgrade-default; do
   helm uninstall console --namespace "$namespace" --wait --timeout 120s
 done
 # The cluster-wide grant must not outlive its release.
-absent clusterrolebinding/"$account"-view
+absent clusterrolebinding/"$account-$suffix"
+absent clusterrole/"$account-$suffix"
 kubectl delete namespace upgrade-legacy upgrade-default analytics --wait --timeout 120s

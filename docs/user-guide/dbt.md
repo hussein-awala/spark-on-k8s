@@ -28,7 +28,8 @@ The platform owner supplies:
   embedded driver-local metastore would disappear when the driver is deleted.
   Driver-local warehouse paths, including `file://`, are rejected because this
   experiment does not mount persistent driver volumes. Supply a remote filesystem
-  URI and its Spark connector; the integration fixture tests HDFS.
+  URI with an absolute path, such as `hdfs://namenode.data.svc:8020/warehouse`,
+  and its Spark connector. The integration fixture tests HDFS.
 - A trusted network for the private, plaintext server and catalog endpoints.
   The experiment uses Thrift `auth: NONE`; it is not a multi-tenant gateway.
 
@@ -47,9 +48,9 @@ permissions without creating anything.
 
 ## Install
 
-`dbt-spark-on-k8s` is published separately from `spark-on-k8s` and requires a released
-SDK (0.1.0 requires `spark-on-k8s[connect]` 0.13.x). Install it in its own virtual
-environment, here with Python 3.12:
+`dbt-spark-on-k8s` is published separately from `spark-on-k8s`. Adapter versions
+0.1.0 and 0.1.1 both require `spark-on-k8s[connect]>=0.13.0,<0.14`. Install the
+adapter in its own virtual environment, here with Python 3.12:
 
 ```bash
 uv venv --python 3.12 .venv-dbt
@@ -76,6 +77,18 @@ enabled; unusually large individual result fields can be rejected by those limit
 The package accepts Python 3.11–3.13. Kubernetes execution is tested with Python
 3.12. The independent lockfile prevents dbt's dependencies from changing the
 normal SDK, API or Airflow environments.
+
+### Upgrading from 0.1.0 to 0.1.1
+
+Run [the profile check](#check-a-profile-before-running) before starting a job.
+Version 0.1.1 rejects relative warehouse URIs such as `hdfs:warehouse`. For Thrift,
+use nonnegative integers for the output's `connect_retries`, `connect_timeout`,
+`poll_interval` and optional `query_timeout`. The separate `compute.poll_interval`
+still requires a positive duration.
+
+If a table or incremental model specifies both `clustered_by` and `buckets`,
+provide one or more nonblank column names and a bucket count from 1 to 2147483647.
+The adapter now checks both settings before running pre-hooks or replacing a table.
 
 ## Configure a managed profile
 

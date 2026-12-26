@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="47d64f0a4febb4482777fc02911fb5d5c681d9d0">
+    <meta name="documentation-source" content="0bf78a245cc126ba424936e06a698d978d02476b">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/47d64f0a4febb4482777fc02911fb5d5c681d9d0"><code>47d64f0a4feb</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/0bf78a245cc126ba424936e06a698d978d02476b"><code>0bf78a245cc1</code></a>.
   
 
           </div>
@@ -1766,6 +1766,28 @@
     <span class="md-ellipsis">
       
         Preparing the next chart release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-from-chart-040" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from chart 0.4.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrating-from-chart-030-to-040" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating from chart 0.3.0 to 0.4.0
       
     </span>
   </a>
@@ -5871,6 +5893,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#upgrading-from-chart-040" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from chart 0.4.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrating-from-chart-030-to-040" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrating from chart 0.3.0 to 0.4.0
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -5897,9 +5941,10 @@
 
 
 <h1 id="chart-deployment-boundaries">Chart deployment boundaries<a class="headerlink" href="#chart-deployment-boundaries" title="Permanent link">&para;</a></h1>
-<p>These controls describe the current source chart. Published charts, API images
-and Python packages have independent release histories; inspect the selected
-chart and image before upgrading. The chart is an API/console deployment with an
+<p>These controls describe the current source chart. The Python package and API
+image share a version. The Helm chart has its own version and names its default
+API image version in <code>appVersion</code>. Inspect the selected chart and image before
+upgrading. The chart is an API/console deployment with an
 optional Spark History Server. It does not deploy a Spark scheduler, create a
 cloud workload identity, or configure applications submitted through the SDK.</p>
 <h2 id="select-the-image-explicitly">Select the image explicitly<a class="headerlink" href="#select-the-image-explicitly" title="Permanent link">&para;</a></h2>
@@ -6470,6 +6515,23 @@ workflow refuses an <code>app_version</code> below 0.13.0 or without a published
 repository already lists. Run it only after the package release has published the
 API image, selecting that release tag in the workflow's ref selector so the chart
 source matches the qualified application.</p>
+<h2 id="upgrading-from-chart-040">Upgrading from chart 0.4.0<a class="headerlink" href="#upgrading-from-chart-040" title="Permanent link">&para;</a></h2>
+<p>Review the values of the installed release with <code>helm get values</code>. Pass the
+reviewed values file again with <code>helm upgrade -f</code> or use
+<code>--reset-then-reuse-values</code> (Helm 3.14 or later) to apply the new defaults
+and keep your overrides. Keep the existing namespace scope and
+<code>rbac.legacyNames</code> setting to preserve RBAC objects in place.</p>
+<p>A saved <code>image.digest</code> takes precedence over a new tag. Replace it with the
+<a href="#verify-a-published-api-image">verified digest</a> of the target API image.
+To use the new chart’s <code>appVersion</code> instead, clear both overrides with
+<code>--set-string image.digest= --set-string image.tag=</code>.</p>
+<p>Render the upgrade with <code>helm template</code> before applying it. Check any literal
+<code>SPARK_ON_K8S_API_PORT</code> override, which now controls the listener port used by
+the Service and probes. Remove conflicting custom volume mounts, configure
+exactly one handler per History Server probe, and include recorder namespaces
+in the API scope even when managing RBAC separately. After the upgrade, run
+<code>helm test</code> and verify that the Deployment uses the intended API image.</p>
+<h2 id="migrating-from-chart-030-to-040">Migrating from chart 0.3.0 to 0.4.0<a class="headerlink" href="#migrating-from-chart-030-to-040" title="Permanent link">&para;</a></h2>
 <p>When upgrading a release installed from published chart 0.3.0, pass your values
 file again, or use <code>--reset-then-reuse-values</code> (Helm 3.14 and later), instead of
 <code>--reuse-values</code>. <code>--reuse-values</code> replaces this chart's defaults with the old
@@ -6530,7 +6592,7 @@ need a reviewed recreation because Deployment selectors are immutable.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 01:28:34 UTC">December 23, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 22:26:14 UTC">December 26, 2026</span>
   </span>
 
     

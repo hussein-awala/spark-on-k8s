@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c07dfae02bef3f6a5a76f8525c0eb9b1b71992f4">
+    <meta name="documentation-source" content="0af24b6b9001bf3155159b750d49febaf515a2bb">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c07dfae02bef3f6a5a76f8525c0eb9b1b71992f4"><code>c07dfae02bef</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/0af24b6b9001bf3155159b750d49febaf515a2bb"><code>0af24b6b9001</code></a>.
   
 
           </div>
@@ -5882,7 +5882,9 @@ its driver. Labels support cost attribution; they are not an authorization or te
 <h2 id="submit-from-the-cli">Submit from the CLI<a class="headerlink" href="#submit-from-the-cli" title="Permanent link">&para;</a></h2>
 <p>The remote CLI needs only the core package and a YAML or JSON job file. It does not require the
 <code>api</code> extra, Airflow, or local Kubernetes credentials. The job's namespace, service account,
-image, path, class, arguments and resources must pass the server policy.</p>
+image, path, class, arguments and resources must pass the server policy. Omit
+the top-level <code>profiles</code> and <code>kubernetes</code> keys, even when empty. The CLI rejects
+either key before making a request.</p>
 <div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">SPARK_ON_K8S_API_URL</span><span class="o">=</span>https://spark.example.com/team
 <span class="nb">export</span><span class="w"> </span><span class="nv">SPARK_ON_K8S_API_TOKEN_FILE</span><span class="o">=</span>/run/secrets/spark-api-token
 spark-on-k8s<span class="w"> </span>remote<span class="w"> </span>plan<span class="w"> </span>report.yaml
@@ -5914,7 +5916,10 @@ preview identity. Submission returns after resource creation and does not wait f
 <p>The CLI uses the <a href="../automation/">automation exit codes</a>: 0 for an accepted operation, 1 for a
 remote/API/transport failure, 2 for invalid local input, 4 for a missing/disabled remote route,
 5 for a request timeout and 130 for interruption. Errors have <code>schema_version</code>, <code>operation</code> and
-<code>error: {code, message}</code>; command-line parsing errors still use Click's normal stderr output.</p>
+<code>error: {code, message}</code>. Command-line parsing errors still use Click's normal stderr output.</p>
+<p>For exit code 5, check <code>error.code</code>. The API returns <code>request_timeout</code> (HTTP 408)
+when the upload misses its deadline, before it starts a job. A client-side
+<code>timeout</code> can occur after submission. Check existing runs before submitting again.</p>
 <h2 id="http-contract-and-retry-safety">HTTP contract and retry safety<a class="headerlink" href="#http-contract-and-retry-safety" title="Permanent link">&para;</a></h2>
 <p>Send the <code>SparkJob</code> document directly as JSON to <code>POST /jobs/v1/plan</code> or <code>POST /jobs/v1/submit</code>,
 with the bearer header. Both use the same admission rules. Plans return HTTP 200 with
@@ -5928,7 +5933,9 @@ cancel a server operation or stop a Spark job.</p>
 occur after some or all resources were created. Inspect existing runs before retrying to avoid
 duplicates; partial resources may require operator cleanup. The CLI also reports
 <code>invalid_response</code> with this warning when a submission receives a success or 5xx status whose
-body is not a valid result: the server or a gateway may have accepted the job.
+body is not a valid result. This includes a receipt with a namespace different
+from the job's requested namespace (default <code>default</code>). The server or a gateway
+may have accepted the job.
 <code>Idempotency-Key</code> is explicitly rejected until a durable, shared idempotency implementation is
 available. In-memory deduplication would not be reliable across API workers or replicas.</p>
 <p>Authentication failures return 401, admission denials 403, disabled routes 404, unsupported
@@ -6019,7 +6026,7 @@ at startup and refuse to start if they are invalid.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 20:03:42 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 22:31:57 UTC">December 26, 2026</span>
   </span>
 
     

@@ -26,6 +26,7 @@ A successful waiting submission has this shape:
   "schema_version": 1,
   "operation": "submit",
   "namespace": "spark",
+  "submission_phase": "resources_created",
   "error": null,
   "run": {
     "namespace": "spark",
@@ -213,7 +214,8 @@ its final JSON still contains the known run. Investigate that run before retryin
 spark-on-k8s app cancel --receipt run.json --output json
 ```
 
-Cancellation reads the current pod, verifies its UID, application label and
+Cancellation rejects duplicate JSON keys and blank identity fields before
+contacting Kubernetes. It reads the current pod, verifies its UID, application label and
 driver role, then sends a Kubernetes UID precondition with the deletion request.
 A stale receipt cannot delete a replacement pod with the same name. Older
 receipts without a UID cannot use this command. `accepted: true` means the API
@@ -355,8 +357,13 @@ reconciled controller. The caller submits and decides whether to observe or retr
 Kubernetes runs the created workload after the client exits. Airflow owns scheduling
 and task retry policy when its operator is used. SDK/CLI observation timeouts retain
 the application; Airflow startup timeouts deliberately delete it, and an elapsed
-`max_runtime` deliberately stops its driver. A kill signal is
-a termination request, not evidence of a completed streaming drain or checkpoint.
+`max_runtime` deliberately stops its driver.
+
+`app kill` and the API's stop action wait up to ten seconds after connecting for
+Kubernetes to confirm that the command succeeded. If the connection closes or
+the deadline expires without confirmation, the driver might still have received
+the signal. Check its status before trying again. Even a confirmed signal does
+not establish that a streaming job drained or finished its checkpoint.
 
 Disable caching for workflow submission steps. Reusing a cached receipt does not
 establish that this workflow executed the data job. Observe the same run before

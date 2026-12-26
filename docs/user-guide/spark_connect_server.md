@@ -55,6 +55,13 @@ The receipt is published atomically without replacing an existing file. Keep it
 for status, readiness and deletion: it records the driver and Service UIDs, not
 just their names.
 
+If creation fails or is interrupted after the client obtains a server handle,
+the CLI tries to save a partial receipt. If that write fails too, text mode
+prints a JSON line containing `schema_version` and `server` on stderr. Copy
+that line to a new file and run `spark-on-k8s connect server status FILE`
+before trying to create another server. In JSON mode, keep those two fields
+from the result when `receipt_error.code` is `receipt_write_error`.
+
 Use `--kubeconfig FILE --context NAME` on each server command to select an explicit
 cluster. Otherwise, the project's usual Kubernetes connection settings apply.
 Server workload settings are taken from the server configuration, rather than

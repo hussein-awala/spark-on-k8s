@@ -1,4 +1,4 @@
-# A working chart 0.4.0 installation. Its defaults supply in-cluster access and
+# A working chart 0.4.1 installation. Its defaults supply in-cluster access and
 # the API listener. Check that both upgrade paths preserve our custom pod label.
 podLabels:
   team: analytics

@@ -8,10 +8,10 @@ set -euo pipefail
 # The baseline and the API image of its appVersion, both pinned by digest. Move it to
 # each newly published chart (docs/releases.md).
 published_repository=https://hussein.awala.fr/spark-on-k8s-chart
-published_chart=0.4.0
-published_chart_sha256=5539132284011a8dd55fd0f23fd844e3fc7a0b7c4caf811fb40e74cca4bec185
-published_app=0.13.0
-published_digest=sha256:c0330a511eafc53a13a9077801ce2d13ebf8a7d10821a089604f4aed05984a91
+published_chart=0.4.1
+published_chart_sha256=d5006980e553e77760b3a9b95e1aa51f7cc2af4a42c46d9e0f96bb0231462d79
+published_app=0.13.1
+published_digest=sha256:08ce26fbf9a443c86668accee82016b0c5a9ad915a5db3a085fe45575518145f
 repository=ghcr.io/hussein-awala/spark-on-k8s
 source_chart=$(sed -n 's/^version: //p' chart/Chart.yaml)
 account=console-spark-on-k8s
@@ -75,7 +75,7 @@ grep -Fqx "appVersion: $published_app" <<<"$published_metadata" || fail "Unexpec
 kubectl create namespace analytics
 
 # Keep an existing legacy-named grant in analytics and a namespace-qualified,
-# read-only cluster grant. Chart 0.4.0 requires explicit opt-in to both scopes.
+# read-only cluster grant. The published chart requires explicit opt-in to both scopes.
 legacy=(--namespace upgrade-legacy -f tests/integration/chart/published-values.yaml
   --set namespaces=analytics --set readOnly=false --set rbac.legacyNames=true)
 default=(--namespace upgrade-default -f tests/integration/chart/published-values.yaml

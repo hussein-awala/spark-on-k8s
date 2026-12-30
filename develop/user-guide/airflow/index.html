@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c03ac97e712058c25ba3b4b19b770d4a85dabd38">
+    <meta name="documentation-source" content="7d2140e7af0007768bba6b3a6b149b709ace27d6">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c03ac97e712058c25ba3b4b19b770d4a85dabd38"><code>c03ac97e7120</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/7d2140e7af0007768bba6b3a6b149b709ace27d6"><code>7d2140e7af00</code></a>.
   
 
           </div>
@@ -1436,6 +1436,17 @@
     <span class="md-ellipsis">
       
         Choose node pools per run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recover-a-partially-submitted-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover a partially submitted application
       
     </span>
   </a>
@@ -6070,6 +6081,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#recover-a-partially-submitted-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover a partially submitted application
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#retries-and-reattachment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6411,6 +6433,22 @@ fixed pool and select a larger executor pool for a backfill:</p>
 <p>Use label keys and values that exist on your nodes. Keys stay literal and
 values stay strings even with native rendering enabled. A retry that reattaches
 to an existing driver leaves its placement unchanged.</p>
+<h3 id="recover-a-partially-submitted-application">Recover a partially submitted application<a class="headerlink" href="#recover-a-partially-submitted-application" title="Permanent link">&para;</a></h3>
+<p>A driver may already be running when Kubernetes rejects an ownership update
+on a Secret or ConfigMap, or when creating its Service fails. The application
+and SQL operators fail the task with the original error and leave the driver
+in place, even with <code>on_finish_action="delete"</code>. When Kubernetes confirmed a
+driver UID, the task log includes its namespace, pod name, UID, application ID
+and last submission phase. The operator also tries to save those details in
+the task tab's XCom record. If the record is available, the updated Airflow 3
+task tab warns that submission failed after driver creation. A failed XCom
+write does not hide the original error.</p>
+<p>Inspect that exact driver and its outputs before retrying. Check its Service
+and ownership of any generated resources as well. A retry applies the normal
+<a href="#retries-and-reattachment">reattachment rules</a> and does not recreate missing
+resources on a driver it adopts. The partial record alone cannot cause a retry
+to adopt a driver or report success. If pod creation itself timed out without
+a confirmed UID, look for drivers by the task labels below.</p>
 <h3 id="retries-and-reattachment">Retries and reattachment<a class="headerlink" href="#retries-and-reattachment" title="Permanent link">&para;</a></h3>
 <p>Each driver the operator submits carries the reserved <code>spark-on-k8s.io/airflow-task</code>
 ownership annotation and these labels:</p>
@@ -6877,7 +6915,7 @@ each viewer.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:59:04 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:16:14 UTC">December 30, 2026</span>
   </span>
 
     

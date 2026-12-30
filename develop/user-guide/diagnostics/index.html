@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c03ac97e712058c25ba3b4b19b770d4a85dabd38">
+    <meta name="documentation-source" content="7d2140e7af0007768bba6b3a6b149b709ace27d6">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c03ac97e712058c25ba3b4b19b770d4a85dabd38"><code>c03ac97e7120</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/7d2140e7af0007768bba6b3a6b149b709ace27d6"><code>7d2140e7af00</code></a>.
   
 
           </div>
@@ -1579,6 +1579,17 @@
     <span class="md-ellipsis">
       
         Share a redacted diagnostic report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#export-a-summary-from-the-cli-or-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export a summary from the CLI or Python
       
     </span>
   </a>
@@ -5943,6 +5954,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#export-a-summary-from-the-cli-or-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export a summary from the CLI or Python
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -6075,7 +6097,21 @@ Refreshing diagnostics closes the preview.</p>
 finding counts grouped by code and severity. Unrecognized codes and severities
 appear as <code>unknown</code>. It omits application and resource identifiers, event text,
 summaries and remediation. Review the remaining counts and failure categories
-before sharing. The CLI and API still return the full diagnostic report.</p>
+before sharing.</p>
+<h3 id="export-a-summary-from-the-cli-or-python">Export a summary from the CLI or Python<a class="headerlink" href="#export-a-summary-from-the-cli-or-python" title="Permanent link">&para;</a></h3>
+<p>Use <code>--output redacted-json</code> with a saved receipt to check the original
+driver UID, or with an application ID when you have no receipt.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>diagnose<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>redacted-json<span class="w"> </span>&gt;<span class="w"> </span>summary.json
+spark-on-k8s<span class="w"> </span>app<span class="w"> </span>diagnose<span class="w"> </span>-n<span class="w"> </span>spark<span class="w"> </span>--app-id<span class="w"> </span>report<span class="w"> </span>--output<span class="w"> </span>redacted-json<span class="w"> </span>&gt;<span class="w"> </span>app-summary.json
+</code></pre></div>
+<p>Only share stdout after checking the command succeeded and reviewing the
+file. Keep stderr separate because it can contain operational details.
+The result uses the same fields as the browser download. For the
+<a href="#read-a-partial-report">partial report</a>, it contains two groups and
+<code>incomplete: true</code>. The usual <code>--output json</code> still includes identifying details.</p>
+<p>In Python, call <code>report.redacted_report()</code> on a <code>Diagnosis</code> to get the same
+dictionary without another Kubernetes request. The original report retains
+its full findings.</p>
 <h2 id="check-cluster-prerequisites">Check cluster prerequisites<a class="headerlink" href="#check-cluster-prerequisites" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>doctor<span class="w"> </span>--namespace<span class="w"> </span>spark<span class="w"> </span>--service-account<span class="w"> </span>spark
 spark-on-k8s<span class="w"> </span>doctor<span class="w"> </span>--namespace<span class="w"> </span>spark<span class="w"> </span>--service-account<span class="w"> </span>spark<span class="w"> </span>--output<span class="w"> </span>json
@@ -6107,7 +6143,7 @@ spark-on-k8s<span class="w"> </span>doctor<span class="w"> </span>--namespace<sp
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:59:04 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:16:14 UTC">December 30, 2026</span>
   </span>
 
     

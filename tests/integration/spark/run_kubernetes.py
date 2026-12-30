@@ -167,6 +167,13 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     )
     pod = api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT)
     assert pod.metadata.uid == run.driver_uid
+    assert observer.run_status(read_receipt(receipt_path)).value == pod.status.phase
+    try:
+        observer.run_status(replace(run, driver_uid="stale-receipt-uid"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A stale receipt must not observe another driver's phase")
     assert observer.app_manager.app_status(namespace=namespace, pod_name=pod_name).value == pod.status.phase
     by_id = observer.app_manager.app_status(
         namespace=namespace, app_id=run.app_id, request_timeout=REQUEST_TIMEOUT

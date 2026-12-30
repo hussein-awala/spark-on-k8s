@@ -157,15 +157,33 @@ with ConnectProfile.from_file("connect.toml", profile="production").session() as
 
 ## Notebook and application sessions
 
+Use the `connect` extra and the `production` profile above, pointed at your
+existing Spark Connect endpoint. In the first notebook cell, load the profile
+and define a query that creates a temporary view. This cell opens no session.
+
 ```python
 from spark_on_k8s.connect import ConnectProfile
 
 profile = ConnectProfile.from_file("connect.toml", profile="production")
-with profile.session() as spark:
-    assert spark.range(100).count() == 100
-    spark.range(5).show()
+
+def prepare_sample(spark):
+    spark.range(5).createOrReplaceTempView("sample_ids")
+    return spark.sql("SELECT count(*) AS n FROM sample_ids").first().n
 ```
 
+In the second cell, run both queries in one session. The second query can see
+the temporary view because it runs before the context closes. Collect the two
+scalar values inside the block so later cells can use them after cleanup.
+
+```python
+with profile.session() as spark:
+    count = prepare_sample(spark)
+    total = spark.sql("SELECT sum(id) AS total FROM sample_ids").first().total
+
+print(count, total)  # 5 10
+```
+
+Rerunning the second cell creates a fresh session and rebuilds the view.
 Every context opens a separate Connect session and attempts to release it on exit,
 even when user code raises an exception. If both application code and release fail,
 the original application exception is preserved with a cleanup note. A release-only

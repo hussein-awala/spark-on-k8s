@@ -949,3 +949,29 @@ test("dashboard limits concurrent snapshots and cancels outstanding work on navi
   release();
   expect(calls.sort()).toEqual(["job-0", "job-1", "job-2"]);
 });
+
+test("Airflow sends the selected UID with task coordinates on log requests", async ({
+  page,
+}) => {
+  await api(page, {
+    handle: async (route) => {
+      if (!new URL(route.request().url()).pathname.endsWith("/application"))
+        return false;
+      await route.fulfill({
+        json: application({ driver_uid: "selected+uid" }),
+      });
+      return true;
+    },
+  });
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket("**/spark-on-k8s/api/logs?*", (route) => {
+    sockets.push(route);
+  });
+  await page.goto("/tests/airflow-fixture.html");
+  await page.getByRole("button", { name: /^Logs for / }).click();
+  await expect.poll(() => sockets.length).toBe(1);
+  const query = new URL(sockets[0].url()).searchParams;
+  expect(query.getAll("driver_uid")).toEqual(["selected+uid"]);
+  expect(query.has("app_id")).toBe(false);
+  expect(query.has("task_id")).toBe(true);
+});

@@ -455,3 +455,59 @@ def test_browser_socket_without_unique_authority_is_rejected_before_collection(m
     assert send.await_count == 1
     assert send.call_args.args[0]["type"] == "websocket.close"
     assert send.call_args.args[0]["code"] == 1008
+
+
+@pytest.mark.parametrize("uid", ["", "a,b", "a+b", "a" * 129, "first&driver_uid=second"])
+def test_invalid_or_duplicate_driver_uids_never_start_a_log_lookup(uid):
+    app = FastAPI()
+    app.include_router(router)
+    query = f"/logs/analytics/app-1?driver_uid={uid}"
+    with mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager, TestClient(app) as client:
+        response = client.get("/webserver" + query)
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid driver identity."}
+        with pytest.raises(WebSocketDisconnect) as failure, client.websocket_connect("/webserver/ws" + query):
+            pytest.fail("A malformed driver UID was accepted")
+        assert failure.value.code == 1008
+        manager.assert_not_called()
+
+
+def test_log_socket_rejects_replaced_driver_without_sending_data():
+    from kubernetes_asyncio import client as k8s
+
+    app = FastAPI()
+    app.include_router(router)
+    api = mock.AsyncMock()
+    api.list_namespaced_pod.return_value = k8s.V1PodList(
+        items=[k8s.V1Pod(metadata=k8s.V1ObjectMeta(name="app-1-driver", uid="replacement"))]
+    )
+    with (
+        mock.patch.object(KubernetesClientSingleton, "client_manager", mock.MagicMock()),
+        mock.patch("kubernetes_asyncio.client.CoreV1Api", return_value=api),
+        TestClient(app) as client,
+        client.websocket_connect("/webserver/ws/logs/analytics/app-1?driver_uid=original") as socket,
+    ):
+        close = socket.receive()
+    assert close["type"] == "websocket.close" and close["code"] == 1008
+    assert close["reason"] == "The application is no longer available."
+    api.list_namespaced_pod.assert_awaited_once()
+    api.read_namespaced_pod.assert_not_awaited()
+    api.read_namespaced_pod_log.assert_not_called()
+
+
+def test_log_socket_forwards_uid_and_tail():
+    async def logs():
+        yield "driver output"
+
+    app = FastAPI()
+    app.include_router(router)
+    with mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager, TestClient(app) as client:
+        manager.return_value.logs_streamer.return_value = logs()
+        with client.websocket_connect(
+            "/webserver/ws/logs/analytics/app-1?tail=50&driver_uid=one%2Btwo"
+        ) as socket:
+            assert socket.receive_text() == "driver output"
+            assert socket.receive()["code"] == 1000
+        manager.return_value.logs_streamer.assert_called_once_with(
+            namespace="analytics", app_id="app-1", tail_lines=50, expected_driver_uid="one+two"
+        )

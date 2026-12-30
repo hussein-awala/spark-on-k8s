@@ -491,7 +491,9 @@ def test_upstream_errors_are_sanitized_and_redirects_are_not_followed(harness, s
         assert len(h.requests) == 1
 
 
-def test_websocket_authenticates_cookie_and_closes_idle_upstream_on_disconnect(harness, monkeypatch):
+@pytest.mark.parametrize("uid", [None, "original+uid"])
+def test_websocket_authenticates_cookie_and_closes_idle_upstream_on_disconnect(harness, monkeypatch, uid):
+    import httpx
     from airflow.api_fastapi.core_api import security
     from spark_on_k8s.airflow.ui import backend
 
@@ -518,6 +520,9 @@ def test_websocket_authenticates_cookie_and_closes_idle_upstream_on_disconnect(h
     resolve = mock.AsyncMock(return_value=mock.sentinel.user)
     monkeypatch.setattr(security, "resolve_user_from_token", resolve)
     with harness() as h:
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = httpx.Response(
+            200, json={**APPLICATION, "driver_uid": uid}
+        )
         with h.client.websocket_connect(
             "wss://airflow.example/api/logs?" + urlencode({**QUERY, "tail": 25}),
             headers={
@@ -531,7 +536,8 @@ def test_websocket_authenticates_cookie_and_closes_idle_upstream_on_disconnect(h
         resolve.assert_awaited_once_with("test-token")
         assert h.authorized.call_args.args[3] == security.DagAccessEntity.TASK_LOGS
         assert connected.call_args.args == (
-            f"wss://spark.example/service/webserver/ws/logs/spark/{APP_ID}?tail=25",
+            f"wss://spark.example/service/webserver/ws/logs/spark/{APP_ID}?tail=25"
+            + ("&driver_uid=original%2Buid" if uid else ""),
         )
         assert connected.call_args.kwargs == {}
 
@@ -1229,3 +1235,41 @@ def test_snapshot_rechecks_driver_when_only_the_recorded_uid_changes(harness):
         )
         assert response.status_code == 409
         assert [r.method for r in h.requests] == ["GET", "GET", "GET"]
+
+
+@pytest.mark.parametrize(
+    ("upstream_uid", "requested"),
+    [
+        ("current", "driver_uid=stale"),
+        ("current", "driver_uid=current&driver_uid=stale"),
+        (None, "driver_uid=current"),
+        ("invalid uid", ""),
+    ],
+)
+def test_rejects_stale_or_invalid_log_identity_before_connecting(
+    harness, monkeypatch, upstream_uid, requested
+):
+    import httpx
+    from airflow.api_fastapi.core_api import security
+    from fastapi import WebSocketDisconnect
+
+    with harness() as h:
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = httpx.Response(
+            200, json={**APPLICATION, "driver_uid": upstream_uid}
+        )
+        monkeypatch.setattr(
+            security, "resolve_user_from_token", mock.AsyncMock(return_value=mock.sentinel.user)
+        )
+        connect = mock.Mock()
+        monkeypatch.setattr(h.backend, "connect_upstream_logs", connect)
+        with pytest.raises(WebSocketDisconnect) as failure:
+            with h.client.websocket_connect(
+                "wss://airflow.example/api/logs?" + urlencode(QUERY) + "&" + requested,
+                headers={
+                    "Origin": "https://airflow.example",
+                    "Cookie": f"{security.COOKIE_NAME_JWT_TOKEN}=jwt",
+                },
+            ):
+                pytest.fail("A changed driver must not open a log connection")
+        assert failure.value.code == 1008
+        connect.assert_not_called()

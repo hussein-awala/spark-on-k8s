@@ -1263,7 +1263,10 @@ metadata:
         app_waiter,
     ):
         """Test the method submit_app"""
-        mock_read_namespaced_pod.return_value = MagicMock(**{"status.phase": "Pending"})
+        mock_create_namespaced_pod.return_value.metadata.uid = "pending-uid"
+        mock_read_namespaced_pod.return_value = MagicMock(
+            **{"status.phase": "Pending", "metadata.uid": "pending-uid"}
+        )
         spark_client = SparkOnK8S()
         with pytest.raises(SparkAppStartupTimeoutError, match="App startup timeout"):
             spark_client.submit_app(

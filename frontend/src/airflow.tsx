@@ -132,10 +132,11 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
           },
         });
       },
-      openLogs(_namespace, _appId, tail) {
+      openLogs(_namespace, _appId, tail, driverUid) {
         const url = endpoint("logs");
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("tail", String(tail));
+        if (driverUid != null) url.searchParams.set("driver_uid", driverUid);
         return new WebSocket(url);
       },
       sparkUiUrl: () => safeLink(capabilitiesRef.current?.spark_ui_url ?? null),

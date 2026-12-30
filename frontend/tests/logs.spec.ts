@@ -285,3 +285,38 @@ test("line terminators do not create artificial blank log lines", async ({
   const download = await downloading;
   expect(await readFile((await download.path())!, "utf-8")).toBe(expected);
 });
+
+test("links, tail changes and reconnects keep the selected UID", async ({
+  page,
+}) => {
+  const sockets: WebSocketRoute[] = [];
+  const uid = "original+uid";
+  const { application } = await import("./data");
+  await page.route(/\/webserver\/api\/apps\?/, (route) =>
+    route.fulfill({
+      json: { items: [application({ driver_uid: uid })], next_cursor: null },
+    }),
+  );
+  await page.routeWebSocket("**/webserver/ws/logs/**", (route) => {
+    sockets.push(route);
+  });
+  await page.goto("/tests/fixture.html?history=false");
+  await expect(page.getByRole("link", { name: /^Logs for / })).toHaveAttribute(
+    "href",
+    "/nested/spark/webserver/logs/analytics/report-1?tail=1000&driver_uid=original%2Buid",
+  );
+  await page.goto("/tests/fixture.html?view=logs&driver_uid=original%2Buid");
+  await expect.poll(() => sockets.length).toBe(1);
+  await page
+    .getByRole("combobox", { name: "Initial lines", exact: true })
+    .selectOption("100");
+  await expect.poll(() => sockets.length).toBe(2);
+  await sockets[1].close({ code: 1008, reason: "Driver changed" });
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  await expect.poll(() => sockets.length).toBe(3);
+  for (const socket of sockets) {
+    expect(new URL(socket.url()).searchParams.getAll("driver_uid")).toEqual([
+      uid,
+    ]);
+  }
+});

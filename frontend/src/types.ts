@@ -20,6 +20,7 @@ export interface ConsoleConfig {
   version: string;
   view: "apps" | "logs" | "run" | "runs" | "submit" | "connect";
   appId?: string;
+  driverUid?: string;
   tail?: number;
   embedded?: boolean;
   namespaceEditable?: boolean;
@@ -150,7 +151,12 @@ export interface ConsoleTransport {
     appId: string,
     driverUid?: string | null,
   ): Promise<void>;
-  openLogs(namespace: string, appId: string, tail: number): WebSocket;
+  openLogs(
+    namespace: string,
+    appId: string,
+    tail: number,
+    driverUid?: string,
+  ): WebSocket;
   sparkUiUrl?(app: ConsoleApplication): string | null;
   historyUrl?(app: ConsoleApplication): string | null;
 }

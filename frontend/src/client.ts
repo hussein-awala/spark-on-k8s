@@ -51,13 +51,19 @@ export function consolePath(basePath: string, path: string): string {
   return `/${[...prefix, ...route].join("/")}${trailingSlash}${query}`;
 }
 
+function logQuery(tail: number, driverUid?: string | null) {
+  const query = new URLSearchParams({ tail: String(tail) });
+  if (driverUid != null) query.set("driver_uid", driverUid);
+  return query;
+}
+
 export function appLogsPath(
   config: ConsoleConfig,
   app: ConsoleApplication,
 ): string {
   return consolePath(
     config.basePath,
-    `/webserver/logs/${encodeURIComponent(app.namespace ?? "")}/${encodeURIComponent(app.app_id)}?tail=1000`,
+    `/webserver/logs/${encodeURIComponent(app.namespace ?? "")}/${encodeURIComponent(app.app_id)}?${logQuery(1000, app.driver_uid)}`,
   );
 }
 
@@ -237,10 +243,10 @@ export function createConsoleTransport(
         ),
       );
     },
-    openLogs(namespace, appId, tail): WebSocket {
+    openLogs(namespace, appId, tail, driverUid): WebSocket {
       const target = new URL(
         url(
-          `/webserver/ws/logs/${encodeURIComponent(namespace)}/${encodeURIComponent(appId)}?tail=${tail}`,
+          `/webserver/ws/logs/${encodeURIComponent(namespace)}/${encodeURIComponent(appId)}?${logQuery(tail, driverUid)}`,
         ),
         window.location.origin,
       );

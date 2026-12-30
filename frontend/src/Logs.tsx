@@ -195,7 +195,12 @@ export function Logs({
       }
     }
     try {
-      socket = transport.openLogs(config.namespace, appId, tail);
+      socket = transport.openLogs(
+        config.namespace,
+        appId,
+        tail,
+        config.driverUid,
+      );
     } catch (failure) {
       setConnection("error");
       setConnectionMessage(errorMessage(failure));
@@ -215,7 +220,7 @@ export function Logs({
       frame.current = null;
       socket.close();
     };
-  }, [appId, config.namespace, tail, session, transport]);
+  }, [appId, config.namespace, config.driverUid, tail, session, transport]);
 
   const lastNumber = lines.at(-1)?.number ?? 0;
   const dropped = lastNumber - lines.length;

@@ -549,6 +549,8 @@ class SparkOnK8S(LoggingMixin):
         Returns:
             Name of the Spark application pod. The same identity is available as last_submitted_run.
 
+        When creation returns a driver UID, each wait poll and log connection checks it.
+        A replacement pod raises SparkAppDeletedError and leaves the original outcome unknown.
         The optional wait_timeout bounds observation after resource creation, in seconds.
         It does not stop or delete the application. None preserves unlimited waiting.
         """
@@ -974,6 +976,7 @@ class SparkOnK8S(LoggingMixin):
             self.app_manager.stream_logs(
                 namespace=namespace,
                 pod_name=pod.metadata.name,
+                expected_driver_uid=pod.metadata.uid,
                 startup_timeout=startup_timeout,
                 should_print=should_print,
                 **({"timeout": deadline.remaining()} if wait_timeout is not None else {}),
@@ -982,6 +985,7 @@ class SparkOnK8S(LoggingMixin):
             self.app_manager.wait_for_app(
                 namespace=namespace,
                 pod_name=pod.metadata.name,
+                expected_driver_uid=pod.metadata.uid,
                 poll_interval=5,
                 startup_timeout=startup_timeout,
                 should_print=should_print,

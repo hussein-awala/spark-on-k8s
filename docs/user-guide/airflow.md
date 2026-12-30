@@ -507,6 +507,12 @@ unconfigured History Server does not produce a warning; a configured server that
 cannot be reached still does. Older API services without the capability endpoint
 retain live application features but omit optional history links until upgraded.
 
+The tab includes the displayed UID when opening or reconnecting a log stream.
+The proxy compares it with the task's authorized driver and forwards the UID
+from that driver to the Spark service. Update both the provider and the Spark
+service to enforce the check through the entire path. An older service may
+ignore the extra query field.
+
 The native task log proxy accepts individual text messages up to 16 MiB, including
 long driver log lines. A larger message interrupts the stream rather than being
 silently truncated. The proxy uses a small receive queue to keep buffering bounded;

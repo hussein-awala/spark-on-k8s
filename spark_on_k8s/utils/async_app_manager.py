@@ -212,6 +212,7 @@ class AsyncSparkAppManager(LoggingMixin):
         pod_name: str | None = None,
         app_id: str | None = None,
         tail_lines: int = -1,
+        expected_driver_uid: str | None = None,
     ):
         """Stream logs from a Spark app asynchronously.
 
@@ -220,6 +221,7 @@ class AsyncSparkAppManager(LoggingMixin):
             pod_name (str): Pod name.
             app_id (str): App ID.
             tail_lines (int, optional): Number of lines to tail. Defaults to -1.
+            expected_driver_uid: Verify this UID before opening the name-based log request.
         """
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
@@ -232,7 +234,11 @@ class AsyncSparkAppManager(LoggingMixin):
                         label_selector=driver_pod_selector(app_id),
                     )
                 ).items
-                pod_name = select_driver_pod(pods, app_id).metadata.name
+                selected = select_driver_pod(pods, app_id)
+                check_observed_driver(selected, expected_driver_uid)
+                pod_name = selected.metadata.name
+                # Even an unpinned link must not follow a replacement between LIST and GET.
+                expected_driver_uid = getattr(selected.metadata, "uid", None)
 
         async with self.k8s_client_manager.client() as client:
             api = k8s_async.CoreV1Api(client)
@@ -241,8 +247,11 @@ class AsyncSparkAppManager(LoggingMixin):
                     namespace=namespace,
                     name=pod_name,
                 )
+                check_observed_driver(pod, expected_driver_uid)
                 if pod.status.phase != "Pending":
                     break
+                if expected_driver_uid is None:
+                    expected_driver_uid = getattr(getattr(pod, "metadata", None), "uid", None)
                 await asyncio.sleep(5)
 
             async with watch.Watch() as watcher:

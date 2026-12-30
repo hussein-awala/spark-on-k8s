@@ -201,7 +201,9 @@ def execute_submission(
             click.echo(f"Submitted {run.app_id} in {run.namespace} (driver {run.driver_pod})")
         if waiter in {"wait", "log"}:
             deadline = WaitDeadline(timeout)
-            target = {"namespace": namespace, "pod_name": run.driver_pod}
+            target = {"namespace": run.namespace, "pod_name": run.driver_pod}
+            if run.driver_uid is not None:
+                target["expected_driver_uid"] = run.driver_uid
             startup_timeout = options.get("startup_timeout", Configuration.SPARK_ON_K8S_STARTUP_TIMEOUT)
             startup = {"startup_timeout": startup_timeout} if startup_timeout else {}
             if waiter == "log":

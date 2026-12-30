@@ -26,7 +26,7 @@ print(report.to_dict())
 report = spark.diagnose_app(namespace="spark", pod_name="YOUR_DRIVER_POD")
 ```
 
-The JSON report has `schema_version: 1`, `namespace`, `app_id`, `driver_pod`, `findings`, `inspected_pods`, `inspected_events` and `incomplete`. A report with no findings means that no specific problem was observed. It does not establish that the application is healthy. Events and previous container termination states may describe earlier attempts that have since recovered.
+The JSON report has `schema_version: 1`, `namespace`, `app_id`, `driver_pod`, `findings`, `inspected_pods`, `inspected_events`, `incomplete` and `collected_at`. A report with no findings means that no specific problem was observed. It does not establish that the application is healthy. Events and previous container termination states may describe earlier attempts that have since recovered.
 
 If you saved a [Python run handle](automation.md#python-run-handles), use
 `spark.diagnose_run(run)` to check the driver UID before collecting evidence.
@@ -35,6 +35,58 @@ A replacement Pod with the same name raises `ValueError`.
 Collection reads at most 20 executors and 100 events per inspected pod by default. `--pod-limit` (1–50) and `--event-limit` (1–200) adjust those limits; the SDK accepts the same parameters and a positive `timeout` of at most 30 seconds (10 by default). Collection uses one executor page and one event page per inspected pod, without following pagination. A limit, denied read or timeout produces an incomplete report while retaining available evidence. A failed initial driver lookup produces an error.
 
 Executor selection stays within the chosen namespace, uses Spark's application label, and verifies each executor's owner UID against the driver. Events must match the inspected pod UID, so events for a replaced pod with the same name are excluded. No logs, environment values, Secret contents or PVC contents are fetched. Event messages can still contain workload-specific information; share reports with the same care as Kubernetes events.
+
+## Read a partial report
+
+In this example, Kubernetes allowed the driver read but denied the event list.
+The driver status still shows an image pull failure. This is the output of
+`app diagnose --output json` for a synthetic driver, also available under
+`diagnosis` in the [saved run result](automation.md#observe-a-saved-run).
+
+```json
+{
+  "namespace": "spark",
+  "app_id": "report",
+  "driver_pod": "report-driver",
+  "findings": [
+    {
+      "code": "collection_incomplete",
+      "severity": "warning",
+      "resource": "report-driver",
+      "summary": "Some diagnostic evidence is unavailable",
+      "evidence": "Event listing failed (403).",
+      "remediation": "Inspect the active identity's namespace-scoped read permissions for this resource. Retrying unchanged credentials will not restore access.",
+      "container": null
+    },
+    {
+      "code": "image_pull_failed",
+      "severity": "error",
+      "resource": "report-driver",
+      "summary": "Container image is unavailable",
+      "evidence": "ImagePullBackOff",
+      "remediation": "Check the image reference, registry reachability and imagePullSecrets in this namespace.",
+      "container": "driver"
+    }
+  ],
+  "inspected_pods": 1,
+  "inspected_events": 0,
+  "incomplete": true,
+  "schema_version": 1,
+  "collected_at": "2026-01-15T10:00:00+00:00"
+}
+```
+
+Check the image reference on the live driver first. Use the same
+cluster context to read the container names and images.
+
+```bash
+kubectl -n spark get pod report-driver -o jsonpath='{range .spec.containers[*]}{.name}{" "}{.image}{"\n"}{end}'
+```
+
+Here, `inspected_events: 0` means the collector could not read events.
+The report cannot distinguish a bad image tag from missing registry access.
+Ask the namespace owner to check event access for the collecting identity.
+Even an empty findings list cannot rule out problems outside the snapshot.
 
 ## Console and Airflow task tab
 

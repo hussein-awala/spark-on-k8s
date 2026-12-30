@@ -166,24 +166,39 @@ spec:
                 claimName: spark-receipts
 ```
 
-The receipt is written before waiting starts, to a new file named after the
-submitter pod, so a crashed or deleted submitter still leaves the run's namespace,
-application ID and driver UID. Use a volume the container user can write; the JSON
-result on stdout (kept in the pod log while Kubernetes retains the Job) carries the
-same identity. Resume observation or cancel from any machine with access to the
-cluster:
+### Recover after losing the submitter
+
+Use a persistent volume that supports hard links and allows the container
+user to create files. The submitter writes `/receipts/<pod-name>.json` before
+waiting. Its final JSON on stdout includes the same run identity if it
+finishes. After a crash, copy the saved file for that Job pod to your working
+directory and select the same Kubernetes cluster. Replace the example filename
+with your own.
 
 ```bash
-spark-on-k8s app wait --namespace reporting --app-id "$APP_ID" --output json
+spark-on-k8s run wait nightly-report-29000000-abcde.json --timeout 900 --output json
+```
+
+This [resumes observation](automation.md#observe-a-saved-run) without submitting
+another job. Each poll checks the recorded driver UID. If the driver is missing
+or has been replaced, the original outcome remains unknown. Check the output
+and any retained evidence before deciding whether to resubmit.
+
+If you decide to stop the original run, use the same receipt separately.
+The caller needs permission to read and delete the driver pod. An accepted
+deletion request does not establish that cleanup has finished.
+
+```bash
 spark-on-k8s app cancel --receipt nightly-report-29000000-abcde.json --output json
 ```
 
 ### Failure and concurrency semantics
 
 - **A receipt is not data success.** Exit code `0` with `app_waiter: wait` means
-  the application reached `Succeeded`; your application still owns output
-  correctness. Exit `3` means it failed; `5` and `6` mean observation timed out or
-  the outcome is unknown, and the application may still be running.
+  the application reached `Succeeded`. Check the application output separately.
+  Exit `3` means it failed. Exit `4` during observation means the original
+  driver could no longer be found. Exit `5` signals a timeout and `6` an unknown
+  outcome. None of these three codes establishes workload failure.
 - **Retries resubmit.** Kubernetes retries a failed Job pod by starting a new
   pod, which submits a new application. `backoffLimit: 0` avoids duplicate runs
   after an ambiguous failure. To retry only confirmed Spark failures, add a

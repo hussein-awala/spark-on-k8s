@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="b451970035c53b694855516b32aee1d87e628a34">
+    <meta name="documentation-source" content="0ece8f12e7bd23203dd0e3c3f75f0154f48f7e1c">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/b451970035c53b694855516b32aee1d87e628a34"><code>b451970035c5</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/0ece8f12e7bd23203dd0e3c3f75f0154f48f7e1c"><code>0ece8f12e7bd</code></a>.
   
 
           </div>
@@ -1430,6 +1430,17 @@
   
     <nav class="md-nav" aria-label="Lifecycle, retries and cleanup">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choose-node-pools-per-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose node pools per run
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#retries-and-reattachment" class="md-nav__link">
@@ -5707,6 +5718,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#choose-node-pools-per-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose node pools per run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#retries-and-reattachment" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6013,6 +6035,18 @@ annotation and the task labels described below are generated from task identity
 and cannot be overridden by user annotations or labels. Previously literal Jinja
 expressions in these newly templated fields will now be rendered; review existing
 DAGs when upgrading.</p>
+<h3 id="choose-node-pools-per-run">Choose node pools per run<a class="headerlink" href="#choose-node-pools-per-run" title="Permanent link">&para;</a></h3>
+<p>Both <code>SparkOnK8SOperator</code> and <code>SparkSqlOnK8SOperator</code> render the values of
+<code>driver_node_selector</code> and <code>executor_node_selector</code> as inline Jinja templates.
+For example, add these arguments to the task above to keep the driver on a
+fixed pool and select a larger executor pool for a backfill:</p>
+<div class="highlight"><pre><span></span><code><span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">"workload"</span><span class="p">:</span> <span class="s2">"daily"</span><span class="p">},</span>
+<span class="n">driver_node_selector</span><span class="o">=</span><span class="p">{</span><span class="s2">"pool"</span><span class="p">:</span> <span class="s2">"drivers"</span><span class="p">},</span>
+<span class="n">executor_node_selector</span><span class="o">=</span><span class="p">{</span><span class="s2">"pool"</span><span class="p">:</span> <span class="s2">"{{ 'large' if params.workload == 'backfill' else 'standard' }}"</span><span class="p">},</span>
+</code></pre></div>
+<p>Use label keys and values that exist on your nodes. Keys stay literal and
+values stay strings even with native rendering enabled. A retry that reattaches
+to an existing driver leaves its placement unchanged.</p>
 <h3 id="retries-and-reattachment">Retries and reattachment<a class="headerlink" href="#retries-and-reattachment" title="Permanent link">&para;</a></h3>
 <p>Each driver the operator submits carries the reserved <code>spark-on-k8s.io/airflow-task</code>
 ownership annotation and these labels:</p>
@@ -6413,7 +6447,7 @@ each viewer.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 22:31:25 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 19:13:19 UTC">December 30, 2026</span>
   </span>
 
     

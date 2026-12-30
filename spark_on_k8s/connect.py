@@ -65,6 +65,24 @@ def _client_version() -> str | None:
     return __version__ if isinstance(__version__, str) else None
 
 
+def _validate_expected_app_id(expected_app_id: str | None) -> None:
+    if expected_app_id is not None and (
+        not isinstance(expected_app_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", expected_app_id)
+    ):
+        raise ConnectError("expected_app_id must be a valid Spark application identifier")
+
+
+def _checked_app_id(session, expected_app_id: str) -> str:
+    try:
+        app_id = session.conf.get("spark.app.id")
+    except Exception:
+        # The upstream exception can include connection details.
+        raise ConnectError("Could not read the Spark Connect application ID.") from None
+    if app_id != expected_app_id:
+        raise ConnectError("The endpoint is not the expected Spark application")
+    return app_id
+
+
 @dataclass(frozen=True, kw_only=True)
 class ConnectProfile:
     """Connection to an existing Spark Connect service; no cluster is created."""
@@ -151,8 +169,13 @@ class ConnectProfile:
         return url
 
     @contextmanager
-    def session(self):
-        """Create an independent session and attempt release without masking application failure."""
+    def session(self, *, expected_app_id: str | None = None):
+        """Create an independent session and attempt release without masking application failure.
+
+        If supplied, check the remote ``spark.app.id`` against ``expected_app_id`` before
+        yielding the session. This performs an additional RPC at context entry.
+        """
+        _validate_expected_app_id(expected_app_id)
         connection = self.connection_string()
         try:
             from pyspark.sql.connect.session import SparkSession
@@ -167,6 +190,8 @@ class ConnectProfile:
                 "Could not open a Spark Connect session; check endpoint and credentials."
             ) from None
         try:
+            if expected_app_id is not None:
+                _checked_app_id(session, expected_app_id)
             yield session
         except BaseException as original:
             try:
@@ -190,11 +215,7 @@ class ConnectProfile:
         """
         if type(timeout) not in {int, float} or not math.isfinite(timeout) or timeout <= 0:
             raise ConnectError("timeout must be a positive finite number of seconds.")
-        if expected_app_id is not None and (
-            not isinstance(expected_app_id, str)
-            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", expected_app_id)
-        ):
-            raise ConnectError("expected_app_id must be a valid Spark application identifier")
+        _validate_expected_app_id(expected_app_id)
         request = asdict(self)
         if expected_app_id is not None:
             request["expected_app_id"] = expected_app_id
@@ -262,9 +283,7 @@ def _probe_worker():
         # PySpark diagnostics must not corrupt the machine-readable result.
         with redirect_stdout(sys.stderr), profile.session() as session:
             if expected_app_id is not None:
-                app_id = session.conf.get("spark.app.id")
-                if app_id != expected_app_id:
-                    raise ConnectError("The endpoint is not the expected Spark application")
+                app_id = _checked_app_id(session, expected_app_id)
             if session.range(1).count() != 1:
                 raise ConnectError("Spark Connect check returned an unexpected row count.")
             version = session.version

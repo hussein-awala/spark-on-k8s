@@ -167,7 +167,43 @@ def test_session_is_independent_and_always_closed(monkeypatch, fail):
             assert spark is session
     builder.remote.assert_called_once_with("sc://localhost/;use_ssl=false")
     builder.remote.return_value.getOrCreate.assert_not_called()
+    session.conf.get.assert_not_called()
     session.stop.assert_called_once()
+
+
+@pytest.mark.parametrize("actual", ["owned-server", "wrong-server", None, RuntimeError("PRIVATE_RPC")])
+def test_session_checks_identity_before_yield_and_releases_on_failure(monkeypatch, actual):
+    session = MagicMock()
+    session.conf.get.side_effect = [actual]
+    builder = MagicMock()
+    builder.remote.return_value.create.return_value = session
+    monkeypatch.setitem(
+        sys.modules,
+        "pyspark.sql.connect.session",
+        SimpleNamespace(SparkSession=SimpleNamespace(builder=builder)),
+    )
+    profile = ConnectProfile(endpoint="sc://localhost", tls=False)
+    if actual == "owned-server":
+        with profile.session(expected_app_id="owned-server") as spark:
+            assert spark is session
+            session.conf.get.assert_called_once_with("spark.app.id")
+    else:
+        session.stop.side_effect = RuntimeError("PRIVATE_RELEASE")
+        with pytest.raises(ConnectError, match="application") as error:
+            with profile.session(expected_app_id="owned-server"):
+                pytest.fail("The session must be verified before running user code")
+        assert "wrong-server" not in str(error.value)
+        assert "PRIVATE" not in str(error.value)
+        assert "release also failed" in error.value.__notes__[0]
+    session.stop.assert_called_once()
+
+
+def test_session_validates_expected_app_id_before_connecting():
+    with patch.object(ConnectProfile, "connection_string") as build_uri:
+        with pytest.raises(ConnectError, match="expected_app_id"):
+            with ConnectProfile(endpoint="sc://localhost").session(expected_app_id=""):
+                pytest.fail("An empty application ID must not disable verification")
+    build_uri.assert_not_called()
 
 
 @pytest.mark.parametrize("client", [{}, {"client_version": None}])
@@ -212,6 +248,31 @@ def test_cli_reports_timeout_as_json(tmp_path):
         result = CliRunner().invoke(connect_cli, ["check", str(file), "--output", "json"])
     assert result.exit_code == 5
     assert json.loads(result.stdout)["status"] == "error"
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+@pytest.mark.parametrize("actual", ["owned-server", "wrong-server"])
+def test_cli_check_requires_and_reports_the_expected_app_id(tmp_path, output, actual):
+    file = tmp_path / "connect.toml"
+    file.write_text('[profiles.default]\nendpoint="sc://localhost"\ntls=false\n')
+    payload = {"schema_version": 1, "status": "ok", "spark_version": "4.3.0", "app_id": actual}
+    with patch(
+        "spark_on_k8s.connect.subprocess.run",
+        return_value=SimpleNamespace(returncode=0, stdout=json.dumps(payload)),
+    ) as run:
+        result = CliRunner().invoke(
+            connect_cli, ["check", str(file), "--expected-app-id", "owned-server", "--output", output]
+        )
+    assert json.loads(run.call_args.kwargs["input"])["expected_app_id"] == "owned-server"
+    success = actual == "owned-server"
+    assert result.exit_code == (0 if success else 1), result.output
+    assert "wrong-server" not in result.output
+    if output == "json":
+        document = json.loads(result.stdout)
+        assert document.get("app_id") == ("owned-server" if success else None)
+        assert document["status"] == ("ok" if success else "error")
+    else:
+        assert ("Verified Spark application owned-server." in result.stdout) == success
 
 
 @pytest.mark.parametrize(

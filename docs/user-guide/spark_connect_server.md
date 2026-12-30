@@ -121,6 +121,9 @@ account; your local notebook's filesystem is not automatically available there.
 
 ## Python SDK
 
+The [application ID check](spark_connect.md#check-the-application-behind-a-tunnel)
+on session entry requires a client that supports `session(expected_app_id=...)`.
+
 ```python
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.connect import ConnectProfile
@@ -146,7 +149,7 @@ print(server.to_dict())  # Persist this identity before waiting.
 # After establishing a tunnel to server.service_name:
 profile = ConnectProfile(endpoint="sc://127.0.0.1:15002", tls=False)
 client.wait_connect_server_ready(server, profile=profile, timeout=120)
-with profile.session() as spark:
+with profile.session(expected_app_id=server.run.app_id) as spark:
     assert spark.range(10).count() == 10
 ```
 

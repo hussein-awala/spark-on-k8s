@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from spark_on_k8s.connect import ConnectProfile
+from spark_on_k8s.connect import ConnectError, ConnectProfile
 
 
 def main():
@@ -72,10 +72,15 @@ def main():
                     assert first.range(10).groupBy().sum("id").first()[0] == 45
                     assert first.range(3).toPandas()["id"].tolist() == [0, 1, 2]
                     first.range(1).createOrReplaceTempView("private_view")
-                    with profile.session() as second:
+                    with profile.session(expected_app_id=first.conf.get("spark.app.id")) as second:
                         assert not second.catalog.tableExists("private_view")
                         assert second.sql("SELECT 2 AS value").first().value == 2
                     assert first.range(3).count() == 3
+                try:
+                    with profile.session(expected_app_id="different-application"):
+                        raise AssertionError("Mismatched application yielded a session")
+                except ConnectError as error:
+                    assert "not the expected Spark application" in str(error)
                 # Closing the client's sessions leaves the shared server usable.
                 assert profile.probe(timeout=30)["status"] == "ok"
                 with socket.socket() as unused:

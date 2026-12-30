@@ -81,6 +81,46 @@ use Kubernetes. A failure has `status: "error"`, `spark_version: null`,
 }
 ```
 
+### Check the application behind a tunnel
+
+A port forward can reconnect to a different driver. If you have a
+[Connect server receipt](spark_connect_server.md), use its `server.run.app_id`
+to check the endpoint before running a query. These options are available in
+the [current source](installation.md) and may be absent from older releases.
+
+```bash
+app_id=$(jq -er '.server.run.app_id' connect-server.json)
+spark-on-k8s connect check connect.toml --profile local --expected-app-id "$app_id" --output json
+```
+
+The check reads `spark.app.id` before the test query. A match adds `app_id` to
+the successful JSON result. A mismatch or unreadable ID fails the check with
+exit code 1. The usual timeout still applies. Without the option, the command
+skips the ID lookup and leaves the result unchanged.
+
+The tunnel can change after the probe. In a notebook, use the saved CLI
+receipt to check again when opening your own session.
+
+```python
+import json
+from pathlib import Path
+
+from spark_on_k8s.connect import ConnectProfile
+from spark_on_k8s.connect_server import ConnectServerHandle
+
+receipt = json.loads(Path("connect-server.json").read_text())
+server = ConnectServerHandle.from_dict(receipt["server"])
+profile = ConnectProfile.from_file("connect.toml", profile="local")
+with profile.session(expected_app_id=server.run.app_id) as spark:
+    spark.range(5).show()
+```
+
+The session reads the ID once at entry. If verification fails, it attempts to
+release the session and raises `ConnectError` before your code runs. This check
+uses the client's normal RPC timing. For a bounded preflight use
+`profile.probe(timeout=15, expected_app_id=server.run.app_id)`. The ID is
+reported by the server, so keep using your normal transport authentication.
+
 ### Client and server versions
 
 A Spark Connect client of a different release can pass a tiny query and then fail

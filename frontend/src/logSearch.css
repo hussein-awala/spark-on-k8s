@@ -1,0 +1,40 @@
+.spark-console .log-matches,
+.spark-console .log-match-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spark-console .log-matches {
+  justify-content: space-between;
+  padding: 8px 17px;
+  background: #262d23;
+  color: #c9d5be;
+  font-size: 12px;
+  border-bottom: 1px solid #3c4436;
+  font-variant-numeric: tabular-nums;
+}
+.spark-console .log-match-controls {
+  margin-left: auto;
+}
+.spark-console .log-match-controls button {
+  display: grid;
+  place-items: center;
+  background: #30392b;
+  border: 1px solid #526148;
+  border-radius: 5px;
+  width: 32px;
+  height: 32px;
+  color: inherit;
+}
+.spark-console .log-match-controls button:hover:enabled {
+  color: #f5bf8d;
+  border-color: currentColor;
+}
+.spark-console .log-match-controls svg {
+  transform: rotate(90deg);
+}
+.spark-console .log-text mark {
+  color: #222720;
+  background: #f5bf8d;
+}

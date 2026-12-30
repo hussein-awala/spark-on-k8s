@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusBadge } from "./Applications";
-import { checkResponse, consolePath, errorMessage } from "./client";
+import {
+  checkResponse,
+  consolePath,
+  driverHeaders,
+  errorMessage,
+  runPath,
+} from "./client";
 import { Dialog } from "./Dialog";
 import { Icon } from "./icons";
+import { SnapshotAge } from "./SnapshotAge";
 import type { ConsoleConfig } from "./types";
 import "./connect.css";
 
@@ -486,16 +493,27 @@ function ServerDialog({
   close: () => void;
   onDeleted: (message: string) => void;
 }) {
+  // Keep the selected receipt for retries, but only a successful inspection
+  // can enable driver navigation or deletion.
+  const [receipt, setReceipt] = useState("");
   const [verified, setVerified] = useState<{
-    receipt: string;
+    fetchedAt: Date;
     observation: Observation;
   } | null>(null);
+  const inspection = useRef<AbortController | null>(null);
+  useEffect(() => () => inspection.current?.abort(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [typed, setTyped] = useState("");
   const { namespace, app_id: id } = server;
   const observation = verified?.observation;
+  const canDelete =
+    allowDelete && observation && !observation.missing.includes("driver");
+  const canViewRun =
+    observation &&
+    !observation.missing.length &&
+    (observation.status === "running" || observation.status === "starting");
   const path =
     apiPath +
     "/" +
@@ -503,7 +521,8 @@ function ServerDialog({
     "/" +
     encodeURIComponent(id);
 
-  async function send(receipt: string, deleting: boolean) {
+  async function send(body: string, deleting: boolean, signal?: AbortSignal) {
+    const timeout = AbortSignal.timeout(30000);
     const response = await checkResponse(
       await fetch(
         consolePath(config.basePath, path + (deleting ? "" : "/status")),
@@ -511,31 +530,57 @@ function ServerDialog({
           method: deleting ? "DELETE" : "POST",
           credentials: "same-origin",
           redirect: "error",
-          signal: AbortSignal.timeout(30000),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           headers: {
             "Content-Type": "application/json",
-            "X-Spark-Driver-Uid": server.driver_uid,
+            ...driverHeaders(server.driver_uid),
             ...(deleting ? { "X-Spark-Confirm-Delete": id } : {}),
           },
-          body: receipt,
+          body,
         },
       ),
     );
     return response.json();
   }
 
-  async function inspect(file: File) {
+  async function inspect(file?: File) {
+    if (busy || (!file && !receipt)) return;
+    const controller = new AbortController();
+    inspection.current = controller;
     setError("");
     setBusy(true);
+    setConfirm(false);
+    setTyped("");
     setVerified(null);
+    if (file) setReceipt("");
     try {
-      const receipt = await readReceipt(file, server);
-      const result: Observation = await send(receipt, false);
+      const selected = file ? await readReceipt(file, server) : receipt;
+      if (controller.signal.aborted) return;
+      setReceipt(selected);
+      const result: Observation = await send(
+        selected,
+        false,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       if (
         !Array.isArray(result?.missing) ||
-        typeof result.status !== "string" ||
+        ![
+          "running",
+          "starting",
+          "deleting",
+          "terminated",
+          "unknown",
+          "missing",
+        ].includes(result.status) ||
+        (result.status === "missing") !== Boolean(result.missing.length) ||
         typeof result.endpoint !== "string" ||
-        result.missing.some((name) => typeof name !== "string") ||
+        (result.driver_reason != null &&
+          typeof result.driver_reason !== "string") ||
+        result.missing.some(
+          (name) =>
+            !["driver", "driver_service", "connect_service"].includes(name),
+        ) ||
         (result.activity != null &&
           ![
             result.activity.active_sessions,
@@ -543,19 +588,20 @@ function ServerDialog({
           ].every((count) => Number.isSafeInteger(count) && count >= 0))
       )
         throw new Error("Invalid server status. Verify the receipt again.");
-      setVerified({ receipt, observation: result });
+      setVerified({ fetchedAt: new Date(), observation: result });
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (!controller.signal.aborted) setError(errorMessage(failure));
     } finally {
-      setBusy(false);
+      inspection.current = null;
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
   async function remove() {
-    if (!verified || !allowDelete || typed !== id || busy) return;
+    if (!canDelete || !receipt || !confirm || typed !== id || busy) return;
     setBusy(true);
     try {
-      const result = await send(verified.receipt, true);
+      const result = await send(receipt, true);
       if (result.status === "absent") onDeleted(`${id} is already absent.`);
       else if (result.status === "deletion_requested")
         onDeleted(
@@ -578,7 +624,7 @@ function ServerDialog({
     <Dialog
       title={confirm ? "Delete Connect server?" : server.name || id}
       onClose={() => {
-        if (!busy) close();
+        if (!busy || !confirm) close();
       }}
       className="connect-dialog"
     >
@@ -635,6 +681,27 @@ function ServerDialog({
           {confirm ? "Requesting deletion…" : "Verifying receipt…"}
         </p>
       )}
+      {receipt && (
+        <div className="connect-verification">
+          <button
+            className="button button-secondary button-small"
+            disabled={busy}
+            onClick={() => void inspect()}
+          >
+            <Icon name="refresh" /> Recheck receipt
+          </button>
+          {verified && (
+            <span className="muted">
+              <SnapshotAge label="Status" fetchedAt={verified.fetchedAt} />
+            </span>
+          )}
+          {!confirm && canViewRun && (
+            <a className="text-link" href={runPath(config, server)}>
+              View this run <Icon name="arrow" />
+            </a>
+          )}
+        </div>
+      )}
       {observation && (
         <>
           {observation.missing.length ? (
@@ -668,9 +735,7 @@ function ServerDialog({
               readiness unchecked
             </p>
           )}
-          {allowDelete &&
-            verified &&
-            !observation.missing.includes("driver") &&
+          {canDelete &&
             (confirm ? (
               <>
                 <label className="connect-input">

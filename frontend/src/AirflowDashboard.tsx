@@ -107,15 +107,94 @@ const pageStatuses = [
 ] as const;
 type PageStatus = (typeof pageStatuses)[number];
 
+const mismatchDescription =
+  "Airflow succeeded but Spark failed, or Airflow failed and Spark reported Pending, Running or Succeeded.";
+
+function isMismatch(row: Attempt, app?: ConsoleApplication | null) {
+  // A submit-only task can succeed before Spark starts. Never infer a
+  // mismatch from a missing snapshot or a saved history identifier.
+  if (app?.source !== "kubernetes") return false;
+  return (
+    (row.state === "success" && app.status === "Failed") ||
+    (row.state === "failed" &&
+      ["Pending", "Running", "Succeeded"].includes(app.status))
+  );
+}
+
+type PageOrder = "newest" | "driver_cpu_request" | "driver_memory_request";
+const decimalPowers: Record<string, number> = {
+  n: -9,
+  u: -6,
+  m: -3,
+  k: 3,
+  M: 6,
+  G: 9,
+  T: 12,
+  P: 15,
+  E: 18,
+};
+
+// Compare Kubernetes quantities in nanounits without losing precision on
+// large memory requests or changing the order of equivalent SI spellings.
+function requestSize(value?: string | null): bigint | null {
+  if (!value || value.length > 64) return null;
+  const match =
+    /^\+?(\d+(?:\.\d*)?|\.\d+)([numkMGTPE]|[KMGTPE]i|[eE][+-]?\d+)?$/.exec(
+      value,
+    );
+  if (!match) return null;
+  const [, amount, suffix = ""] = match;
+  const [whole, fraction = ""] = amount.split(".");
+  let units = BigInt(whole + fraction);
+  let scale = 9 - fraction.length;
+  if (suffix.endsWith("i")) {
+    units *= 1024n ** BigInt("KMGTPE".indexOf(suffix[0]) + 1);
+  } else if (suffix) {
+    scale += decimalPowers[suffix] ?? Number(suffix.slice(1));
+  }
+  // Avoid exponent expansion for values outside the supported range.
+  if (Math.abs(scale) > 64) return null;
+  const factor = 10n ** BigInt(Math.abs(scale));
+  if (scale < 0 && units % factor !== 0n) return null;
+  const result = scale < 0 ? units / factor : units * factor;
+  return result <= (2n ** 63n - 1n) * 1_000_000_000n ? result : null;
+}
+
+function orderPage(
+  rows: Attempt[],
+  apps: Record<string, ConsoleApplication | null>,
+  order: PageOrder,
+) {
+  const unranked = new Set<string>();
+  if (order === "newest") return { sorted: rows, unranked };
+  const ranked = rows.map((row) => {
+    const size = requestSize(apps[row.id]?.[order]);
+    if (size === null) unranked.add(row.id);
+    return { row, size };
+  });
+  // A stable sort preserves newest-first order for ties and missing values.
+  ranked.sort(({ size: a }, { size: b }) => {
+    if (a === b) return 0;
+    if (a === null) return 1;
+    return b === null || a > b ? -1 : 1;
+  });
+  return {
+    sorted: ranked.map(({ row }) => row),
+    unranked,
+  };
+}
+
 function filterPage(
   rows: Attempt[],
   apps: Record<string, ConsoleApplication | null>,
   text: string,
   status: PageStatus,
+  mismatchesOnly: boolean,
 ) {
   const search = text.trim().toLowerCase();
   const counts = new Map<string, number>();
   let checking = 0;
+  let mismatches = 0;
   const visible: Attempt[] = [];
   for (const row of rows) {
     const app = apps[row.id];
@@ -136,12 +215,16 @@ function filterPage(
       ].some((value) => value?.toLowerCase().includes(search))
     )
       continue;
-    counts.set("All", (counts.get("All") ?? 0) + 1);
     const current = app === null ? "Unavailable" : app?.status;
+    const matchesStatus = status === "All" || status === current;
+    const mismatch = isMismatch(row, app);
+    if (mismatch && matchesStatus) mismatches++;
+    if (mismatchesOnly && !mismatch) continue;
+    counts.set("All", (counts.get("All") ?? 0) + 1);
     if (current) counts.set(current, (counts.get(current) ?? 0) + 1);
-    if (status === "All" || status === current) visible.push(row);
+    if (matchesStatus) visible.push(row);
   }
-  return { visible, counts, checking };
+  return { visible, counts, checking, mismatches };
 }
 
 function SparkState({ app }: { app: ConsoleApplication | null | undefined }) {
@@ -185,6 +268,8 @@ export function AirflowDashboard({
   const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<PageStatus>("All");
+  const [mismatchesOnly, setMismatchesOnly] = useState(false);
+  const [order, setOrder] = useState<PageOrder>("newest");
   const [revision, setRevision] = useState(0);
   const [cursors, setCursors] = useState<string[]>([]);
   const endpoint = new URL("api/dashboard", base);
@@ -213,14 +298,23 @@ export function AirflowDashboard({
         )}
       </>
     );
-  const { visible, counts, checking } = filterPage(
+  const { visible, counts, checking, mismatches } = filterPage(
     page?.items ?? [],
     apps,
     search,
     status,
+    mismatchesOnly,
+  );
+  // Avoid reshuffling Open buttons as individual snapshot reads complete.
+  const { sorted, unranked } = orderPage(
+    visible,
+    apps,
+    checking ? "newest" : order,
   );
 
   function resetPageFilters() {
+    setMismatchesOnly(false);
+    setOrder("newest");
     setStatus("All");
     setSearch("");
   }
@@ -317,11 +411,25 @@ export function AirflowDashboard({
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
+              <select
+                aria-label="Sort this page"
+                value={order}
+                onChange={(event) => setOrder(event.target.value as PageOrder)}
+              >
+                <option value="newest">Newest first</option>
+                <option value="driver_cpu_request">Largest CPU request</option>
+                <option value="driver_memory_request">
+                  Largest memory request
+                </option>
+              </select>
               <span role="status" className="muted">
                 Showing {visible.length} of {page.items.length}
                 {checking > 0 && ` · Checking ${checking}`}
               </span>
-              {(search || status !== "All") && (
+              {(search ||
+                status !== "All" ||
+                mismatchesOnly ||
+                order !== "newest") && (
                 <button
                   type="button"
                   className="button button-small button-secondary"
@@ -352,7 +460,29 @@ export function AirflowDashboard({
                   <span>{counts.get(choice) ?? 0}</span>
                 </button>
               ))}
+              <label className="task-mismatch" title={mismatchDescription}>
+                <input
+                  type="checkbox"
+                  checked={mismatchesOnly}
+                  aria-description={mismatchDescription}
+                  onChange={(event) => setMismatchesOnly(event.target.checked)}
+                />
+                Mismatches only ({mismatches})
+              </label>
             </div>
+            {mismatchesOnly && (
+              <p className="task-filter-note">{mismatchDescription}</p>
+            )}
+            {order !== "newest" && checking > 0 && (
+              <p className="task-filter-note">
+                Sorting after all driver checks finish.
+              </p>
+            )}
+            {unranked.size > 0 && (
+              <p className="task-filter-note">
+                {unranked.size} missing or unrecognized · shown last.
+              </p>
+            )}
           </section>
         )}
         {error ? (
@@ -371,7 +501,7 @@ export function AirflowDashboard({
           </p>
         ) : (
           <ol className="task-list" aria-label="Spark attempts">
-            {visible.map((row) => {
+            {sorted.map((row) => {
               const app = apps[row.id];
               return (
                 <li key={row.id}>
@@ -404,6 +534,12 @@ export function AirflowDashboard({
                   <div>
                     <span className="task-label">Driver requests</span>
                     <DriverRequests app={app} />
+                    {order !== "newest" && unranked.has(row.id) && (
+                      <span className="task-meta">
+                        {order === "driver_cpu_request" ? "CPU" : "Memory"}{" "}
+                        {app?.[order] ? "unrecognized" : "unavailable"}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"

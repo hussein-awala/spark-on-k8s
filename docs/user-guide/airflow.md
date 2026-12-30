@@ -574,9 +574,23 @@ Select a status to narrow the list further. For example, choose **Failed** to
 find failed drivers even when their Airflow tasks succeeded. Lookups still in
 progress appear under **All** and count toward a status only when they finish.
 
+Choose **Mismatches only** to review two situations. Airflow marked a task
+successful but Spark failed, or Airflow marked it failed and Spark reported
+Pending, Running or Succeeded. The count uses your current search and Spark status.
+Only confirmed driver states qualify. A successful submission followed by a
+running driver is normal for tasks that submit without waiting.
+
+Choose **Largest CPU request** or **Largest memory request** to rank the
+visible attempts by driver requests. This compares Kubernetes quantities, so
+`1Gi` and `1024Mi` tie. It measures requested capacity, excluding executors
+and actual usage. Sorting waits for the page's lookups to finish. Missing
+or unrecognized quantities appear last, below zero requests. Ties keep the
+original newest-first order.
+
 These controls work locally on the current page. They stay active when you
 page through attempts or return from a task. **Reset page filters** clears the
-search and Spark status while keeping the selected DAG and Airflow state.
+search, status and mismatch filters and restores newest first. It keeps the
+selected DAG and Airflow state.
 
 Use **Refresh** to update the page or **Open** to inspect the exact attempt
 in the task console, including its diagnostics, logs and history when available.

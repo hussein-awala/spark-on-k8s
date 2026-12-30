@@ -1050,6 +1050,134 @@ test("dashboard filters Spark status and partial identifiers locally, independen
   await expect(rows).toHaveCount(4);
 });
 
+test("dashboard compares confirmed driver states with final Airflow outcomes", async ({
+  page,
+}) => {
+  const cases = [
+    ["success", "Failed"],
+    ["failed", "Pending"],
+    ["failed", "Running"],
+    ["failed", "Succeeded"],
+    ["success", "Running"],
+    ["failed", "Unknown"],
+    ["failed", "Unavailable"],
+    ["failed", "Failed"],
+    ["up_for_retry", "Running"],
+    ["success", "Succeeded"],
+  ];
+  const items = cases.map(([state], index) => ({
+    ...attempt,
+    state,
+    id: String(index),
+    task_id: `task-${index}`,
+  }));
+  const requests = await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        await route.fulfill({ json: { items, has_more: false } });
+      } else if (url.pathname.endsWith("/application")) {
+        const index = Number(url.searchParams.get("task_id")!.slice(5));
+        const status = cases[index][1];
+        if (status === "Unavailable") await route.fulfill({ status: 404 });
+        else
+          await route.fulfill({
+            json: application({
+              status,
+              source: status === "Unknown" ? "history" : "kubernetes",
+            }),
+          });
+      } else return false;
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(page.getByRole("status")).toHaveText("Showing 10 of 10");
+  const checkbox = page.getByRole("checkbox", { name: /Mismatches only/ });
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.getByText("Mismatches only (4)")).toBeVisible();
+  await checkbox.press("Space");
+  await expect(
+    page.getByText(/Airflow succeeded but Spark failed/),
+  ).toBeVisible();
+  const rows = page.getByRole("listitem");
+  await expect(rows).toHaveCount(4);
+  await expect(rows).toContainText(["task-0", "task-1", "task-2", "task-3"]);
+  await page.getByRole("button", { name: "Running 1" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("task-2");
+  await page.getByRole("button", { name: "Reset page filters" }).click();
+  await expect(checkbox).not.toBeChecked();
+  await expect(rows).toHaveCount(10);
+  expect(requests).toHaveLength(11);
+});
+
+test("dashboard ranks requested capacity on this page and preserves the server cursor", async ({
+  page,
+}) => {
+  const quantities = [
+    ["750m", "1024Mi"],
+    ["1e-1", "1G"],
+    ["1", "1Gi"],
+    ["-1", "-1"],
+    ["invalid", "2GiB"],
+    [null, null],
+    ["0", "0"],
+    ["2", "1.5Gi"],
+    ["1e9999", "8Ei"],
+    ["1000m", "1073741824"],
+  ];
+  const items = quantities.map((_, index) => ({
+    ...attempt,
+    id: String(index),
+    task_id: `task-${index}`,
+  }));
+  const requests = await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        const older = url.searchParams.has("before");
+        await route.fulfill({
+          json: { items: older ? [] : items, has_more: !older },
+        });
+      } else if (url.pathname.endsWith("/application")) {
+        const index = Number(url.searchParams.get("task_id")!.slice(5));
+        const [driver_cpu_request, driver_memory_request] = quantities[index];
+        await route.fulfill({
+          json: application({ driver_cpu_request, driver_memory_request }),
+        });
+      } else return false;
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(page.getByRole("status")).toHaveText("Showing 10 of 10");
+  const order = page.getByRole("combobox", { name: "Sort this page" });
+  const rows = page.getByRole("listitem");
+  const names = (...indices: number[]) =>
+    indices.map((index) => `task-${index}`);
+  await order.selectOption({ label: "Largest CPU request" });
+  await expect(page.getByText(/4 missing or unrecognized/)).toBeVisible();
+  await expect(rows).toContainText(names(7, 2, 9, 0, 1, 6, 3, 4, 5, 8));
+  await expect(rows.nth(6)).toContainText("CPU unrecognized");
+  await expect(rows.nth(8)).toContainText("CPU unavailable");
+  await order.selectOption({ label: "Largest memory request" });
+  await expect(rows).toContainText(names(7, 0, 2, 9, 1, 6, 3, 4, 5, 8));
+  await page.getByRole("button", { name: "Reset page filters" }).click();
+  await expect(order).toHaveValue("newest");
+  await expect(rows).toContainText(names(0, 1, 2, 3, 4, 5, 6, 7, 8, 9));
+  await order.selectOption({ label: "Largest CPU request" });
+  expect(requests).toHaveLength(11);
+  await page.getByRole("button", { name: "Older" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "No Spark attempts found",
+  );
+  expect(queryOf(requests.at(-1)!)).toEqual({
+    before: attempt.start_date,
+    before_id: "9",
+  });
+});
+
 test("dashboard keeps in-flight lookups separate from unknown and unavailable results", async ({
   page,
 }) => {
@@ -1072,6 +1200,15 @@ test("dashboard keeps in-flight lookups separate from unknown and unavailable re
   await expect(page.getByRole("button", { name: "Unknown 0" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Unavailable 0" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Mismatches only (0)" }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Sort this page" })
+    .selectOption({ label: "Largest CPU request" });
+  await expect(
+    page.getByText("Sorting after all driver checks finish."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Running 0" }).click();
   await expect(

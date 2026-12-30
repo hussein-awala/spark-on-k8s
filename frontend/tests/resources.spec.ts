@@ -79,7 +79,7 @@ test("resource reads are opt-in, scoped, and show observed requests and partial 
   await expect(panel.getByText("3 (1/2)")).toBeVisible();
   await expect(panel.getByText("1.5 (1/2)")).toBeVisible();
   await expect(panel.getByText("2.5 / 2")).toBeVisible();
-  await expect(panel.getByText("125% · Limit 4")).toBeVisible();
+  await expect(panel.getByText("125% of request · Limit 4")).toBeVisible();
   await expect(panel.getByText(/15s window/)).toBeVisible();
   await expect(panel.getByText("Executor · sales-exec-1")).toBeVisible();
   await expect(panel.getByText("spark · OOMKilled (exit 137)")).toBeVisible();
@@ -257,4 +257,182 @@ test("incomplete or unavailable request-hours never imply a zero bill", async ({
   await expect(panel.locator("output")).toHaveText(
     "Cost unavailable for the selected rates.",
   );
+});
+
+const executor = {
+  ...pod,
+  role: "executor",
+  name: "multi",
+  uid: "multi",
+  restarts: 4,
+};
+const outliers = [
+  pod,
+  snapshot.pods[1],
+  {
+    ...executor,
+    containers: [
+      { ...container, usage: { cpu_cores: 2, memory_mib: 800 } },
+      {
+        ...container,
+        name: "sidecar",
+        limits: { cpu_cores: 2, memory_mib: 100 },
+        usage: { cpu_cores: 1.5, memory_mib: 90 },
+      },
+    ],
+  },
+  {
+    ...executor,
+    name: "partial",
+    uid: "partial",
+    restarts: null,
+    containers: [
+      {
+        ...container,
+        limits: { cpu_cores: 2, memory_mib: null },
+        usage: { cpu_cores: 2, memory_mib: 8192 },
+      },
+      {
+        ...container,
+        name: "sidecar",
+        limits: { cpu_cores: 2, memory_mib: 0 },
+        usage: { cpu_cores: null, memory_mib: 1 },
+      },
+    ],
+  },
+  {
+    ...executor,
+    name: "idle",
+    uid: "idle",
+    restarts: 0,
+    containers: [{ ...container, usage: { cpu_cores: 0, memory_mib: 0 } }],
+  },
+];
+
+test("pod filters intersect search, distinguish node assignment and leave full estimates intact", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  let reads = 0;
+  const waiting = {
+    ...executor,
+    phase: "Pending",
+    sampled_at: null,
+    window_seconds: null,
+    restarts: null,
+    containers: [{ ...container, usage: null, attempt_hours: null }],
+  };
+  await page.route(endpoint, (route) => {
+    reads++;
+    return route.fulfill({
+      json: {
+        ...snapshot,
+        pods: [
+          ...outliers,
+          { ...waiting, name: "waiting", uid: "waiting", node: null },
+          { ...waiting, name: "assigned", uid: "assigned" },
+        ],
+      },
+    });
+  });
+  const panel = await showDetails(page);
+  await panel.getByRole("button", { name: "Resources and executors" }).click();
+  await panel.getByText("Estimate cost", { exact: true }).click();
+  await panel.getByLabel("Rate per CPU core-hour").fill("1");
+  await panel.getByLabel("Rate per GiB-hour").fill("2");
+  const estimate = panel.locator("output");
+  await expect(estimate).toContainText("Partial cost estimate · 36");
+  const issue = panel.getByRole("combobox", { name: "Pod filter" });
+  const cards = panel.getByRole("article").getByRole("heading");
+  await issue.selectOption("Memory ≥ 90% of limit");
+  await expect(panel.getByText(/sidecar · 90% of memory limit/)).toBeVisible();
+  await expect(cards).toHaveText([
+    "Driver · report-1-driver",
+    "Executor · multi",
+  ]);
+  await issue.selectOption("CPU over request");
+  await expect(cards).toHaveText(["Driver · report-1-driver"]);
+  await issue.selectOption("Memory kills");
+  await expect(cards).toHaveText(["Executor · sales-exec-1"]);
+  await issue.selectOption("Awaiting a node");
+  await expect(cards).toHaveText(["Executor · waiting"]);
+  await expect(panel.getByText(/scheduler events/)).toBeVisible();
+  await issue.selectOption("Missing usage");
+  await expect(cards).toHaveText(["Executor · partial"]);
+  await issue.selectOption("Restarted");
+  await expect(cards).toHaveText([
+    "Executor · sales-exec-1",
+    "Executor · multi",
+  ]);
+  const search = panel.getByRole("searchbox");
+  await search.fill("multi");
+  await expect(cards).toHaveText(["Executor · multi"]);
+  await issue.selectOption("Failed");
+  await expect(panel.getByText(/0 of 7 pods match/)).toBeVisible();
+  await search.clear();
+  await expect(cards).toHaveText(["Executor · sales-exec-1"]);
+  await expect(estimate).toContainText("Partial cost estimate · 36");
+  await expect(panel.getByText("18 (6/9)")).toBeVisible();
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  expect(reads).toBe(1);
+});
+
+test("sort pods by worst container pressure, measured total CPU and restarts, keeping zeros before missing values", async ({
+  page,
+}) => {
+  await page.route(endpoint, (route) =>
+    route.fulfill({ json: { ...snapshot, pods: outliers } }),
+  );
+  const panel = await showDetails(page);
+  await panel.getByRole("button", { name: "Resources and executors" }).click();
+  const order = panel.getByRole("combobox", { name: "Sort pods" });
+  const titles = panel.getByRole("article").getByRole("heading");
+  const original = [
+    "Driver · report-1-driver",
+    "Executor · sales-exec-1",
+    "Executor · multi",
+    "Executor · partial",
+    "Executor · idle",
+  ];
+  await expect(titles).toHaveText(original);
+  await order.selectOption("memory");
+  await expect(titles).toHaveText([
+    original[0],
+    original[2],
+    original[4],
+    original[1],
+    original[3],
+  ]);
+  await expect(panel.getByText(/sidecar · 90% of memory limit/)).toBeVisible();
+  await expect(panel.getByText("Memory pressure unavailable")).toHaveCount(2);
+  await order.selectOption("cpu");
+  await expect(titles).toHaveText([
+    original[2],
+    original[0],
+    original[4],
+    original[1],
+    original[3],
+  ]);
+  await expect(panel.getByText("Total CPU · 3.5 cores")).toBeVisible();
+  await expect(panel.getByText("Total CPU · 0 cores")).toBeVisible();
+  await expect(panel.getByText("Total CPU unavailable")).toHaveCount(2);
+  await order.selectOption("restarts");
+  await expect(titles).toHaveText([
+    original[2],
+    original[1],
+    original[0],
+    original[4],
+    original[3],
+  ]);
+  await panel
+    .getByRole("combobox", { name: "Pod filter" })
+    .selectOption("Restarted");
+  await expect(titles).toHaveText([original[2], original[1]]);
+  await panel
+    .getByRole("combobox", { name: "Pod filter" })
+    .selectOption("All pods");
+  await order.selectOption("snapshot");
+  await expect(titles).toHaveText(original);
 });

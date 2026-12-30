@@ -144,25 +144,50 @@ function Cost({
   );
 }
 
-function Sizing({ pods, incomplete }: Pick<Snapshot, "pods" | "incomplete">) {
-  const containers = pods.flatMap((pod) => pod.containers);
-  const cpu = hours(containers, "cpu_cores");
-  const memory = hours(containers, "memory_mib", 1024);
-  const oom = pods.some((pod) =>
-    pod.reasons.some((reason) => reason.includes("OOMKilled")),
-  );
-  const nearLimit = containers.some(
-    ({ usage, limits }) =>
-      usage?.memory_mib != null &&
-      !!limits.memory_mib &&
-      usage.memory_mib >= limits.memory_mib * 0.9,
-  );
-  const exceedsCpu = containers.some(
+function memoryPressure(pod: Pod) {
+  let highest: { fraction: number; name: string } | null = null;
+  for (const { usage, limits, name } of pod.containers) {
+    if (usage?.memory_mib == null || !limits.memory_mib) continue;
+    const fraction = usage.memory_mib / limits.memory_mib;
+    if (!highest || fraction > highest.fraction) highest = { fraction, name };
+  }
+  return highest;
+}
+
+function usedCores(pod: Pod) {
+  let total = 0;
+  for (const { usage } of pod.containers) {
+    if (usage?.cpu_cores == null) return null;
+    total += usage.cpu_cores;
+  }
+  return pod.containers.length ? total : null;
+}
+
+function nearMemoryLimit(pod: Pod) {
+  const high = memoryPressure(pod);
+  return high != null && high.fraction >= 0.9;
+}
+
+function memoryKill(pod: Pod) {
+  return pod.reasons.some((reason) => reason.includes("OOMKilled"));
+}
+
+function overCpuRequest(pod: Pod) {
+  return pod.containers.some(
     ({ usage, requests }) =>
       usage?.cpu_cores != null &&
       !!requests.cpu_cores &&
       usage.cpu_cores > requests.cpu_cores,
   );
+}
+
+function Sizing({ pods, incomplete }: Pick<Snapshot, "pods" | "incomplete">) {
+  const containers = pods.flatMap((pod) => pod.containers);
+  const cpu = hours(containers, "cpu_cores");
+  const memory = hours(containers, "memory_mib", 1024);
+  const oom = pods.some(memoryKill);
+  const nearLimit = pods.some(nearMemoryLimit);
+  const exceedsCpu = pods.some(overCpuRequest);
   const low = containers.some(
     ({ usage, requests }) =>
       usage?.cpu_cores != null &&
@@ -252,14 +277,72 @@ function Comparison({
         )}
       </div>
       <span className="muted">
-        {percent == null ? "" : `${number.format(percent)}% · `}Limit{" "}
+        {percent == null ? "" : `${number.format(percent)}% of request · `}Limit{" "}
         {limit == null ? "—" : number.format(limit)}
       </span>
     </div>
   );
 }
 
-function PodDetails({ pod }: { pod: Pod }) {
+const podFilters = [
+  { label: "All pods", matches: () => true },
+  { label: "Memory ≥ 90% of limit", matches: nearMemoryLimit },
+  { label: "Memory kills", matches: memoryKill },
+  { label: "CPU over request", matches: overCpuRequest },
+  {
+    label: "Awaiting a node",
+    matches: (pod: Pod) => pod.phase === "Pending" && !pod.node,
+    hint: "These pending pods have no assigned node. Check Diagnostics for scheduler events.",
+  },
+  {
+    label: "Restarted",
+    matches: (pod: Pod) => pod.restarts != null && pod.restarts > 0,
+    hint: "Check previous exit reasons and container logs for repeated failures.",
+  },
+  { label: "Failed", matches: (pod: Pod) => pod.phase === "Failed" },
+  {
+    label: "Missing usage",
+    matches: (pod: Pod) =>
+      pod.phase === "Running" &&
+      pod.containers.some(
+        ({ usage }) => usage?.cpu_cores == null || usage.memory_mib == null,
+      ),
+    hint: "Running pods with missing CPU or memory samples. Check metrics access or retry after the next sampling interval.",
+  },
+];
+
+type Order = "snapshot" | "memory" | "cpu" | "restarts";
+
+function rank(pod: Pod, order: Order) {
+  if (order === "cpu") {
+    const cores = usedCores(pod);
+    return {
+      value: cores,
+      label:
+        cores == null
+          ? "Total CPU unavailable"
+          : `Total CPU · ${number.format(cores)} ${cores === 1 ? "core" : "cores"}`,
+    };
+  }
+  const high = memoryPressure(pod);
+  const pressure = high
+    ? `Highest measured pressure · ${high.name} · ${number.format(high.fraction * 100)}% of memory limit`
+    : "Memory pressure unavailable";
+  if (order === "memory")
+    return { value: high?.fraction ?? null, label: pressure };
+  return {
+    value: order === "restarts" ? pod.restarts : null,
+    label: high && high.fraction >= 0.9 ? pressure : null,
+  };
+}
+
+function PodDetails({
+  pod,
+  highlight,
+}: {
+  pod: Pod;
+  highlight: string | null;
+}) {
   return (
     <article className="resource-pod">
       <h4>
@@ -269,6 +352,7 @@ function PodDetails({ pod }: { pod: Pod }) {
         {pod.phase} · {pod.node ?? "No node assigned"} · Restarts{" "}
         {pod.restarts ?? "—"}
       </p>
+      {highlight && <strong className="resource-highlight">{highlight}</strong>}
       {pod.reasons.map((reason, i) => (
         <p className="resource-reason" key={i}>
           {reason}
@@ -294,31 +378,75 @@ function PodDetails({ pod }: { pod: Pod }) {
 
 function PodList({ pods }: { pods: Pod[] }) {
   const [filter, setFilter] = useState("");
+  const [issue, setIssue] = useState(podFilters[0]);
+  const [order, setOrder] = useState<Order>("snapshot");
   const query = filter.trim().toLowerCase();
-  const matches = pods.filter((pod) =>
-    [pod.name, pod.role, pod.node, pod.phase, ...pod.reasons].some((value) =>
-      value?.toLowerCase().includes(query),
-    ),
-  );
+  const matches = pods
+    .filter(
+      (pod) =>
+        issue.matches(pod) &&
+        [pod.name, pod.role, pod.node, pod.phase, ...pod.reasons].some(
+          (value) => value?.toLowerCase().includes(query),
+        ),
+    )
+    .map((pod) => ({ pod, ...rank(pod, order) }));
+  // Stable sort leaves ties in snapshot order. All measured values are nonnegative.
+  if (order !== "snapshot")
+    matches.sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
   return (
     <>
       {pods.length > 1 && (
-        <input
-          type="search"
-          aria-label="Filter pod details"
-          placeholder="Pod, role, node, phase or reason"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
+        <div className="resource-controls">
+          <input
+            type="search"
+            aria-label="Filter pod details"
+            placeholder="Pod, role, node, phase or reason"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+          <label>
+            Pod filter
+            <select
+              value={issue.label}
+              onChange={(event) =>
+                setIssue(podFilters[event.target.selectedIndex])
+              }
+            >
+              {podFilters.map((option) => (
+                <option key={option.label} value={option.label}>
+                  {option.label} ({pods.filter(option.matches).length})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Sort pods
+            <select
+              value={order}
+              onChange={(event) => setOrder(event.target.value as Order)}
+            >
+              <option value="snapshot">Snapshot order</option>
+              <option value="memory">Memory pressure ↓</option>
+              <option value="cpu">CPU usage in cores ↓</option>
+              <option value="restarts">Restarts ↓</option>
+            </select>
+          </label>
+        </div>
       )}
-      {query && (
-        <p className="muted" role="status">
-          {matches.length} of {pods.length} pods match. Estimates include all
-          inspected pods.
-        </p>
+      {(query || issue !== podFilters[0] || order !== "snapshot") && (
+        <div className="muted" role="status">
+          <p>
+            {matches.length} of {pods.length} pods match. Estimates include all
+            inspected pods.
+          </p>
+          {matches.length > 0 && issue.hint && <p>{issue.hint}</p>}
+          {order !== "snapshot" && (
+            <p>Highest first. Unavailable values appear last.</p>
+          )}
+        </div>
       )}
-      {matches.map((pod) => (
-        <PodDetails key={pod.uid} pod={pod} />
+      {matches.map(({ pod, label }) => (
+        <PodDetails key={pod.uid} pod={pod} highlight={label} />
       ))}
     </>
   );

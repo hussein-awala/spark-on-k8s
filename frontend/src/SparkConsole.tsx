@@ -66,14 +66,16 @@ function ConsoleContent({
     view: config.view,
     namespace: config.namespace,
     appId: config.appId,
+    driverUid: config.driverUid,
   });
   useEffect(() => {
     setLocation({
       view: config.view,
       namespace: config.namespace,
       appId: config.appId,
+      driverUid: config.driverUid,
     });
-  }, [config.view, config.namespace, config.appId]);
+  }, [config.view, config.namespace, config.appId, config.driverUid]);
   const content = useRef<HTMLDivElement>(null);
   const navigateFocus = useRef(false);
   const logsOrigin = useRef<string | undefined>(undefined);
@@ -91,6 +93,7 @@ function ConsoleContent({
       view: "logs",
       namespace: app.namespace || config.namespace,
       appId: app.app_id,
+      driverUid: app.driver_uid ?? undefined,
     });
   }
   function backToApps() {
@@ -100,6 +103,7 @@ function ConsoleContent({
       view: "apps",
       namespace: location.namespace,
       appId: undefined,
+      driverUid: undefined,
     });
   }
   function changeNamespace(namespace: string) {

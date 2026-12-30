@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DriverDetails, StatusBadge } from "./Applications";
 import {
+  appLogsPath,
   checkResponse,
   ConsoleRequestError,
   consolePath,
@@ -145,9 +146,11 @@ export function RunView({
 }
 
 function RunActions({
+  app,
   config,
   run,
 }: {
+  app: ConsoleApplication;
   config: ConsoleConfig;
   run: RunIdentity;
 }) {
@@ -165,6 +168,9 @@ function RunActions({
   }
   return (
     <div className="run-actions">
+      <a className="button button-secondary" href={appLogsPath(config, app)}>
+        <Icon name="logs" /> Driver logs
+      </a>
       <button className="button button-secondary" onClick={copyLink}>
         <Icon name="copy" /> Copy run link
       </button>
@@ -229,7 +235,7 @@ function RunContent({
                   : "Auto-refresh is off."}
             </span>
           </div>
-          <RunActions config={config} run={run} />
+          <RunActions app={app} config={config} run={run} />
           <DriverDetails selected={app} />
           <Resources config={config} app={app} />
           <Diagnostics key={app.status} app={app} transport={transport} />

@@ -224,6 +224,14 @@ refresh the application snapshot before deciding whether to act.
 
 ### Read driver logs
 
+Choose **Driver logs** on the run page or **Logs** in the application list.
+When a UID is available, the link includes `driver_uid`. The console keeps
+it for reconnects and changes to the initial line count. The server refuses
+a mismatched driver or an ambiguous ID. A legacy link without a UID cannot
+identify a previous run if the application ID has been reused. Kubernetes
+opens log streams by pod name, so replacement between the last UID check
+and the request remains possible.
+
 Use **Initial lines** to choose how much driver output to request on connection.
 Even with **All available**, the browser retains the latest 10,000 lines and
 updates changed blocks as output arrives. Search covers the entire reading view.

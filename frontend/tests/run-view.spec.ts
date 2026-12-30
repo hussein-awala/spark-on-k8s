@@ -180,6 +180,11 @@ test("copy and download include only a verified identity, even behind a prefix",
   await page.route(pod, (route) => route.fulfill({ json: current }));
   await page.route("**/diagnostics", (route) => route.fulfill({ status: 403 }));
   await page.goto(fixture + "&unrelated=omit");
+  const logs = page.getByRole("link", { name: "Driver logs" });
+  await expect(logs).toHaveAttribute(
+    "href",
+    "/nested/spark/webserver/logs/analytics/report-1?tail=1000&driver_uid=original",
+  );
   const copy = page.getByRole("button", { name: "Copy run link" });
   await copy.click();
   await expect(page.getByText("Run link copied.")).toBeVisible();
@@ -203,6 +208,7 @@ test("copy and download include only a verified identity, even behind a prefix",
   });
   current = { ...driver, driver_uid: "replacement" };
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(logs).toHaveCount(0);
   await expect(copy).toHaveCount(0);
   await expect(download).toHaveCount(0);
 });

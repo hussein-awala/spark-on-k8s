@@ -54,6 +54,14 @@ include `submission_phase` (`preparing`, `creating_resources`, `driver_created`,
 the known driver identity. If creation itself has an ambiguous transport result,
 no confirmed receipt is invented. Inspect the cluster before retrying.
 
+When Kubernetes returns a driver UID at creation, waiting submissions in the
+CLI and SDK check that UID on every status poll and before each log connection.
+If the name now refers to another pod, the CLI keeps the original receipt,
+reports `not_found` with `status: null` and exits 4. The SDK raises
+`SparkAppDeletedError`. The original outcome remains unknown. Kubernetes
+addresses streaming log requests by name, so replacement between the check
+and the request remains possible.
+
 If a ConfigMap request fails before the client requests a driver Pod, the client
 rolls back earlier Secret and ConfigMap creations from that submission. It uses
 the confirmed creation UIDs as deletion preconditions. A ConfigMap whose response

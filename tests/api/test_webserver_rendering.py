@@ -73,11 +73,25 @@ def test_log_page_bootstraps_target_and_tail():
     response = make_client().get("/webserver/logs/analytics/app-1?tail=25")
     assert response.status_code == 200
     config = bootstrap(response)
+    assert "driverUid" not in config
     assert (config["namespace"], config["appId"], config["tail"], config["view"]) == (
         "analytics",
         "app-1",
         25,
         "logs",
+    )
+
+
+def test_log_page_retains_an_opaque_driver_uid_across_a_gateway():
+    response = make_client("/platform/spark").get(
+        "/platform/spark/webserver/logs/analytics/app-1", params={"driver_uid": "original+#&?", "tail": 50}
+    )
+    assert response.status_code == 200
+    config = bootstrap(response)
+    assert (config["driverUid"], config["tail"], config["basePath"]) == (
+        "original+#&?",
+        50,
+        "/platform/spark",
     )
 
 

@@ -24,7 +24,9 @@ from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, NewConnection
 def cluster(monkeypatch):
     api = Mock()
     pod = k8s.V1Pod(
-        metadata=k8s.V1ObjectMeta(name="existing-driver", labels={"spark-app-id": "existing"}),
+        metadata=k8s.V1ObjectMeta(
+            name="existing-driver", uid="test-uid", labels={"spark-app-id": "existing"}
+        ),
         spec=k8s.V1PodSpec(containers=[k8s.V1Container(name="driver"), k8s.V1Container(name="metrics")]),
         status=k8s.V1PodStatus(phase="Succeeded"),
     )
@@ -33,6 +35,9 @@ def cluster(monkeypatch):
 
     def create(namespace, body):
         body.metadata.uid = "test-uid"
+        pod.metadata.name = body.metadata.name
+        pod.metadata.namespace = namespace
+        pod.metadata.labels = body.metadata.labels
         return body
 
     api.create_namespaced_pod.side_effect = create
@@ -258,6 +263,76 @@ def test_observed_status_survives_driver_cleanup(cluster, phase, code, mode):
     assert read.call_count == len(responses)
 
 
+@pytest.mark.parametrize("waiter", ["wait", "log"])
+@pytest.mark.parametrize("sdk", [False, True], ids=["cli", "sdk"])
+def test_submission_does_not_follow_a_replacement_driver(cluster, tmp_path, waiter, sdk):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    # A same-name replacement reports success. Its output and status belong to a different run.
+    cluster.pod.metadata.uid = "replacement"
+    if sdk:
+        spark = client.SparkOnK8S()
+        with pytest.raises(SparkAppDeletedError, match="outcome is unknown"):
+            spark.submit_run(
+                image="spark:test", app_path="local:///app.py", namespace="spark", app_waiter=waiter
+            )
+        assert spark.last_submitted_run.driver_uid == "test-uid"
+    else:
+        receipt = tmp_path / "run.json"
+        flag = "--wait" if waiter == "wait" else "--logs"
+        result = CliRunner().invoke(
+            app_cli, submit_args(flag, "--output", "json", "--receipt-file", str(receipt))
+        )
+        assert result.exit_code == 4, result.output
+        payload = json.loads(result.stdout)
+        assert payload["error"]["code"] == "not_found"
+        assert payload["status"] is None
+        assert payload["run"]["driver_uid"] == "test-uid"
+        assert json.loads(receipt.read_text())["run"] == payload["run"]
+    cluster.watcher.stream.assert_not_called()
+    cluster.api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk", [False, True], ids=["cli", "sdk"])
+def test_submission_rechecks_uid_when_logs_end_before_reading_status(cluster, sdk):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    def stream(*args, **kwargs):
+        yield "original driver output"
+        cluster.pod.metadata.uid = "replacement"
+
+    cluster.watcher.stream.side_effect = stream
+    if sdk:
+        with pytest.raises(SparkAppDeletedError, match="outcome is unknown"):
+            client.SparkOnK8S().submit_app(
+                image="spark:test", app_path="local:///app.py", app_waiter="log", wait_timeout=30
+            )
+    else:
+        result = CliRunner().invoke(app_cli, submit_args("--logs", "--timeout", "30", "--output", "json"))
+        assert result.exit_code == 4, result.output
+        assert json.loads(result.stdout)["status"] is None
+    cluster.watcher.stream.assert_called_once()
+    assert cluster.api.read_namespaced_pod.call_count == 2
+    cluster.api.delete_namespaced_pod.assert_not_called()
+
+
+def test_legacy_wait_without_final_phase_keeps_uid_and_remaining_budget(cluster, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(run_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    cluster.pod.metadata.uid = "replacement"
+
+    def legacy_wait(**kwargs):
+        clock[0] += 3  # An older manager returns None, requiring a final status read.
+
+    wait = Mock(side_effect=legacy_wait)
+    monkeypatch.setattr(app_manager.SparkAppManager, "wait_for_app", wait)
+    result = CliRunner().invoke(app_cli, submit_args("--wait", "--timeout", "10", "--output", "json"))
+    assert result.exit_code == 4, result.output
+    assert json.loads(result.stdout)["status"] is None
+    assert wait.call_args.kwargs["expected_driver_uid"] == "test-uid"
+    assert cluster.api.read_namespaced_pod.call_args.kwargs["_request_timeout"] == 7
+
+
 def test_waiting_submission_keeps_receipt_on_timeout(cluster, monkeypatch):
     monkeypatch.setattr(
         app_manager.SparkAppManager, "wait_for_app", Mock(side_effect=TimeoutError("budget elapsed"))
@@ -332,7 +407,7 @@ def test_text_wait_reports_failed_workload_with_nonzero_exit(cluster):
 
 def test_submission_logs_eof_does_not_imply_success(cluster, monkeypatch):
     cluster.pod.status.phase = "Running"
-    final = k8s.V1Pod(status=k8s.V1PodStatus(phase="Failed"))
+    final = k8s.V1Pod(metadata=cluster.pod.metadata, status=k8s.V1PodStatus(phase="Failed"))
     cluster.api.read_namespaced_pod.side_effect = [cluster.pod, cluster.pod, final]
     monkeypatch.setattr(app_manager.time, "sleep", Mock())
     result = CliRunner().invoke(app_cli, submit_args("--logs", "--output", "json"))

@@ -46,6 +46,7 @@ const config: ConsoleConfig = {
               : "apps",
   appId: params.get("appId") ?? "report-1",
   tail: Number(params.get("tail") ?? 1000),
+  driverUid: params.get("driver_uid") ?? undefined,
   embedded: params.get("embedded") === "true",
   namespaceEditable: params.get("namespaceEditable") !== "false",
   namespaces: params.get("namespaces")?.split(",") ?? null,

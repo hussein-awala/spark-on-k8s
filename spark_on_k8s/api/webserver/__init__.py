@@ -6,6 +6,7 @@ import zlib
 from contextlib import aclosing
 from functools import wraps
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -25,6 +26,7 @@ from spark_on_k8s.api.submission_policy import get_submission_settings
 from spark_on_k8s.diagnostics import validate_target
 from spark_on_k8s.utils.async_app_manager import AsyncSparkAppManager
 from spark_on_k8s.utils.console_models import expected_driver_uid
+from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
 
 router = APIRouter(
     prefix="/webserver",
@@ -328,6 +330,7 @@ def console_page(
     namespace: str,
     app_id: str | None = None,
     tail: int = 1000,
+    driver_uid: str | None = None,
     run: dict[str, str] | None = None,
 ):
     """Serve the packaged UI; fetch application data without reloading the page."""
@@ -352,6 +355,8 @@ def console_page(
         "appId": app_id,
         "tail": tail,
     }
+    if driver_uid is not None:
+        config["driverUid"] = driver_uid
     return templates.TemplateResponse(
         request=request,
         name="console.html",
@@ -368,9 +373,16 @@ async def apps(request: Request):
     return console_page(request, view="apps", namespace=namespace)
 
 
+_DriverUidQuery = Annotated[list[str] | None, Query()]
+
+
 @router.websocket("/ws/logs/{namespace}/{app_id}")
 async def app_logs_websocket(
-    websocket: WebSocket, namespace: str, app_id: str, tail: int = Query(default=-1, ge=-1, le=10000)
+    websocket: WebSocket,
+    namespace: str,
+    app_id: str,
+    tail: int = Query(default=-1, ge=-1, le=10000),
+    driver_uid: _DriverUidQuery = None,
 ):
     """Stream literal log text and signal failures through the WebSocket close state."""
     if not _logs_origin_allowed(websocket):
@@ -380,6 +392,11 @@ async def app_logs_websocket(
         note(code="namespace_forbidden")
         await websocket.close(code=1008, reason="The namespace is outside this API's namespace scope.")
         return
+    try:
+        uid = expected_driver_uid(driver_uid)
+    except ValueError:
+        await websocket.close(code=1008, reason="Invalid driver identity.")
+        return
     await websocket.accept()
     manager = AsyncSparkAppManager(k8s_client_manager=KubernetesClientSingleton.client_manager)
 
@@ -387,7 +404,12 @@ async def app_logs_websocket(
 
     async def send_logs():
         nonlocal closing_logs
-        logs = manager.logs_streamer(namespace=namespace, app_id=app_id, tail_lines=tail)
+        logs = manager.logs_streamer(
+            namespace=namespace,
+            app_id=app_id,
+            tail_lines=tail,
+            **({"expected_driver_uid": uid} if uid is not None else {}),
+        )
         failure = None
         try:
             async for log in logs:
@@ -428,7 +450,7 @@ async def app_logs_websocket(
         count_kubernetes_error(error)
         code = 1008 if error.status in (403, 404) else 1011
         reason = "Driver logs are unavailable."
-    except ValueError:
+    except (ValueError, SparkAppDeletedError):
         code, reason = 1008, "The application is no longer available."
     except Exception:
         code, reason = 1011, "Unable to stream driver logs."
@@ -455,11 +477,19 @@ async def app_logs_websocket(
 
 @router.get("/logs/{namespace}/{app_id}", response_class=HTMLResponse)
 async def app_logs(
-    request: Request, namespace: str, app_id: str, tail: int = Query(default=1000, ge=-1, le=10000)
+    request: Request,
+    namespace: str,
+    app_id: str,
+    tail: int = Query(default=1000, ge=-1, le=10000),
+    driver_uid: _DriverUidQuery = None,
 ):
     """Display a bounded, searchable driver-log stream."""
     namespace_scope().require(namespace)
-    return console_page(request, view="logs", namespace=namespace, app_id=app_id, tail=tail)
+    try:
+        uid = expected_driver_uid(driver_uid)
+    except ValueError:
+        raise HTTPException(400, detail="Invalid driver identity.") from None
+    return console_page(request, view="logs", namespace=namespace, app_id=app_id, tail=tail, driver_uid=uid)
 
 
 @router.get("/run", response_class=HTMLResponse)

@@ -134,3 +134,51 @@ def test_async_logs_refuse_an_ambiguous_driver_selection(log_lookup):
         asyncio.run(log_lookup.collect(app_id="report-123"))
 
     log_lookup.watch_factory.assert_not_called()
+
+
+@pytest.mark.parametrize("expected_uid", [None, "original"])
+@pytest.mark.parametrize("changed_uid", ["replacement", None])
+@pytest.mark.parametrize("pending", [False, True])
+def test_log_lookup_keeps_selected_uid_until_stream_opens(
+    log_lookup, monkeypatch, expected_uid, changed_uid, pending
+):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    api = log_lookup.api
+    api.list_namespaced_pod.return_value.items[0].metadata.uid = "original"
+    changed = api.read_namespaced_pod.return_value
+    changed.metadata = SimpleNamespace(name="selected-driver", uid=changed_uid)
+    waiting = SimpleNamespace(
+        metadata=SimpleNamespace(name="selected-driver", uid="original"),
+        status=SimpleNamespace(phase="Pending"),
+    )
+    api.read_namespaced_pod.side_effect = [waiting, changed] if pending else [changed]
+    monkeypatch.setattr(async_app_manager.asyncio, "sleep", AsyncMock())
+    with pytest.raises(SparkAppDeletedError, match="recorded driver UID"):
+        asyncio.run(log_lookup.collect(app_id="report-123", expected_driver_uid=expected_uid))
+    assert api.read_namespaced_pod.await_count == 1 + int(pending)
+    log_lookup.watch_factory.assert_not_called()
+
+
+def test_named_log_target_pins_first_pending_uid(log_lookup, monkeypatch):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    log_lookup.api.read_namespaced_pod.side_effect = [
+        SimpleNamespace(metadata=SimpleNamespace(name="driver", uid=uid), status=SimpleNamespace(phase=phase))
+        for uid, phase in [("original", "Pending"), ("new", "Running")]
+    ]
+    monkeypatch.setattr(async_app_manager.asyncio, "sleep", AsyncMock())
+    with pytest.raises(SparkAppDeletedError, match="recorded driver UID"):
+        asyncio.run(log_lookup.collect(pod_name="driver"))
+    log_lookup.watch_factory.assert_not_called()
+
+
+def test_matching_driver_uid_allows_log_download(log_lookup):
+    log_lookup.api.list_namespaced_pod.return_value.items[0].metadata.uid = "original"
+    log_lookup.api.read_namespaced_pod.return_value.metadata = SimpleNamespace(
+        name="selected-driver", uid="original"
+    )
+    assert asyncio.run(log_lookup.collect(app_id="report-123", expected_driver_uid="original")) == [
+        "first",
+        "second",
+    ]

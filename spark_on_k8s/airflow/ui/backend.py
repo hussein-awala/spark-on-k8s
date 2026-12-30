@@ -439,11 +439,19 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
             binding = await binding_for(websocket, reference)
             application = await snapshot_for(websocket, binding)
             path = verified_app_path(binding, application)
-        except HTTPException:
+            # Browser identity can narrow the request, never choose the upstream driver.
+            selected = expected_driver_uid(websocket.query_params.getlist("driver_uid"))
+            if selected is not None and selected != application.driver_uid:
+                raise failure("driver_changed", "The selected driver has changed.", 409)
+            query = {"tail": str(tail)}
+            if application.driver_uid is not None:
+                expected_driver_uid([application.driver_uid])
+                query["driver_uid"] = application.driver_uid
+        except (HTTPException, ValueError):
             await websocket.close(code=1008)
             return
         base = settings.service_url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
-        url = f"{base}/webserver/ws/logs/{path}?{urlencode({'tail': tail})}"
+        url = f"{base}/webserver/ws/logs/{path}?{urlencode(query)}"
         await websocket.accept()
         try:
             async with connect_upstream_logs(url) as source:

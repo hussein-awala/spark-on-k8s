@@ -127,8 +127,8 @@ produce a JSON document. `--help` remains human-readable.
 | `6` | Waiting workload outcome is unknown; success was not established |
 | `130` | User interruption |
 
-Workload outcome codes apply to `app wait` and `app submit --wait` / `--logs`.
-`app status` returns 0 when the query succeeds, even if the reported status is
+Workload outcome codes apply to `run wait`, `app wait` and `app submit --wait` / `--logs`.
+Both `run status` and `app status` return 0 when the query succeeds, even if the reported status is
 `Failed`. `app logs` remains a standalone streaming command; follow it with
 `app wait` when a script needs the workload result.
 
@@ -235,8 +235,8 @@ spark-on-k8s job submit job.yaml --profile production \
 ```
 
 The file contains `schema_version` (the JSON integer `1`) and `run` with namespace,
-application ID, driver name and Kubernetes UID. Use its namespace and application ID with
-`app wait` to resume observation from another process using the same cluster.
+application ID, driver name and Kubernetes UID. Pass the file directly to
+[`run wait`](#observe-a-saved-run) to resume observation from another process.
 Receipts contain no credentials, kubeconfig or cluster endpoint. Select the
 correct cluster explicitly; a receipt is an identity, not authorization.
 
@@ -246,6 +246,51 @@ and `receipt_error` describes the storage failure. A receipt cannot recover an
 unknown submission response or make data writes
 idempotent. If local publication fails after submission, the command fails and
 its final JSON still contains the known run. Investigate that run before retrying.
+
+## Observe a saved run
+
+Use the version 1 receipt from submission or a matching console download. The
+`run` commands read the namespace from the receipt, so no `--namespace` or
+`--app-id` option is needed. Point the CLI at the same Kubernetes cluster you
+used for submission. For example, set `SPARK_ON_K8S_CONFIG_FILE` and
+`SPARK_ON_K8S_CONTEXT` before running these commands.
+
+```bash
+spark-on-k8s run status run.json --output json
+spark-on-k8s run logs run.json --tail-lines 50
+spark-on-k8s run diagnose run.json --pod-limit 10 --output json
+spark-on-k8s run wait run.json --timeout 900 --poll-interval 5 --output json
+```
+
+Each command checks the recorded Pod name, namespace, UID, application ID
+and driver role through the [Python run handle](#python-run-handles).
+A replacement Pod fails the check (exit 1). A missing Pod returns exit 4.
+Timeout (exit 5) or interruption (exit 130) leaves the driver untouched.
+None of these conditions identifies a final workload outcome. These commands
+use their own `--timeout` in positive, finite seconds, independently of
+`SPARK_ON_K8S_STARTUP_TIMEOUT`.
+
+| Command | Default timeout | What to expect |
+| --- | --- | --- |
+| `run status` | 10 seconds | The current phase. A successful read exits 0 even for `Failed` or `Unknown`. |
+| `run wait` | 300 seconds | Poll every 2 seconds until `Succeeded` (exit 0) or `Failed` (exit 3). Set a positive, finite `--poll-interval` in seconds to change the cadence. |
+| `run logs` | 10 seconds | A one-time snapshot of 1–1,000 lines (default 100), with a 1 MiB cap. The UID must still match after the log read. |
+| `run diagnose` | 10 seconds, maximum 30 | A [diagnostic report](diagnostics.md) for the driver and its executors. `--pod-limit` defaults to 20 (1–50) and `--event-limit` to 100 (1–200). Check `diagnosis.incomplete` before interpreting missing findings. |
+
+In JSON mode each command returns the common fields, the saved identity in
+`run`, and an `operation` of `run_status`, `run_wait`, `run_logs` or
+`run_diagnose`. Status and wait add `status`, diagnosis adds `diagnosis`,
+and logs add the requested `tail_lines`. A failed read leaves the phase
+or diagnosis null. A malformed receipt returns exit 1 with `run: null`
+and an empty namespace. A nonexistent file is a usage error (exit 2).
+
+Driver logs may contain sensitive text. In text mode the snapshot goes to
+stdout. In JSON mode the snapshot goes to stderr alongside any progress
+messages. Keep it separate from the machine-readable result.
+
+```bash
+spark-on-k8s run logs run.json --output json > log-result.json 2> driver.log
+```
 
 ## Cancel the recorded run
 
@@ -354,6 +399,7 @@ an `operation_error`; an interruption exits 130 and reports the requests made so
 | Command family | Structured success | Structured runtime failures | Completion meaning |
 | --- | --- | --- | --- |
 | app submit/wait, job submit, sql submit | `--output json` | Versioned result after CLI parsing | Inspect terminal `status`; detached submit means accepted |
+| run status, wait, logs, diagnose | `--output json` | Versioned result with the saved identity when available | Only `run wait` reports the workload outcome via its exit code |
 | app status, apps list, app cancel | `--output json` | Versioned result | Query/deletion request succeeded, not data correctness |
 | apps prune | `--output json` | Versioned result with per-driver errors | Selection only, or deletion requests accepted; not completed cleanup |
 | job validate | `--output json`, per-profile results | Versioned result; `error` repeats the first failing profile's error | Offline validation only |

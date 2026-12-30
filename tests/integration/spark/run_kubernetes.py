@@ -94,6 +94,40 @@ def await_cleanup(api, namespace: str, pod_name: str, app_id: str, owner_uids: s
     raise TimeoutError(f"Resources for {pod_name} were not garbage collected")
 
 
+def cli_environment(args):
+    return {
+        **os.environ,
+        "SPARK_ON_K8S_CONFIG_FILE": args.kubeconfig,
+        "SPARK_ON_K8S_CONTEXT": args.context,
+        "SPARK_ON_K8S_IN_CLUSTER": "false",
+    }
+
+
+def verify_failed_run_cli(args, receipt, run, tail):
+    """Observe a failed driver from a new installed process using only its saved identity."""
+    command = [str(Path(sys.executable).with_name("spark-on-k8s")), "run"]
+    for action in ("status", "wait", "logs", "diagnose"):
+        flags = ["--tail-lines", "5"] if action == "logs" else []
+        completed = subprocess.run(
+            [*command, action, str(receipt), *flags, "--output", "json"],
+            env=cli_environment(args),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert completed.returncode == (3 if action == "wait" else 0), (action, completed.stdout)
+        document = json.loads(completed.stdout)
+        assert document["run"] == run.to_dict() and document["error"] is None
+        if action in ("status", "wait"):
+            assert document["status"] == "Failed"
+        elif action == "logs":
+            assert tail.strip() in completed.stderr and tail.strip() not in completed.stdout
+        else:
+            assert document["diagnosis"]["driver_pod"] == run.driver_pod
+            assert not document["diagnosis"]["incomplete"]
+        (args.artifacts / f"sql-failure-run-{action}.json").write_text(completed.stdout)
+
+
 def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     fixtures = Path(__file__).parent
     options = {}
@@ -191,6 +225,7 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         assert pod.status.phase == "Failed", f"SQL failure incorrectly succeeded: {pod_name}"
         assert "UNRESOLVED_COLUMN" in logs and "SQL statement" in logs, f"Unexpected failure: {logs[-4000:]}"
         assert "SHOULD_NOT_RUN" not in logs, "SQL runner continued after the first failed statement"
+        verify_failed_run_cli(args, receipt_path, saved, tail)
     else:
         assert pod.status.phase == "Succeeded", f"{scenario} failed: {logs[-4000:]}"
         assert marker in logs, f"Expected actual execution marker {marker}"
@@ -428,12 +463,7 @@ def run_deadline_case(api, submitter, args, namespace):
         time.sleep(2)
     remaining_executors = len(owned_executors(api, namespace, run.driver_uid))
     # The installed CLI selects the terminal driver, deletes nothing without --delete, then deletes it.
-    env = {
-        **os.environ,
-        "SPARK_ON_K8S_CONFIG_FILE": args.kubeconfig,
-        "SPARK_ON_K8S_CONTEXT": args.context,
-        "SPARK_ON_K8S_IN_CLUSTER": "false",
-    }
+    env = cli_environment(args)
     command = [str(Path(sys.executable).with_name("spark-on-k8s")), "apps", "prune", "-n", namespace]
     outcomes = {}
     for mode, extra in (("preview", []), ("delete", ["--delete"])):

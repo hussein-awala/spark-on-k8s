@@ -148,10 +148,16 @@ env: []
 # streams.
 namespaces: ""
 
-# If true, the Spark-on-K8S service will be able to read pods, services, pods logs,
-# and if false, it will be able to exec into pods and create/delete pods and services.
+# Read-only API roles can read pods and pod logs and list events. Setting false
+# also grants pod creation, deletion and exec, plus Service creation.
 # With namespaces "*", false also requires rbac.allowClusterWideWrite.
 readOnly: true
+
+# Stream driver changes to the standalone console. Adds watch on pods to the
+# API's chart-managed RBAC in the existing namespace scope. With external RBAC,
+# supply that permission separately.
+watch:
+  enabled: false
 
 # Configuration for the Spark History Server
 sparkHistory:

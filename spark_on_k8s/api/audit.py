@@ -37,11 +37,12 @@ OPERATIONS = {
     ("POST", "/jobs/v1/submit"): "job.submit",
     ("PATCH", "/app/{namespace}/{app_id}"): "app.kill",
     ("DELETE", "/app/{namespace}/{app_id}"): "app.delete",
+    ("DELETE", "/webserver/api/connect/{namespace}/{app_id}"): "connect.delete",
 }
 # Authentication refuses requests before routing; these patterns still name refused operations.
 _OPERATION_PATHS = {key: compile_path(key[1])[0] for key in OPERATIONS}
 # A server or Kubernetes failure leaves the effect of these operations unknown, not absent.
-_MUTATIONS = {"job.submit", "app.kill", "app.delete"}
+_MUTATIONS = {"job.submit", "app.kill", "app.delete", "connect.delete"}
 _DENIALS = {"unauthorized", "namespace_forbidden"}
 _TARGET_FIELDS = ("namespace", "app_id", "driver_pod", "driver_uid")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")

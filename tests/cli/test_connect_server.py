@@ -833,3 +833,37 @@ def test_plan_reports_invalid_settings_with_the_automation_contract(server):
     assert value["plan"] is None
     assert "SECRET:KEY" in value["error"]["message"]
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+def test_activity_and_stop_when_idle(server, monkeypatch, output):
+    handle, client, factory, receipt, _ = server
+    save(handle, receipt)
+    activity = Mock(return_value={"active_sessions": 2, "active_operations": 0})
+    stop = Mock(return_value={"status": "deletion_requested", "message": "Deletion requested"})
+    monkeypatch.setattr(cli, "connect_server_activity", activity)
+    monkeypatch.setattr(cli, "stop_connect_server_when_idle", stop)
+    options = [str(receipt), "--output", output, "--timeout", "60"]
+    read = CliRunner().invoke(connect_cli, ["server", "activity", *options])
+    assert read.exit_code == 0
+    activity.assert_called_once_with(client, handle, timeout=60)
+    if output == "json":
+        assert json.loads(read.stdout)["activity"] == activity.return_value
+    else:
+        assert json.loads(read.stdout) == activity.return_value
+
+    args = ["server", "stop-when-idle", *options, "--idle-seconds", "30"]
+    result = CliRunner().invoke(connect_cli, args)
+    assert result.exit_code == 0
+    stop.assert_called_once_with(client, handle, idle_seconds=30, timeout=60)
+    if output == "json":
+        value = json.loads(result.stdout)
+        assert value["operation"] == "connect_server_stop_when_idle"
+        assert value["deletion"] == stop.return_value
+        stop.side_effect = TimeoutError("busy")
+        failed = CliRunner().invoke(connect_cli, args)
+        assert failed.exit_code == 5
+        assert json.loads(failed.stdout)["deletion"] is None
+        assert json.loads(failed.stdout)["server"] == handle.to_dict()
+    else:
+        assert result.stdout.strip() == "Deletion requested"

@@ -12,6 +12,7 @@ from spark_on_k8s.cli.options import validate_dictionary_option
 from spark_on_k8s.cli.receipts import receipt_writer
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.connect import ConnectProfile
+from spark_on_k8s.connect_activity import connect_server_activity, stop_connect_server_when_idle
 from spark_on_k8s.connect_server import ConnectServerConfig, ConnectServerCreateError, ConnectServerHandle
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import MAX_RUNTIME_LIMIT
@@ -458,3 +459,42 @@ def delete(receipt, kubeconfig, context, timeout, output):
                 click.echo(
                     "Deletion requested for the recorded server. Kubernetes cleanup may still be in progress."
                 )
+
+
+@server_cli.command(name="activity", help="Read Spark 4.3 UI session and operation counts without a query.")
+@click.argument("receipt", type=click.Path(dir_okay=False, path_type=Path))
+@_cluster_options
+@_timeout(10)
+@output_option
+def activity(receipt, kubeconfig, context, timeout, output):
+    with execution("connect_server_activity", "", output) as result:
+        handle = _read_server_receipt(receipt)
+        result.update(namespace=handle.run.namespace, server=handle.to_dict(), activity=None)
+        result["activity"] = connect_server_activity(_client(kubeconfig, context), handle, timeout=timeout)
+        if output == "text":
+            click.echo(json.dumps(result["activity"], indent=2))
+
+
+@server_cli.command(
+    name="stop-when-idle",
+    help="Monitor a private Spark 4.3 server in the foreground and delete it after observed inactivity. "
+    "Prevent new clients from connecting during shutdown.",
+)
+@click.argument("receipt", type=click.Path(dir_okay=False, path_type=Path))
+@click.option(
+    "--idle-seconds", type=click.IntRange(min=1), required=True, help="Required quiet period in seconds."
+)
+@_cluster_options
+@_timeout(3600)
+@output_option
+def stop_when_idle(receipt, idle_seconds, kubeconfig, context, timeout, output):
+    with execution("connect_server_stop_when_idle", "", output) as result:
+        handle = _read_server_receipt(receipt)
+        result.update(
+            namespace=handle.run.namespace, server=handle.to_dict(), idle_seconds=idle_seconds, deletion=None
+        )
+        result["deletion"] = stop_connect_server_when_idle(
+            _client(kubeconfig, context), handle, idle_seconds=idle_seconds, timeout=timeout
+        )
+        if output == "text":
+            click.echo(result["deletion"]["message"])

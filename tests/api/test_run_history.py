@@ -102,6 +102,103 @@ def test_history_config_pagination_filtering_and_disappearance(api):
     assert client.get("/runs/v1", params={"limit": 1000}).status_code == 422
 
 
+def test_search_matches_literal_substrings_of_id_or_name_in_recorded_scope(api):
+    client, store, lease, _, k8s = api
+    store.snapshot(
+        "analytics",
+        [
+            {**record("by-id"), "app_id": "job-ABC_%"},
+            {**record("by-name"), "app_id": None, "name": "ABC_% batch"},
+            {**record("other"), "name": "abc12"},
+        ],
+        lease,
+    )
+    store.snapshot("outside", [{**record("hidden", "outside"), "name": "ABC_%"}], lease)
+    params = {"q": " abc_% ", "presence": "present"}
+    result = client.get("/runs/v1", params=params)
+    assert result.status_code == 200
+    assert {row["uid"] for row in result.json()["items"]} == {"by-id", "by-name"}
+    assert (
+        client.get("/runs/v1", params={"q": "   "}).json()["items"]
+        == store.list_runs(namespace="analytics")["items"]
+    )
+    k8s.list_namespaced_pod.assert_not_awaited()
+
+
+def test_search_uses_inclusive_utc_first_seen_dates_and_binds_the_cursor(api):
+    client, store, lease, *_ = api
+    store.snapshot(
+        "analytics",
+        [record("before"), record("start"), record("end"), record("after"), record("failed", phase="Failed")],
+        lease,
+    )
+    with sqlite3.connect(store.path) as db:
+        # 2024-02-29 UTC, including the last fraction of a second before March.
+        db.executemany(
+            "UPDATE runs SET first_seen=? WHERE uid=?",
+            [
+                (1709164799.999, "before"),
+                (1709164800, "start"),
+                (1709251199.999, "end"),
+                (1709251200, "after"),
+                (1709164800, "failed"),
+                (1709164800, "one"),  # No longer observed.
+            ],
+        )
+    params = {
+        "namespace": "analytics",
+        "q": "POR",
+        "from": "2024-02-29",
+        "to": "2024-02-29",
+        "status": "Running",
+        "presence": "present",
+        "limit": 1,
+    }
+    page = client.get("/runs/v1", params=params).json()
+    assert [row["uid"] for row in page["items"]] == ["end"]
+    params["cursor"] = page["next_cursor"]
+    page = client.get("/runs/v1", params=params).json()
+    assert [row["uid"] for row in page["items"]] == ["start"]
+    assert page["next_cursor"] is None
+    for key in ("q", "from", "to", "status", "presence", "namespace"):
+        changed = {k: v for k, v in params.items() if k != key}
+        response = client.get("/runs/v1", params=changed)
+        assert response.status_code == 400
+        assert response.json()["detail"]["code"] == "invalid_cursor"
+    for key, expected in (("from", ["after", "end", "start"]), ("to", ["end", "start", "before"])):
+        query = {"presence": "present", "status": "Running", key: "2024-02-29"}
+        items = client.get("/runs/v1", params=query).json()["items"]
+        assert [row["uid"] for row in items] == expected
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"q": "a" * 257},
+        {"q": "abc\x00"},
+        {"from": "2024-02-30"},
+        {"to": "1709164800"},
+        {"from": "20240229"},
+        {"to": "2024-02-29T00:00:00Z"},
+        {"from": "2024-03-01", "to": "2024-02-29"},
+    ],
+)
+def test_invalid_run_search_is_a_client_error(api, params):
+    assert api[0].get("/runs/v1", params=params).status_code == 422
+
+
+def test_long_search_round_trips_within_the_cursor_length_limit(api):
+    client, store, lease, *_ = api
+    name = "\U0001f680" * 256
+    store.snapshot("analytics", [{**record(uid), "name": name} for uid in ("a", "b")], lease)
+    params = {"q": name, "to": "9999-12-31", "limit": 1}
+    page = client.get("/runs/v1", params=params).json()
+    assert [row["uid"] for row in page["items"]] == ["b"]
+    params["cursor"] = page["next_cursor"]
+    assert len(params["cursor"]) <= 2048
+    assert client.get("/runs/v1", params=params).json()["items"][0]["uid"] == "a"
+
+
 @pytest.mark.parametrize("first, status", [("1" + "0" * 400, 400), (str(2**70), 200)])
 def test_out_of_range_cursor_is_not_reported_as_history_unavailability(api, first, status):
     client = api[0]

@@ -270,6 +270,11 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
 
     app = FastAPI(title="Spark task UI", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
+    if settings.dashboard_enabled:
+        from spark_on_k8s.airflow.ui.dashboard import dashboard
+
+        app.add_api_route("/api/dashboard", dashboard, methods=["GET"])
+
     def asset(name: str, media_type: str):
         path = Path(__file__).parent / "static" / name
         if not path.is_file():

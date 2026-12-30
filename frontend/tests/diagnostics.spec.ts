@@ -163,6 +163,7 @@ test("a driver identified by Spark selector keeps its matching diagnostic report
 for (const change of [
   "application",
   "creation time",
+  "driver UID",
   "report",
   "pod",
   "namespace",
@@ -170,8 +171,9 @@ for (const change of [
   test(`diagnostics reject mismatched ${change} when the pod name is reused`, async ({
     page,
   }) => {
-    const previous = application();
+    const previous = application({ driver_uid: "original" });
     const current = application({
+      driver_uid: change === "driver UID" ? "another" : previous.driver_uid,
       app_id: change === "application" ? "replacement" : previous.app_id,
       created_at:
         change === "creation time"

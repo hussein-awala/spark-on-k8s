@@ -8,6 +8,8 @@ import {
   errorMessage,
   mergeApplications,
 } from "./client";
+import { useApplicationWatch, type WatchSnapshot } from "./useApplicationWatch";
+import { Duration } from "./Duration";
 import { SnapshotAge } from "./SnapshotAge";
 import { Diagnostics } from "./Diagnostics";
 import { Dialog } from "./Dialog";
@@ -148,6 +150,10 @@ function AppLinks({
 }
 
 interface ApplicationsProps {
+  Resources?: React.ComponentType<{
+    config: ConsoleConfig;
+    app: ConsoleApplication;
+  }>;
   restoreLogsFor?: string;
   onFocusRestored?: () => void;
   config: ConsoleConfig;
@@ -158,6 +164,7 @@ interface ApplicationsProps {
 }
 
 export function Applications({
+  Resources,
   restoreLogsFor,
   onFocusRestored,
   config,
@@ -174,6 +181,9 @@ export function Applications({
   const [cursor, setCursor] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [watchSnapshot, setWatchSnapshot] = useState<WatchSnapshot | null>(
+    null,
+  );
   const [snapshotCurrent, setSnapshotCurrent] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(config.historyEnabled);
@@ -210,6 +220,7 @@ export function Applications({
     async (pageCursor?: string) => {
       const append = Boolean(pageCursor);
       appRequest.current?.abort();
+      setWatchSnapshot(null);
       const controller = new AbortController();
       appRequest.current = controller;
       busy.current = true;
@@ -226,6 +237,7 @@ export function Applications({
           : Math.max(PAGE_SIZE, loadedCount.current);
         const visited = new Set<string>();
         let nextCursor: string | null = null;
+        let version: string | null = null;
         do {
           const page = await transport.listApps({
             namespace,
@@ -233,6 +245,8 @@ export function Applications({
             cursor: next,
             signal: controller.signal,
           });
+          if (!next) version = page.resource_version ?? null;
+          else if (version !== page.resource_version) version = null;
           items.push(...page.items);
           nextCursor = page.next_cursor;
           if (append || !nextCursor || items.length >= targetCount) break;
@@ -245,6 +259,9 @@ export function Applications({
         } while (!controller.signal.aborted);
         if (controller.signal.aborted) return;
         if (!append) setSnapshotCurrent(true);
+        // Page continuations cannot be mixed with a newer watch snapshot.
+        if (!append && !nextCursor && version)
+          setWatchSnapshot({ items, version, signal: controller.signal });
         setLive((previous) => {
           const result = [
             ...new Map(
@@ -334,11 +351,30 @@ export function Applications({
     live.length > 0 &&
     live.every((app) => finishedStatuses.includes(app.status));
 
+  const watching = useApplicationWatch({
+    config,
+    snapshot: watchSnapshot,
+    enabled: refreshInterval > 0 && !refreshEnded,
+    paused: Boolean(selectedId || confirmation),
+    reload: loadApps,
+    invalidate() {
+      setWatchSnapshot(null);
+      setSnapshotCurrent(false);
+      if (selectedId || confirmation)
+        setLoadError({ message: "The live snapshot is out of date." });
+    },
+    publish(items) {
+      loadedCount.current = items.length;
+      setLive(items);
+      setUpdatedAt(new Date());
+    },
+  });
+
   useEffect(() => {
     if (!refreshInterval || selectedId || confirmation || refreshEnded) return;
     const timer = window.setInterval(() => {
       if (!document.hidden && !busy.current) {
-        void loadApps();
+        if (!watching.current) void loadApps();
         // Restarting a listing that is slower than the interval would cancel it
         // on every tick, so it could never complete or report its failure.
         if (!historyBusy.current) void loadHistory();
@@ -352,6 +388,7 @@ export function Applications({
     selectedId,
     confirmation,
     refreshEnded,
+    watching,
   ]);
 
   useEffect(() => {
@@ -419,6 +456,7 @@ export function Applications({
     selected.app_id === confirmation.app.app_id &&
     selected.namespace === confirmation.app.namespace &&
     selected.namespace === namespace &&
+    selected.driver_uid === confirmation.app.driver_uid &&
     selected.driver_pod === confirmation.app.driver_pod &&
     selected.created_at === confirmation.app.created_at &&
     (confirmation.action === "kill"
@@ -834,6 +872,13 @@ export function Applications({
                       >
                         {dateLabel(app.created_at)}
                       </time>
+                      {app.started_at &&
+                        (app.finished_at || app.status === "Running") && (
+                          <span className="muted cell-secondary">
+                            <Duration app={app} />{" "}
+                            {app.finished_at ? "runtime" : "elapsed"}
+                          </span>
+                        )}
                     </td>
                     <td className="column-driver">
                       <span
@@ -959,12 +1004,28 @@ export function Applications({
               ["Image", selected.image],
               ["Spark version", selected.spark_version],
               ["Node", selected.node_name],
+              [
+                "Started",
+                selected.started_at &&
+                  new Date(selected.started_at).toLocaleString(),
+              ],
+              [
+                "Finished",
+                selected.finished_at &&
+                  new Date(selected.finished_at).toLocaleString(),
+              ],
             ].map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>{value || "—"}</dd>
               </div>
             ))}
+            <div>
+              <dt>Duration</dt>
+              <dd>
+                <Duration app={selected} />
+              </dd>
+            </div>
           </dl>
           <div className="detail-links">
             <AppLinks
@@ -974,6 +1035,16 @@ export function Applications({
               onOpenLogs={onOpenLogs}
             />
           </div>
+          {!config.embedded &&
+            Resources &&
+            selected.source === "kubernetes" &&
+            selected.driver_uid && (
+              <Resources
+                key={selected.driver_uid}
+                app={selected}
+                config={config}
+              />
+            )}
           <Diagnostics app={selected} transport={transport} />
           {canManage(selected) &&
             ((config.allowKill && selected.status === "Running") ||

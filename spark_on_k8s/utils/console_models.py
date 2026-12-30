@@ -68,6 +68,11 @@ class ConsoleApplication(BaseModel):
     namespace: str | None = None
     status: SparkAppStatus
     created_at: datetime | None = None
+    driver_uid: str | None = None
+    driver_cpu_request: str | None = None
+    driver_memory_request: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
     driver_pod: str | None = None
     image: str | None = None
     spark_version: str | None = None
@@ -82,6 +87,7 @@ class ConsoleApplication(BaseModel):
 class ConsoleApplicationsPage(BaseModel):
     items: list[ConsoleApplication]
     next_cursor: str | None = None
+    resource_version: str | None = None
 
 
 class ConsoleHistory(BaseModel):

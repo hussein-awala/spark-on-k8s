@@ -28,6 +28,15 @@ if ui_plugin_enabled():
             "applies_to": {"operator": _settings.task_operators},
         }
     ]
+    if _settings.dashboard_enabled:
+        SparkTaskUIPlugin.react_apps.append(
+            {
+                "name": "Spark applications",
+                "bundle_url": "spark-on-k8s/static/airflow.js",
+                "destination": "nav",
+                "url_route": "spark-applications",
+            }
+        )
     SparkTaskUIPlugin.fastapi_apps = [
         {"name": "spark_on_k8s_ui", "url_prefix": "/spark-on-k8s", "app": create_ui_app(_settings)}
     ]

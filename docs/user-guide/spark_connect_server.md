@@ -354,6 +354,75 @@ cleanup. If it interrupts rollback or deletion already in progress, that request
 may have reached Kubernetes; inspect the reported cleanup outcome.
 Status can successfully report missing resources without treating that observation as a transport error.
 
+## Monitor activity and stop a quiet server
+
+For a private Spark 4.3 server, first run `connect server wait` to verify the
+server and record a real query. Then inspect activity without opening another
+session or keeping the port-forward open.
+
+```bash
+spark-on-k8s connect server activity connect-server.json --output json
+```
+
+This optional command uses the Kubernetes API to reach the driver's
+[Spark Connect monitoring endpoints](https://spark.apache.org/docs/4.3.0/monitoring.html#rest-api)
+on port 4040. The caller needs `get` on `pods/proxy` as well as normal read
+access to the recorded Pod and Services. This permission can reach other pod
+endpoints, so grant it only to trusted operators. Regular status and list
+commands do not require proxy access. Use those commands and explicit deletion
+on Spark 4.0.5, which lacks the Connect monitoring endpoints.
+
+The JSON result has `operation` set to `connect_server_activity` and an
+`activity` object containing the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `active_sessions` | Sessions that have not finished, even between queries |
+| `active_operations` | Operations that Spark has not marked both finished and closed, including unreleased results |
+| `retained_sessions`, `retained_operations` | Records available in the Spark UI, including closed records |
+| `last_activity_ms` | Latest observed start, finish or close time in Unix milliseconds, or zero with no records |
+
+The monitor reads up to 1 MiB and accepts at most 1,000 records per endpoint.
+It returns counts and a timestamp only. Spark's responses can contain user IDs
+and query text, which the monitor discards. Missing permissions, an unavailable
+UI, malformed data or responses above either limit fail the observation.
+
+To request deletion after 15 quiet minutes within the next eight hours, leave
+this command running in a terminal.
+
+```bash
+spark-on-k8s connect server stop-when-idle connect-server.json \
+  --idle-seconds 900 --timeout 28800 --output json
+```
+
+The foreground monitor needs the same delete permissions as `connect server
+delete`. It requires retained session and operation history. The quiet window
+starts at the first observation with zero active sessions and operations and
+resets on activity or a change to the retained counts or latest timestamp.
+Sampling pauses for up to five seconds between observations. The default total
+timeout is one hour. An observation failure, interruption or timeout while
+monitoring stops the command and leaves the server running. Closing the
+terminal also ends monitoring. No background controller is installed.
+
+**Use only where you control new connections.** The Spark UI reports retained
+events asynchronously. Sampling can miss work, and a client can connect between
+the final sample and shutdown. Drain new connections before using this command
+on a server others can reach. The monitor verifies the recorded identities
+around each observation and uses the same UID-checked deletion as explicit
+cleanup. Once deletion begins, a timeout or interruption can leave a partially
+applied request. Check `status` with the same receipt. JSON results have
+`operation` set to `connect_server_stop_when_idle`, the chosen `idle_seconds` and
+the usual `deletion` result, or `null` if no result was obtained.
+
+The equivalent SDK calls take a client and its recorded server handle.
+
+```python
+from spark_on_k8s.connect_activity import connect_server_activity, stop_connect_server_when_idle
+
+print(connect_server_activity(client, server))
+print(stop_connect_server_when_idle(client, server, idle_seconds=900, timeout=28800))
+```
+
 ## Find forgotten servers
 
 A server keeps its driver and executors running after the notebook, tunnel or

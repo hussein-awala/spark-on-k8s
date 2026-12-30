@@ -1,0 +1,83 @@
+.spark-console .resource-panel {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.spark-console .resource-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spark-console .resource-summary,
+.spark-console .resource-pod {
+  border-radius: 8px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+  background: var(--subtle);
+}
+.spark-console .resource-pod {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.spark-console .resource-pod h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.spark-console .resource-reason {
+  color: var(--amber);
+  font-weight: 600;
+}
+.spark-console .resource-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 14px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.spark-console .resource-grid strong {
+  display: block;
+  font-size: 15px;
+}
+.spark-console .resource-track {
+  height: 5px;
+  background: var(--line);
+  margin: 5px 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.spark-console .resource-track span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+.spark-console .resource-track .over-request {
+  background: var(--accent);
+}
+.spark-console .resource-cost {
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+.spark-console .resource-cost summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.spark-console .resource-cost p,
+.spark-console .resource-cost .resource-grid,
+.spark-console .resource-cost output {
+  margin-top: 8px;
+}
+.spark-console .resource-cost label,
+.spark-console .resource-cost output {
+  display: grid;
+  gap: 4px;
+}
+.spark-console .resource-cost input[aria-invalid="true"] {
+  border-color: var(--red);
+}

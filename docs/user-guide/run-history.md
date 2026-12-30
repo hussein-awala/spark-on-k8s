@@ -2,9 +2,9 @@
 
 The optional run recorder keeps a small operational history after Kubernetes driver pods disappear.
 It is separate from Spark History Server: it stores metadata, not Spark event logs, stages, executors'
-logs or replayable job definitions. The console's **Recorded runs** page lists recorded runs and filters them by
-namespace, last observed status and presence. It is read-only and does not offer kill, delete or replay
-controls for retained records.
+logs or replayable job definitions. The console's **Recorded runs** page lets you search across all
+retained runs in a namespace. It is read-only and does not offer kill, delete or replay controls for
+retained records.
 
 History is disabled by default. When disabled, the application creates no database or background
 collector, and `/runs/v1` and `/webserver/runs` return 404.
@@ -43,8 +43,10 @@ only the main file while WAL writes are active can omit committed records. Keep 
 to the API process and back up the database according to your operational needs.
 
 The store initializes schema version 1 transactionally and refuses an unknown future version. A
-version 1 database without the nullable collection failure-category column gains it on startup;
-builds that predate the column ignore it.
+version 1 database without the nullable collection failure-category column gains it on startup.
+The store also replaces the old namespace index with one ordered by namespace, first observation
+and UID so a page can be read in order. Allow space and time for this one-time index build on
+larger databases.
 Configuration objects and credential source fields are not collected into the database. A missing/unwritable directory or an
 invalid configuration prevents recorder startup; the API does not silently fall back to ephemeral
 storage.
@@ -103,6 +105,17 @@ independent backups. Define backup access and expiry separately.
 Restart API workers to change these settings. Increasing page limits may increase memory use and cluster
 API traffic; use namespaces and quotas that match the deployment's scale.
 
+## Find recorded runs
+
+Choose **Last status** and **Pod observation** to narrow the list immediately. Enter part of an
+application ID or name, set either or both **First seen** dates, then select **Search** or press
+Enter in the search box. Both dates are inclusive. The console displays recorded times in UTC.
+A run first recorded before the start date is excluded even if it was still running that day.
+**Reset filters** clears the search, dates, status and observation filters within the current namespace.
+
+The server filters retained metadata before pagination. A text search can scan the matching
+namespace and date range, so narrow the dates for large histories. No Kubernetes request is needed.
+
 ## Read-only HTTP API
 
 `GET /runs/v1/config` returns enabled namespaces, retention settings and the
@@ -127,9 +140,27 @@ API traffic; use namespaces and quotas that match the deployment's scale.
 ```
 
 Creation time, image, Spark version and application ID can be null. Disappearance time is null for a
-present pod. Filters are `namespace`, `status` (`Pending`, `Running`, `Succeeded`, `Failed`, `Unknown`),
-`presence` (`all`, `present`, `missing`) and `limit` (1–200, default 50). Pass `next_cursor` back as `cursor`
-with the same filters. Ordering uses immutable first-observed time and UID, so updating an existing run
+present pod. Combine any of the following query parameters.
+
+| Parameter | Meaning |
+| --- | --- |
+| `namespace` | One recorded namespace. Omit to include all configured namespaces. |
+| `q` | Literal substring of application ID or name, up to 256 characters. Surrounding whitespace is trimmed and ASCII letter case is ignored. `%` and `_` are literal characters. |
+| `from`, `to` | Inclusive UTC calendar dates in `YYYY-MM-DD` format for `first_seen`. Omit either for an open-ended range. Invalid or reversed dates return HTTP 422. |
+| `status` | Last observed phase, one of `Pending`, `Running`, `Succeeded`, `Failed`, `Unknown`. |
+| `presence` | `all` (default), `present` or `missing`. |
+| `limit` | Page size from 1 to 200, default 50. |
+
+For example, find missing drivers with “report” in their application ID or name, first recorded in
+November and last seen running.
+
+```http
+GET /runs/v1?namespace=analytics&q=report&from=2026-11-01&to=2026-11-30&status=Running&presence=missing
+```
+
+Pass `next_cursor` back as `cursor` with the same filters. Changing a filter requires starting a new
+search without a cursor, otherwise the API returns HTTP 400.
+Ordering uses immutable first-observed time and UID, so updating an existing run
 does not move it between pages. Retention may remove rows between requests. Only currently configured
 namespaces are exposed, even if the database contains older records from another namespace.
 

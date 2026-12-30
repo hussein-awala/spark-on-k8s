@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -20,6 +21,7 @@ from spark_on_k8s.history.store import STATUSES, InvalidRunCursor, RunStore, tim
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Run history and operational health"])
 READY_TIMEOUT = 5
+_DATE_PATTERN = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 _collector: RunCollector | None = None
 # The readiness status this worker last logged; probes every few seconds only log changes.
 _readiness: str | None = None
@@ -102,6 +104,18 @@ async def list_runs(
     presence: Literal["all", "present", "missing"] = "all",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=256, pattern=r"^[^\x00]*$", description="Application ID or name substring"),
+    ] = None,
+    from_date: Annotated[
+        str | None,
+        Query(alias="from", pattern=_DATE_PATTERN, description="First seen on or after (YYYY-MM-DD UTC)"),
+    ] = None,
+    to_date: Annotated[
+        str | None,
+        Query(alias="to", pattern=_DATE_PATTERN, description="First seen on or before (YYYY-MM-DD UTC)"),
+    ] = None,
 ):
     store = _store()
     settings = get_history_settings()
@@ -110,11 +124,24 @@ async def list_runs(
             403, detail={"code": "namespace_unavailable", "message": "Namespace is not recorded."}
         )
     try:
+        start = datetime.fromisoformat(from_date).replace(tzinfo=UTC).timestamp() if from_date else None
+        end = datetime.fromisoformat(to_date).replace(tzinfo=UTC).timestamp() if to_date else None
+        if start is not None and end is not None and start > end:
+            raise ValueError
+    except ValueError as error:
+        raise HTTPException(
+            422, detail={"code": "invalid_date_range", "message": "Enter a valid first-seen date range."}
+        ) from error
+    try:
         result = await asyncio.to_thread(
             store.list_runs,
             namespace=namespace,
             status=status,
             presence=presence,
+            q=(q or "").strip(),
+            first_seen_from=start,
+            # Exclusive midnight keeps fractional seconds and also handles 9999-12-31.
+            first_seen_before=end + 86400 if end is not None else None,
             limit=limit,
             cursor=cursor,
             allowed_namespaces=settings.namespaces,

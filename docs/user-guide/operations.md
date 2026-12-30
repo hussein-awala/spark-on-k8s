@@ -133,7 +133,7 @@ removal of an existing field increments the version.
 | Field | Value |
 | --- | --- |
 | `time` | UTC time, to the millisecond, when the request finished. |
-| `event` | `job.plan`, `job.submit`, `app.kill`, `app.delete`, or `access` for a refused request to any other route. |
+| `event` | `job.plan`, `job.submit`, `app.kill`, `app.delete`, `connect.delete` for [Connect console deletion](connect-console.md), or `access` for a refused request to any other route. |
 | `outcome` | `succeeded`, `denied`, `rejected`, `failed` or `unknown`; see below. |
 | `code` | `ok`, or the `error.code` from the response's [error body](remote-submission.md#http-contract-and-retry-safety). |
 | `status` | The HTTP status. A refused WebSocket handshake is recorded as `403`. |

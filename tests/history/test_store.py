@@ -63,6 +63,27 @@ def test_restart_preserves_metadata_and_reused_pod_names_have_distinct_identitie
         assert db.execute("PRAGMA user_version").fetchone()[0] == 1
 
 
+def test_v1_namespace_index_upgrade_preserves_tied_pages_and_scope(database):
+    store, _, lease = database
+    store.snapshot("analytics", [record("a"), record("b")], lease)
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP INDEX runs_namespace_listing")
+        db.execute("CREATE INDEX runs_namespace ON runs(namespace)")
+    params = {"namespace": "analytics", "allowed_namespaces": ("analytics",), "limit": 1}
+    old_page = store.list_runs(**params)
+    store.initialize()
+    with sqlite3.connect(store.path) as db:
+        index = db.execute("PRAGMA index_info(runs_namespace_listing)").fetchall()
+        assert [row[2] for row in index] == ["namespace", "first_seen", "uid"]
+        assert not db.execute("PRAGMA index_info(runs_namespace)").fetchall()
+    assert store.list_runs(cursor=old_page["next_cursor"], **params)["items"][0]["uid"] == "a"
+    search = store.list_runs(q="repo", **params)
+    assert search["items"][0]["uid"] == "b"
+    params["allowed_namespaces"] = ("analytics", "other")
+    with pytest.raises(ValueError, match="cursor"):
+        store.list_runs(cursor=search["next_cursor"], q="repo", **params)
+
+
 def test_missing_running_pod_is_not_failed_and_reappearance_clears_missing(database):
     store, clock, lease = database
     store.snapshot("analytics", [record()], lease)

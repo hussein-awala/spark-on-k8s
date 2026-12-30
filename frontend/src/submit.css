@@ -1,0 +1,195 @@
+.spark-console .submit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(282px, 30%);
+  align-items: start;
+  gap: 20px;
+}
+.spark-console .submit-fields,
+.spark-console .submit-aside {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+.spark-console .submit-aside {
+  position: sticky;
+  top: 24px;
+}
+.spark-console .submit-card {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.spark-console .submit-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+.spark-console .submit-card h2 svg {
+  color: var(--accent);
+}
+.spark-console .submit-card p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.spark-console .submit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.spark-console .submit-span {
+  grid-column: 1/-1;
+}
+.spark-console .submit-resources {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.spark-console .submit-resources strong {
+  grid-column: 1/-1;
+  font-size: 13px;
+}
+.spark-console .submit-card label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.spark-console .submit-card :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  min-height: 40px;
+  resize: vertical;
+}
+.spark-console .submit-card textarea,
+.spark-console .submit-review pre {
+  font:
+    13px/1.5 "SFMono-Regular",
+    Consolas,
+    monospace;
+}
+.spark-console .submit-card ::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+.spark-console .submit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spark-console .submit-aside .submit-buttons .button {
+  flex: 1;
+  padding-inline: 8px;
+}
+.spark-console .submit-primary {
+  background: var(--accent-text);
+  color: var(--surface);
+}
+.spark-console .submit-primary:hover:not(:disabled) {
+  background: var(--ink);
+}
+.spark-console .submit-estimate dl {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.spark-console .submit-estimate dl div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.spark-console .submit-estimate dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.spark-console .submit-estimate dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+}
+.spark-console .submit-card [role="alert"],
+.spark-console .submit-result[role="alert"] h1 {
+  color: var(--red);
+}
+.spark-console .submit-card,
+.spark-console .submit-review {
+  overflow-wrap: anywhere;
+}
+.spark-console .submit-review dl {
+  background: var(--subtle);
+  padding: 16px;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  font-size: 13px;
+}
+.spark-console .submit-review dt {
+  color: var(--muted);
+}
+.spark-console .submit-review dd {
+  margin: 0;
+  font-weight: 600;
+}
+.spark-console .submit-review summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.spark-console .submit-review pre {
+  overflow: auto;
+  max-height: 30vh;
+  padding: 14px;
+  background: var(--subtle);
+}
+@media (max-width: 1020px) {
+  .spark-console .submit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spark-console .submit-aside {
+    position: static;
+  }
+}
+@media (max-width: 600px) {
+  .spark-console .submit-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 540px) {
+  .spark-console .submit-grid:not(.submit-resources) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spark-console .submit-card {
+    padding: 16px;
+  }
+  .spark-console .submit-card input {
+    padding-inline: 6px;
+  }
+}

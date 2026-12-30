@@ -1,0 +1,72 @@
+.spark-console .runs-toolbar,
+.spark-console .runs-filters {
+  flex-wrap: wrap;
+}
+
+.spark-console .runs-search {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) repeat(2, 156px) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 0 22px 20px;
+  font-size: 12px;
+}
+
+.spark-console .runs-search label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.spark-console .runs-search input {
+  width: 100%;
+  min-width: 0;
+  height: 37px;
+  padding: 6px 9px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+}
+
+.spark-console .runs-search input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.spark-console .runs-search p {
+  grid-column: 1 / -1;
+}
+
+.spark-console .runs-search [role="alert"] {
+  color: var(--red);
+}
+
+.spark-console .runs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1150px) {
+  .spark-console .runs-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .spark-console .runs-query,
+  .spark-console .runs-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .spark-console .runs-search {
+    padding: 0 15px 15px;
+  }
+}
+
+@media (max-width: 420px) {
+  .spark-console .runs-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

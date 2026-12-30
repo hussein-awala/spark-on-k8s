@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import sqlite3
@@ -101,7 +102,12 @@ class RunStore:
                 created_at TEXT, first_seen REAL NOT NULL, last_seen REAL NOT NULL, disappeared_at REAL
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS runs_listing ON runs(first_seen DESC, uid DESC)")
-            db.execute("CREATE INDEX IF NOT EXISTS runs_namespace ON runs(namespace)")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS runs_namespace_listing "
+                "ON runs(namespace, first_seen DESC, uid DESC)"
+            )
+            # The ordered index also covers namespace-only lookups on earlier v1 stores.
+            db.execute("DROP INDEX IF EXISTS runs_namespace")
             db.execute("""CREATE TABLE IF NOT EXISTS collection (
                 namespace TEXT PRIMARY KEY, last_attempt REAL, last_success REAL,
                 successes INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, last_error TEXT
@@ -228,7 +234,17 @@ class RunStore:
             self._fence(db, lease)
 
     def list_runs(
-        self, *, namespace=None, status=None, presence="all", limit=50, cursor=None, allowed_namespaces=None
+        self,
+        *,
+        namespace=None,
+        status=None,
+        presence="all",
+        q="",
+        first_seen_from=None,
+        first_seen_before=None,
+        limit=50,
+        cursor=None,
+        allowed_namespaces=None,
     ):
         if (
             status is not None
@@ -238,6 +254,10 @@ class RunStore:
         ):
             raise ValueError("Invalid run-list filter")
         filters = [namespace, status, presence, list(allowed_namespaces) if allowed_namespaces else None]
+        if q or first_seen_from is not None or first_seen_before is not None:
+            # Keep legacy cursors valid and avoid copying a long Unicode search into the cursor.
+            encoded = json.dumps([*filters, q, first_seen_from, first_seen_before]).encode()
+            filters = hashlib.sha256(encoded).hexdigest()
         conditions, params = [], []
         if allowed_namespaces:
             conditions.append("namespace IN (" + ",".join("?" for _ in allowed_namespaces) + ")")
@@ -250,6 +270,15 @@ class RunStore:
             params.append(status)
         if presence != "all":
             conditions.append("disappeared_at IS " + ("NULL" if presence == "present" else "NOT NULL"))
+        if first_seen_from is not None:
+            conditions.append("first_seen >= ?")
+            params.append(first_seen_from)
+        if first_seen_before is not None:
+            conditions.append("first_seen < ?")
+            params.append(first_seen_before)
+        if q:
+            conditions.append("(instr(lower(app_id), lower(?)) OR instr(lower(name), lower(?)))")
+            params.extend((q, q))
         if cursor is not None:
             try:
                 data = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
@@ -268,8 +297,8 @@ class RunStore:
             # Python 3.11 raises RecursionError for JSON nested deeper than its recursion limit.
             except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
                 raise InvalidRunCursor("Invalid run-list cursor") from error
-            conditions.append("(first_seen < ? OR (first_seen = ? AND uid < ?))")
-            params.extend((first, first, uid))
+            conditions.append("(first_seen, uid) < (?, ?)")
+            params.extend((first, uid))
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self.connection() as db:
             rows = db.execute(

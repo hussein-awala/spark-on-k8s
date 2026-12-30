@@ -46,6 +46,7 @@ release that knows it.
 | Surface | Level | Contract |
 | --- | --- | --- |
 | Entry points in the [Python reference overview](../reference/index.md), such as `SparkOnK8S`, `RunHandle`, `JobSpec`, `ApplicationPlan`, `Diagnosis` and the Spark Connect profile and server classes | Stable | Documented methods, arguments and results |
+| `connect_server_activity` and `stop_connect_server_when_idle` from `spark_on_k8s.connect_activity` | Stable | [Spark 4.3 activity and idle monitoring](spark_connect_server.md#monitor-activity-and-stop-a-quiet-server) |
 | Module pages under **Implementation details**, undocumented helpers and names starting with `_` | Internal | Reference pages exist for contributors |
 | Full content of generated Kubernetes resources, including `ApplicationPlan.resources` | Internal | Naming and identity rules documented in the guides are Stable |
 | CLI commands and options | Stable | Command guides; usage errors exit with code 2 |
@@ -76,7 +77,7 @@ release that knows it.
 | Surface | Level | Contract |
 | --- | --- | --- |
 | `SparkOnK8SOperator` documented arguments and Kubernetes connection behavior | Stable | [Airflow](airflow.md) |
-| Native task tab settings and permission model | Stable | [Native task tab](airflow.md#native-task-tab-in-airflow-3) |
+| Native task tab and dashboard settings and permission model | Stable | [Native task tab](airflow.md#native-task-tab-in-airflow-3) |
 | Triggers, operator links, XCom records used for adoption and the task tab, plugin routes and other provider modules | Internal | Documented behavior, not their structure |
 
 ### Deployment artifacts and integrations

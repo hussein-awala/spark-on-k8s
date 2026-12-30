@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AirflowDashboard } from "./AirflowDashboard";
 import { SparkConsole } from "./SparkConsole";
 import { checkResponse, errorMessage, readDiagnosis } from "./client";
 import type { ConsoleApplication, ConsoleTransport } from "./types";
@@ -186,7 +187,7 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
   );
 }
 
-export function AirflowSparkConsole(props: AirflowProps) {
+function useTaskStyles() {
   useEffect(() => {
     const href = new URL("static/console.css", pluginBase()).href;
     if (!document.querySelector("link[data-spark-task-styles]")) {
@@ -197,6 +198,22 @@ export function AirflowSparkConsole(props: AirflowProps) {
       document.head.append(link);
     }
   }, []);
+}
+
+function AirflowSparkDashboard() {
+  useTaskStyles();
+  return (
+    <AirflowDashboard
+      base={pluginBase()}
+      renderTask={(query, label) => (
+        <TaskConsole key={query} query={query} label={label} />
+      )}
+    />
+  );
+}
+
+export function AirflowSparkConsole(props: AirflowProps) {
+  useTaskStyles();
   const query = taskQuery(props);
   if (!query)
     return (
@@ -213,6 +230,7 @@ export function AirflowSparkConsole(props: AirflowProps) {
   );
 }
 
-// Airflow mounts this component in its own React tree and supplies task context.
-(globalThis as unknown as Record<string, unknown>)["Spark on Kubernetes"] =
-  AirflowSparkConsole;
+// Airflow mounts components by their registered plugin name in its React tree.
+const components = globalThis as unknown as Record<string, unknown>;
+components["Spark on Kubernetes"] = AirflowSparkConsole;
+components["Spark applications"] = AirflowSparkDashboard;

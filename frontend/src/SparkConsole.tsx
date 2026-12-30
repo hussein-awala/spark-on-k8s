@@ -14,6 +14,15 @@ interface SparkConsoleProps {
   config: ConsoleConfig;
   transport?: ConsoleTransport;
   namespaceEditable?: boolean;
+  Submit?: React.ComponentType<{ config: ConsoleConfig }>;
+  ConnectServers?: React.ComponentType<{
+    config: ConsoleConfig;
+    onNamespaceChange: (namespace: string) => void;
+  }>;
+  Resources?: React.ComponentType<{
+    config: ConsoleConfig;
+    app: ConsoleApplication;
+  }>;
 }
 
 export function SparkConsole(props: SparkConsoleProps) {
@@ -37,6 +46,9 @@ export function SparkConsole(props: SparkConsoleProps) {
 function ConsoleContent({
   config,
   transport: suppliedTransport,
+  Submit,
+  ConnectServers,
+  Resources,
   namespaceEditable = config.namespaceEditable ?? true,
 }: SparkConsoleProps) {
   const transport = useMemo(
@@ -137,6 +149,38 @@ function ConsoleContent({
                 Recorded runs
               </a>
             )}
+            {(
+              [
+                [
+                  "submit",
+                  "Submit job",
+                  "play",
+                  config.submissionEnabled && Submit,
+                ],
+                [
+                  "connect",
+                  "Spark Connect",
+                  "terminal",
+                  config.connectEnabled && ConnectServers,
+                ],
+              ] as const
+            ).map(
+              ([view, label, icon, enabled]) =>
+                enabled && (
+                  <a
+                    key={view}
+                    className={`sidebar-link ${location.view === view ? "sidebar-link-active" : ""}`}
+                    aria-current={location.view === view ? "page" : undefined}
+                    href={consolePath(
+                      config.basePath,
+                      `/webserver/${view}?namespace=${encodeURIComponent(location.namespace)}`,
+                    )}
+                  >
+                    <Icon name={icon} />
+                    {label}
+                  </a>
+                ),
+            )}
             {location.view === "logs" && (
               <span
                 className="sidebar-link sidebar-link-active"
@@ -158,7 +202,20 @@ function ConsoleContent({
       )}
       <main className="console-main">
         <div className="console-content" ref={content}>
-          {location.view === "runs" ? (
+          {!config.embedded &&
+          location.view === "submit" &&
+          config.submissionEnabled &&
+          Submit ? (
+            <Submit config={activeConfig} />
+          ) : !config.embedded &&
+            location.view === "connect" &&
+            config.connectEnabled &&
+            ConnectServers ? (
+            <ConnectServers
+              config={activeConfig}
+              onNamespaceChange={changeNamespace}
+            />
+          ) : location.view === "runs" ? (
             <Runs
               config={activeConfig}
               transport={transport}
@@ -173,6 +230,7 @@ function ConsoleContent({
             />
           ) : (
             <Applications
+              Resources={Resources}
               restoreLogsFor={restoreLogsFor}
               onFocusRestored={() => setRestoreLogsFor(undefined)}
               config={activeConfig}

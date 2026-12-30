@@ -823,14 +823,26 @@ def list_connect_servers(client: SparkOnK8S, namespace: str, *, timeout: float =
             label_selector=f"spark-role=driver,{_SERVER_LABEL}=true",
             **deadline.request_options(),
         )
+    return _listed_servers(pods.items, namespace)
+
+
+def _listed_servers(pods, namespace: str) -> list[dict]:
+    """Render a synchronous SDK result or a single asynchronous console page."""
     now = datetime.now(UTC)
     servers = []
-    for pod in pods.items:
+    for pod in pods:
         labels = pod.metadata.labels or {}
         if not labels.get("spark-app-id"):
             continue  # The helper always records an application ID on its driver.
         phase = pod.status.phase if pod.status else None
         created, age = _created(pod, now)
+        # The Kubernetes active deadline runs from pod start, excluding time queued for scheduling.
+        limit = pod.spec.active_deadline_seconds if pod.spec else None
+        start = pod.status.start_time if pod.status else None
+        remaining = None
+        if limit is not None and isinstance(start, datetime):
+            start = start if start.tzinfo else start.replace(tzinfo=UTC)
+            remaining = max(0, limit - max(0, int((now - start).total_seconds())))
         servers.append(
             (
                 created,
@@ -846,6 +858,8 @@ def list_connect_servers(client: SparkOnK8S, namespace: str, *, timeout: float =
                     "image": driver_container_image(pod),
                     "created_at": _timestamp(created),
                     "age_seconds": age,
+                    "max_runtime": limit,
+                    "remaining_seconds": remaining,
                 },
             )
         )

@@ -58,6 +58,7 @@ class UISettings:
     # Display scoping only: the backend verifies each task's operator lineage itself.
     operator_subclasses: tuple[str, ...] = ()
     snapshot_ttl: float = DEFAULT_SNAPSHOT_TTL
+    dashboard_enabled: bool = False
 
     @classmethod
     def from_environment(cls) -> UISettings:
@@ -69,6 +70,7 @@ class UISettings:
             allow_writes=getenv("SPARK_ON_K8S_AIRFLOW_ALLOW_WRITES", "false").lower() == "true",
             operator_subclasses=parse_operator_subclasses(getenv("SPARK_ON_K8S_AIRFLOW_OPERATOR_SUBCLASSES")),
             snapshot_ttl=parse_snapshot_ttl(getenv("SPARK_ON_K8S_AIRFLOW_SNAPSHOT_TTL")),
+            dashboard_enabled=getenv("SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED", "false").lower() == "true",
         )
 
     @property

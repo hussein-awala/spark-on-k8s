@@ -123,7 +123,9 @@ def test_task_tab_tuning_defaults_and_explicit_values(monkeypatch):
     monkeypatch.setenv("SPARK_ON_K8S_AIRFLOW_SERVICE_URL", "https://spark.example")
     monkeypatch.delenv("SPARK_ON_K8S_AIRFLOW_OPERATOR_SUBCLASSES", raising=False)
     monkeypatch.delenv("SPARK_ON_K8S_AIRFLOW_SNAPSHOT_TTL", raising=False)
+    monkeypatch.delenv("SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED", raising=False)
     defaults = UISettings.from_environment()
+    assert not defaults.dashboard_enabled
     assert defaults.task_operators == ["SparkOnK8SOperator", "SparkSqlOnK8SOperator"]
     assert defaults.snapshot_ttl == 5
 
@@ -132,7 +134,9 @@ def test_task_tab_tuning_defaults_and_explicit_values(monkeypatch):
         " TeamSparkOperator, ,TeamSqlOperator,TeamSparkOperator,SparkOnK8SOperator ",
     )
     monkeypatch.setenv("SPARK_ON_K8S_AIRFLOW_SNAPSHOT_TTL", "0")
+    monkeypatch.setenv("SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED", "True")
     settings = UISettings.from_environment()
+    assert settings.dashboard_enabled
     assert settings.task_operators == [
         "SparkOnK8SOperator",
         "SparkSqlOnK8SOperator",

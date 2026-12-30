@@ -168,12 +168,17 @@ curl 'http://127.0.0.1:8080/apps/list_apps/spark' \
   -H 'accept: application/json'
 ```
 
-The console provides a searchable application list, status filters, namespace selection,
-application details, and confirmed stop/delete actions. It refreshes in the background
-without resetting your filters. The last successful fetch age and polling state help
-you recognize stale data. Counts and filters describe the applications loaded so far;
-use **Load more** when additional pages are available. Completed applications from the
-configured history server appear as archive entries without live-driver actions.
+The console follows your browser’s light or dark color scheme. Choose a namespace,
+then select **Running**, **Pending** or **Failed** to filter the list. Select the
+same count again to show all statuses without clearing your search. Use **Default
+order** to switch between the original order, application name and creation time.
+Entries without the selected value appear last in either direction.
+
+Counts, filters and sorting apply to loaded applications. Use **Load more** to
+include another page. Background refresh keeps your filters and sort order.
+Check the last successful fetch time and polling state before acting on a driver.
+Open application details to confirm a stop or delete action. Completed applications
+from the configured history server appear as archive entries without live-driver actions.
 
 The driver-log view supports search, a configurable tail and frozen reading while
 new lines arrive. Its live buffer retains the most recent 10,000 lines. Download

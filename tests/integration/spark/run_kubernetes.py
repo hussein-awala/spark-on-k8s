@@ -12,9 +12,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from kubernetes import client as k8s, config
-from spark_on_k8s.cli.receipts import read_receipt, receipt_writer
+from spark_on_k8s.cli.receipts import read_receipt
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
+from spark_on_k8s.utils.run import RunHandle
 
 REQUEST_TIMEOUT = (5, 20)
 
@@ -191,10 +192,9 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         assert len(run.app_id) == 63 and run.driver_pod == pod_name, run
         assert len(pod_name) <= 63 and pod_name != f"{run.app_id}-driver", pod_name
     receipt_path = args.artifacts / f"{scenario}-receipt.json"
-    with receipt_writer(receipt_path) as save:
-        save(run)
-    saved = read_receipt(receipt_path)
-    assert saved == run
+    run.save_receipt(receipt_path)
+    saved = RunHandle.from_receipt(receipt_path)
+    assert saved == read_receipt(receipt_path) == run
     # A different process/client can resume observation using the durable identity.
     observer = SparkOnK8S(k8s_client_manager=submitter.k8s_client_manager)
     outcome = observer.wait_run(saved, timeout=args.timeout, poll_interval=2)
@@ -287,7 +287,8 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT).metadata.uid
         == run.driver_uid
     )
-    observer.cancel_run(read_receipt(receipt_path))
+    observer.cancel_run(read_receipt(receipt_path), timeout=30)
+    observer.wait_run_deleted(saved, timeout=90)
     await_cleanup(
         api,
         namespace,

@@ -111,6 +111,8 @@ def test_submission_json_is_a_stable_receipt_without_secrets(cluster):
 
 
 def test_json_list_and_status_preserve_identity(cluster):
+    cluster.pod.metadata.namespace = "spark"
+    cluster.api.list_namespaced_pod.return_value.metadata = k8s.V1ListMeta()
     listing = CliRunner().invoke(apps_cli, ["list", "--namespace", "spark", "--output", "json"])
     assert listing.exit_code == 0
     assert json.loads(listing.stdout) == {

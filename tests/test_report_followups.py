@@ -468,7 +468,7 @@ def test_receipt_io_failure_retains_known_identity_and_primary_error(
     if submission_fails:
         spark.submit_app.side_effect = ApiException(status=403, reason="Forbidden")
     with (
-        patch("spark_on_k8s.cli.receipts.os.link", side_effect=PermissionError("cannot publish")),
+        patch("spark_on_k8s.utils.receipts.os.link", side_effect=PermissionError("cannot publish")),
         pytest.raises(click.exceptions.Exit),
     ):
         execute_submission(

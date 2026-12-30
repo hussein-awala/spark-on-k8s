@@ -13,6 +13,7 @@ from spark_on_k8s.cli.receipts import receipt_writer
 from spark_on_k8s.client import SparkOnK8S
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import RunHandle
+from urllib3.util.retry import Retry
 
 
 @pytest.fixture
@@ -237,3 +238,117 @@ def test_cancel_accepts_additional_receipt_fields(cancellation):
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["run"] == cancellation.run.to_dict()
     cancellation.api.delete_namespaced_pod.assert_called_once()
+
+
+def _timed_cancellation(cancellation, timeout="5"):
+    return CliRunner().invoke(
+        app_cli,
+        [
+            "cancel",
+            "--receipt",
+            str(cancellation.receipt),
+            "--timeout",
+            timeout,
+            "--output",
+            "json",
+            "--force",
+        ],
+    )
+
+
+def test_cancel_spends_one_budget_on_lookup_and_uid_guarded_delete(cancellation, monkeypatch):
+    clock = SimpleNamespace(monotonic=Mock(return_value=0))
+    monkeypatch.setattr("spark_on_k8s.utils.run.time", clock)
+    api = cancellation.api
+
+    def lookup(**kwargs):
+        clock.monotonic.return_value += 2
+        return api.read_namespaced_pod.return_value
+
+    api.read_namespaced_pod.side_effect = lookup
+    result = _timed_cancellation(cancellation)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["accepted"] is True
+    api.read_namespaced_pod.assert_called_once_with(
+        name=cancellation.run.driver_pod, namespace=cancellation.run.namespace, _request_timeout=5
+    )
+    api.delete_namespaced_pod.assert_called_once()
+    request = api.delete_namespaced_pod.call_args.kwargs
+    assert request["_request_timeout"] == 3
+    assert request["body"].preconditions.uid == cancellation.run.driver_uid
+    assert request["body"].grace_period_seconds == 0
+
+
+@pytest.mark.parametrize("stage", ["lookup", "delete", "transport", "interrupt"])
+def test_cancel_does_not_retry_or_claim_acceptance_after_expiry_or_interrupt(
+    cancellation, monkeypatch, stage
+):
+    clock = SimpleNamespace(monotonic=Mock(return_value=0))
+    monkeypatch.setattr("spark_on_k8s.utils.run.time", clock)
+    api = cancellation.api
+
+    def late_response(**kwargs):
+        clock.monotonic.return_value += kwargs["_request_timeout"]
+        return api.read_namespaced_pod.return_value
+
+    if stage == "lookup":
+        api.read_namespaced_pod.side_effect = late_response
+    elif stage == "delete":
+        api.delete_namespaced_pod.side_effect = late_response
+    elif stage == "transport":
+        api.delete_namespaced_pod.side_effect = TimeoutError("unconfirmed response")
+    else:
+        api.delete_namespaced_pod.side_effect = KeyboardInterrupt()
+
+    result = _timed_cancellation(cancellation)
+    assert result.exit_code == (130 if stage == "interrupt" else 5), result.output
+    data = json.loads(result.stdout)
+    assert data["run"] == cancellation.run.to_dict()
+    assert data["error"]["code"] == ("interrupted" if stage == "interrupt" else "timeout")
+    assert "may already" in data["error"]["message"]
+    assert "accepted" not in data
+    api.read_namespaced_pod.assert_called_once()
+    assert api.delete_namespaced_pod.call_count == (0 if stage == "lookup" else 1)
+
+
+@pytest.mark.parametrize("timeout", [True, 0, -1, "1", float("inf"), float("nan")])
+def test_sdk_invalid_cancel_timeout_is_rejected_before_cluster_access(cancellation, timeout):
+    with pytest.raises(ValueError, match="timeout"):
+        SparkOnK8S().cancel_run(cancellation.run, timeout=timeout)
+    cancellation.factory.assert_not_called()
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1", "inf", "nan"])
+def test_invalid_cancel_timeout_is_a_usage_error(cancellation, timeout):
+    result = _timed_cancellation(cancellation, timeout)
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    cancellation.factory.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["wait_run_deleted", "cancel_run"])
+def test_bounded_calls_leave_concurrent_clients_transport_settings_untouched(cancellation, operation):
+    cfg = k8s.Configuration()
+    cfg.host = "https://cluster.example"
+    cfg.retries = Retry(total=2)
+    with k8s.ApiClient(configuration=cfg) as raw:
+        manager = MagicMock()
+        manager.client.return_value.__enter__.return_value = raw
+        sdk = SparkOnK8S(k8s_client_manager=manager)
+        pool = raw.rest_client.pool_manager
+        original = pool.connection_from_url(cfg.host)
+
+        def inspect_transport(local):
+            assert local.configuration is cfg
+            assert local.rest_client.pool_manager.connection_from_url(cfg.host).retries == 0
+            assert raw.rest_client.pool_manager is pool
+            assert pool.connection_from_url(cfg.host) is original
+            assert original.retries.total == 2
+            return cancellation.api
+
+        cancellation.factory.side_effect = inspect_transport
+        if operation == "wait_run_deleted":
+            cancellation.api.read_namespaced_pod.side_effect = ApiException(status=404)
+        getattr(sdk, operation)(cancellation.run, timeout=5)
+        cancellation.factory.assert_called_once()
+        assert cfg.retries.total == 2 and pool.connection_from_url(cfg.host) is original

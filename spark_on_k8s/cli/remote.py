@@ -42,11 +42,13 @@ def _options(function):
     return function
 
 
-def _execute(operation, file, api_url, token_file, timeout, output):
+def _execute(operation, file, api_url, token_file, timeout, output, receipt_file=None):
+    from spark_on_k8s.cli.receipts import receipt_writer
     from spark_on_k8s.jobs import JobSpec
-    from spark_on_k8s.remote import RemoteClient, RemoteError
+    from spark_on_k8s.remote import RemoteClient, RemoteError, _submitted_run
 
     code = 0
+    run = None
     try:
         if token_file:
             with Path(token_file).open("r", encoding="ascii") as source:
@@ -61,7 +63,11 @@ def _execute(operation, file, api_url, token_file, timeout, output):
         if isinstance(document, dict) and ("profiles" in document or "kubernetes" in document):
             raise ValueError("Remote jobs cannot select profiles or Kubernetes credentials.")
         JobSpec.from_mapping(document)
-        result = client.request(operation, document)
+        with receipt_writer(receipt_file) as save:
+            result = client.request(operation, document)
+            if receipt_file is not None:
+                run = _submitted_run(result)
+                save(run)
     except KeyboardInterrupt:
         code, error = (
             130,
@@ -75,13 +81,26 @@ def _execute(operation, file, api_url, token_file, timeout, output):
         error = {"code": failure.code, "message": str(failure)}
     except (ValueError, TypeError, OSError, UnicodeError) as failure:
         # TypeError: a YAML-only value, such as an unquoted date, that the JSON request cannot carry.
-        code, error = 2, {"code": "invalid_request", "message": str(failure)}
+        if run is None:
+            code, error = 2, {"code": "invalid_request", "message": str(failure)}
+        else:
+            code, error = (
+                1,
+                {
+                    "code": "receipt_write_error",
+                    "message": "Job accepted. Receipt storage unconfirmed. Do not resubmit.",
+                },
+            )
     if code:
         result = {"schema_version": 1, "operation": operation, "error": error}
+        if run is not None:
+            result["run"] = run.to_dict()
     if output == "json":
         click.echo(json.dumps(result, ensure_ascii=False))
     elif code:
         click.echo(f"Error: {result['error']['message']}", err=True)
+        if run is not None:
+            click.echo(json.dumps({"schema_version": 1, "run": result["run"]}), err=True)
     elif operation == "submit":
         click.echo(result["run"]["driver_pod"])
     else:
@@ -99,6 +118,11 @@ def plan(**kwargs):
 
 @remote_cli.command(name="submit")
 @_options
+@click.option(
+    "--receipt-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Save a version 1 receipt with the confirmed driver UID. The destination must not exist.",
+)
 def submit(**kwargs):
     """Submit once and return a run receipt. Requests are never retried automatically."""
     _execute("submit", **kwargs)

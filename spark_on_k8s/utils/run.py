@@ -4,6 +4,9 @@ import math
 import re
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from spark_on_k8s.utils.receipts import read_receipt, receipt_writer
 
 # Kubernetes accepts any positive int64 deadline; a bound catches unit mistakes such as milliseconds.
 MAX_RUNTIME_LIMIT = 30 * 24 * 60 * 60
@@ -38,6 +41,30 @@ class RunHandle:
         if self.driver_uid is None:
             result.pop("driver_uid")
         return result
+
+    @staticmethod
+    def _receipt_fields(run: object) -> dict[str, str]:
+        from spark_on_k8s.diagnostics import validate_target
+
+        fields = {"namespace", "app_id", "driver_pod", "driver_uid"}
+        if not isinstance(run, dict) or any(
+            not isinstance(run.get(key), str) or not run[key].strip() for key in fields
+        ):
+            raise ValueError("Receipt must contain namespace, app_id, driver_pod and driver_uid")
+        validate_target(run["namespace"], run["app_id"], label=True)
+        validate_target(run["namespace"], run["driver_pod"])
+        return {key: run[key] for key in fields}
+
+    @classmethod
+    def from_receipt(cls, path: str | Path) -> RunHandle:
+        """Load a version 1 run receipt without contacting Kubernetes."""
+        return cls(**cls._receipt_fields(read_receipt(path, field="run")))
+
+    def save_receipt(self, path: str | Path) -> None:
+        """Atomically save a UID-bearing run receipt without replacing an existing file."""
+        self._receipt_fields(self.to_dict())
+        with receipt_writer(Path(path)) as save:
+            save(self)
 
     def console_url(self, api_url: str) -> str:
         """Build a read-only console link without contacting the cluster or opening a browser.

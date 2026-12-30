@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from unittest import mock
 
+import pytest
 from click.testing import CliRunner
+from kubernetes import client as k8s
+from spark_on_k8s.cli.apps import apps_cli
+from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 
 TEST_NAMESPACE = "test-namespace"
 
@@ -17,7 +22,103 @@ def test_list(mock_spark_app_manager):
     result = CliRunner().invoke(list, args)
     assert result.exit_code == 0
     assert result.output == "app1\napp2\napp3\n"
-    mock_spark_app_manager().list_apps.assert_called_with(namespace=TEST_NAMESPACE)
+    mock_spark_app_manager().list_apps.assert_called_with(namespace=TEST_NAMESPACE, status=None)
+
+
+@pytest.fixture
+def listing(monkeypatch):
+    api = mock.Mock()
+    monkeypatch.setattr(k8s, "CoreV1Api", lambda client: api)
+    monkeypatch.setattr(KubernetesClientManager, "client", mock.MagicMock())
+    return api
+
+
+def pod(uid, phase=None, *, namespace=TEST_NAMESPACE):
+    return k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(
+            name=f"job-{uid}-driver",
+            namespace=namespace,
+            uid=uid,
+            labels={"spark-role": "driver", "spark-app-id": "job", "other": "ignored metadata"},
+        ),
+        status=k8s.V1PodStatus(
+            phase=phase, reason="Evicted" if phase == "Failed" else None, message="ignored message"
+        )
+        if phase
+        else None,
+    )
+
+
+def page(*items, cursor=None):
+    return k8s.V1PodList(items=[*items], metadata=k8s.V1ListMeta(resource_version="100", _continue=cursor))
+
+
+def test_list_details_filters_across_pages_without_reading_individual_pods(listing):
+    listing.list_namespaced_pod.side_effect = [
+        page(pod("a", "Failed"), pod("b", "Running"), cursor="opaque"),
+        page(pod("c", "Failed"), pod("d")),
+    ]
+    result = CliRunner().invoke(
+        apps_cli, ["list", "-n", TEST_NAMESPACE, "--details", "--status", "failed", "--output", "json"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["items"] == [
+        {
+            "app_id": "job",
+            "namespace": TEST_NAMESPACE,
+            "driver_pod": f"job-{uid}-driver",
+            "driver_uid": uid,
+            "phase": "Failed",
+            "reason": "Evicted",
+        }
+        for uid in ("a", "c")
+    ]
+    assert [call.kwargs for call in listing.list_namespaced_pod.call_args_list] == [
+        {
+            "namespace": TEST_NAMESPACE,
+            "label_selector": "spark-role=driver",
+            "limit": 200,
+            "_continue": cursor,
+        }
+        for cursor in (None, "opaque")
+    ]
+    listing.read_namespaced_pod.assert_not_called()
+
+
+def test_list_text_and_filtered_ids_handle_unreported_phases(listing):
+    listing.list_namespaced_pod.return_value = page(pod("a", "Failed"), pod("b"), pod("c", "Running"))
+    args = ["list", "-n", TEST_NAMESPACE]
+    detailed = CliRunner().invoke(apps_cli, [*args, "--details"])
+    assert detailed.exit_code == 0, detailed.output
+    assert detailed.stdout.splitlines() == [
+        "job  Failed/Evicted  driver=job-a-driver  uid=a",
+        "job  Unknown  driver=job-b-driver  uid=b",
+        "job  Running  driver=job-c-driver  uid=c",
+    ]
+    filtered = CliRunner().invoke(apps_cli, [*args, "--status", "Unknown", "--output", "json"])
+    assert json.loads(filtered.stdout)["items"] == [{"app_id": "job", "namespace": TEST_NAMESPACE}]
+    assert CliRunner().invoke(apps_cli, [*args, "--status", "Running"]).stdout == "job\n"
+    assert CliRunner().invoke(apps_cli, [*args, "--status", "Deleted"]).exit_code == 2
+    assert listing.list_namespaced_pod.call_count == 3
+
+
+@pytest.mark.parametrize("operation", [["list"], ["list", "--details"], ["prune", "--delete"]])
+@pytest.mark.parametrize("expired", [True, False])
+def test_incomplete_or_cross_namespace_listing_never_publishes_or_deletes(listing, operation, expired):
+    first = pod("a", "Succeeded")
+    first.metadata.name = "job-driver"
+    first.metadata.creation_timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    listing.list_namespaced_pod.side_effect = [
+        page(first, cursor="opaque"),
+        k8s.ApiException(status=410, reason="Expired") if expired else page(pod("b", namespace="other")),
+    ]
+    result = CliRunner().invoke(apps_cli, [*operation, "-n", TEST_NAMESPACE, "--output", "json"])
+    assert result.exit_code == 1
+    document = json.loads(result.stdout)
+    assert document["items"] is None
+    assert document["error"]["code"] == ("api_error" if expired else "operation_error")
+    listing.read_namespaced_pod.assert_not_called()
+    listing.delete_namespaced_pod.assert_not_called()
 
 
 def prune_item(app_id, phase="Failed", reason=None):

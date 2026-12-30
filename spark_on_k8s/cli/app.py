@@ -10,6 +10,7 @@ from spark_on_k8s.cli.automation import (
     output_option,
     text_command_errors,
     timeout_option,
+    validate_timeout,
     wait_for_status,
 )
 from spark_on_k8s.cli.diagnostics import diagnosis_output, diagnostic_stream, display_report
@@ -312,8 +313,14 @@ def diagnose(app_id: str, namespace: str, output: str, pod_limit: int, event_lim
 @app_cli.command(name="cancel", help="Request cancellation of exactly the driver in a saved run receipt.")
 @click.option("--receipt", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--force", is_flag=True, help="Request zero grace period; does not wait for deletion.")
+@click.option(
+    "--timeout",
+    type=click.FloatRange(min=0, min_open=True),
+    callback=validate_timeout,
+    help="Total seconds for the driver lookup and deletion request. Does not wait for cleanup.",
+)
 @output_option
-def cancel(receipt, force, output):
+def cancel(receipt, force, timeout, output):
     from pathlib import Path
 
     from spark_on_k8s.cli.receipts import read_receipt
@@ -324,7 +331,7 @@ def cancel(receipt, force, output):
         result["run"] = None
         run = read_receipt(Path(receipt))
         result.update(namespace=run.namespace, run=run.to_dict())
-        SparkOnK8S().cancel_run(run, force=force)
+        SparkOnK8S().cancel_run(run, force=force, timeout=timeout)
         result["accepted"] = True
         if output == "text":
             click.echo("Cancellation accepted; resource cleanup may still be in progress.")

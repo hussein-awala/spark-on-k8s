@@ -31,10 +31,55 @@ def cluster(monkeypatch):
     return SparkAppManager(k8s_client_manager=MagicMock()), api
 
 
+def page(*pods, cursor=None, version="123"):
+    return k8s.V1PodList(
+        items=list(pods), metadata=k8s.V1ListMeta(_continue=cursor, resource_version=version)
+    )
+
+
+def test_paginated_selection_checks_every_page_and_preserves_order(cluster):
+    manager, api = cluster
+    api.list_namespaced_pod.side_effect = [
+        page(driver("early"), driver("running", phase="Running"), cursor="first"),
+        page(cursor="second"),
+        page(driver("late"), driver("fresh", age=10)),
+    ]
+    selection = manager.find_prunable_drivers(namespace="spark", older_than=3600)
+    assert [item["app_id"] for item in selection["items"]] == ["early", "late"]
+    assert selection["excluded"] == {"active": 1, "recent": 1, "deleting": 0, "unverified": 0}
+    assert [call.kwargs for call in api.list_namespaced_pod.call_args_list] == [
+        {
+            "namespace": "spark",
+            "label_selector": "spark-role=driver,spark-app-id",
+            "limit": 200,
+            "_continue": cursor,
+        }
+        for cursor in (None, "first", "second")
+    ]
+    api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "last, message",
+    [
+        (page(cursor="first"), "repeated"),
+        (page(version="other"), "resource version"),
+        (k8s.V1PodList(items=[]), "invalid driver list"),
+    ],
+)
+def test_inconsistent_prune_pages_fail_the_whole_selection(cluster, last, message):
+    manager, api = cluster
+    api.list_namespaced_pod.side_effect = [page(driver("early"), cursor="first"), page(cursor="second"), last]
+    with pytest.raises(ValueError, match=message):
+        manager.find_prunable_drivers(namespace="spark")
+    api.delete_namespaced_pod.assert_not_called()
+
+
 def test_selects_only_old_terminal_drivers_created_by_this_client(cluster):
     manager, api = cluster
     long_id = "a" * 45 + "-20261107120000"
     api.list_namespaced_pod.return_value = k8s.V1PodList(
+        metadata=k8s.V1ListMeta(),
         items=[
             driver("done", reason=None),
             driver("expired", phase="Failed", reason="DeadlineExceeded"),
@@ -49,11 +94,11 @@ def test_selects_only_old_terminal_drivers_created_by_this_client(cluster):
             driver("foreign", name="someone-elses-pod"),
             driver("Not_A_Label"),
             driver("no-uid", uid=""),
-        ]
+        ],
     )
     selection = manager.find_prunable_drivers(namespace="spark", older_than=3600)
     api.list_namespaced_pod.assert_called_once_with(
-        namespace="spark", label_selector="spark-role=driver,spark-app-id"
+        namespace="spark", label_selector="spark-role=driver,spark-app-id", limit=200, _continue=None
     )
     selected = {item["app_id"]: item for item in selection["items"]}
     assert set(selected) == {"done", "expired", long_id, long_id + "x"}
@@ -67,7 +112,8 @@ def test_selects_only_old_terminal_drivers_created_by_this_client(cluster):
 def test_active_drivers_require_an_explicit_opt_in_and_age(cluster):
     manager, api = cluster
     api.list_namespaced_pod.return_value = k8s.V1PodList(
-        items=[driver("old", phase="Running"), driver("pending", phase="Pending", age=30)]
+        metadata=k8s.V1ListMeta(),
+        items=[driver("old", phase="Running"), driver("pending", phase="Pending", age=30)],
     )
     with pytest.raises(ValueError, match="positive older_than"):
         manager.find_prunable_drivers(namespace="spark", include_active=True)

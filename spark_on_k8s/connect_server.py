@@ -5,6 +5,7 @@ import re
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError a
 
 from spark_on_k8s.client import ExecutorInstances, PodResources
 from spark_on_k8s.connect import ConnectClientUnavailable, ConnectError, ConnectProfile
+from spark_on_k8s.utils.receipts import read_receipt, receipt_writer
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, is_transport_timeout, validate_max_runtime
 from spark_on_k8s.utils.spark_app_status import driver_container_image
 
@@ -356,7 +358,17 @@ class ConnectServerHandle:
         }
 
     @classmethod
-    def from_dict(cls, value: dict) -> ConnectServerHandle:
+    def from_receipt(cls, path: str | Path) -> ConnectServerHandle:
+        """Load the server and Service identities from a version 1 CLI receipt."""
+        return cls.from_dict(read_receipt(path, field="server"))
+
+    def save_receipt(self, path: str | Path) -> None:
+        """Atomically save a server receipt without replacing an existing file."""
+        with receipt_writer(Path(path), field="server") as save:
+            save(self)
+
+    @classmethod
+    def from_dict(cls, value: object) -> ConnectServerHandle:
         if not isinstance(value, dict) or set(value) != {
             "run",
             "service_name",

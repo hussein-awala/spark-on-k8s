@@ -13,7 +13,7 @@ import yaml
 from kubernetes import client as k8s
 from urllib3.exceptions import HTTPError
 
-from spark_on_k8s.k8s.sync_client import KubernetesClientManager
+from spark_on_k8s.k8s.sync_client import KubernetesClientManager, single_attempt_api
 from spark_on_k8s.planning import ApplicationPlan
 from spark_on_k8s.utils.app_manager import SparkAppManager
 from spark_on_k8s.utils.configuration import Configuration
@@ -224,6 +224,30 @@ class SparkOnK8S(LoggingMixin):
                     phase = _run_phase(pod)
                     if phase in (SparkAppStatus.Succeeded, SparkAppStatus.Failed):
                         return phase
+                deadline.sleep(poll_interval)
+
+    def wait_run_deleted(self, run: RunHandle, *, timeout: float = 60, poll_interval: float = 1) -> None:
+        """Wait for a 404 on the recorded driver Pod without requesting deletion.
+
+        Each successful read must match the receipt, even for a terminal or terminating
+        driver. A replacement raises ValueError. Other Kubernetes errors propagate.
+        The timeout and poll interval are positive, finite seconds. A timeout raises
+        TimeoutError. Driver absence alone establishes neither executor cleanup nor
+        the original workload outcome.
+        """
+        _validate_run(run, timeout)
+        _validate_seconds(poll_interval, "poll_interval")
+        deadline = WaitDeadline(timeout)
+        with self.k8s_client_manager.client() as client:
+            api = single_attempt_api(client)
+            while True:
+                try:
+                    _read_run_driver(api, run, min(10, deadline.remaining()))
+                except k8s.ApiException as error:
+                    if error.status != 404:
+                        raise
+                    deadline.remaining()
+                    return
                 deadline.sleep(poll_interval)
 
     def run_logs(self, run: RunHandle, *, tail_lines: int = 100, timeout: float = 10) -> str:
@@ -1001,9 +1025,18 @@ class SparkOnK8S(LoggingMixin):
             )
         return pod.metadata.name
 
-    def cancel_run(self, run: RunHandle, *, force: bool = False) -> None:
-        """Request deletion of exactly the recorded driver; does not wait for cleanup."""
-        self.app_manager.cancel_run(run, force=force)
+    def cancel_run(self, run: RunHandle, *, force: bool = False, timeout: float | None = None) -> None:
+        """Request deletion of the recorded driver without waiting for cleanup.
+
+        The optional positive, finite timeout in seconds covers the lookup and
+        deletion request together. If the response times out, deletion may already
+        be underway. Use wait_run_deleted to check for driver absence separately.
+        """
+        if timeout is not None:
+            _validate_seconds(timeout, "timeout")
+            self.app_manager.cancel_run(run, force=force, timeout=timeout)
+        else:
+            self.app_manager.cancel_run(run, force=force)
 
     def _delete_unowned_resources(
         self,

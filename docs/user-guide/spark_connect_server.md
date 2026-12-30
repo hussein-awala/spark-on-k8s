@@ -144,7 +144,7 @@ server = client.create_connect_server(
     )
 )
 print(server.endpoint)
-print(server.to_dict())  # Persist this identity before waiting.
+server.save_receipt("connect-server.json")  # Save before waiting.
 
 # After establishing a tunnel to server.service_name:
 profile = ConnectProfile(endpoint="sc://127.0.0.1:15002", tls=False)
@@ -153,10 +153,25 @@ with profile.session(expected_app_id=server.run.app_id) as spark:
     assert spark.range(10).count() == 10
 ```
 
-`ConnectServerHandle.from_dict()` restores a saved identity. For the CLI receipt,
-pass its inner `server` mapping: the file envelope is
-`{"schema_version": 1, "server": {...}}`. Resource options use
-the same `PodResources` and `ExecutorInstances` types as application submission.
+The CLI and SDK share the version 1 file format
+`{"schema_version": 1, "server": {...}}`. To check a server later, load the
+receipt and use a client configured for the same cluster.
+
+```python
+from spark_on_k8s.connect_server import ConnectServerHandle
+
+saved = ConnectServerHandle.from_receipt("connect-server.json")
+print(client.connect_server_status(saved))
+```
+
+Both methods accept a string or `pathlib.Path`. Saving publishes a private
+file atomically in an existing directory and raises `FileExistsError` if the
+path already exists. Loading validates the driver and both Service identities
+locally and rejects duplicate JSON keys and files larger than 64 KiB.
+`ConnectServerHandle.from_dict()` accepts the inner `server` mapping.
+
+Resource options use the same `PodResources` and `ExecutorInstances` types as
+application submission.
 Additional Spark settings and packages are explicit; settings that would change
 the managed master, identity, driver networking, Connect port or resource contract
 are rejected before creating resources. The explicit exception
@@ -483,13 +498,39 @@ deletes anything. Labels are not proof of ownership: anyone able to create pods 
 the namespace can apply them. The helper records no creator identity, so choose a
 recognizable `--name` (`name` in the list) when creating a server.
 
+To find running servers named for notebooks or check which drivers have at most
+15 minutes left, filter the full namespace listing locally.
+
+```bash
+spark-on-k8s connect server list --namespace spark --search notebook --status running
+spark-on-k8s connect server list --namespace spark --expiring-within 900 --sort deadline
+```
+
+`--search` matches part of a name or application ID, ignoring case. Combine it
+with `--status` to narrow the results. The filter accepts the server states below
+and the [console](connect-console.md) phases `pending` (starting), `failed` and
+`succeeded` (two kinds of terminated). A deleting driver only matches `deleting`.
+
+`--sort deadline` shows the earliest estimated deadlines first. Ties keep the
+default oldest-first order. Drivers without a known deadline and those already
+terminated or deleting sort last and never match `--expiring-within SECONDS`.
+The window includes both endpoints. Use `--expiring-within 0` to find drivers
+that reached the estimate and check their actual phase before acting.
+
+Filtered listings show how many servers matched out of the full listing. A
+successful filtered JSON result adds `matched_count` and `total_count`.
+`--expiring-within` also adds `expiring_count`, the count in the window before
+applying search and status filters. A successful search with no matches returns
+an empty list.
+
 With `--output json`, the [versioned document](automation.md) has
 `"operation": "connect_server_list"`, the namespace and `items` (`null` on error). Each item
 contains `app_id`, `name`, `namespace`, `driver_pod`, `driver_uid`, `status`
 (`starting`, `running`, `terminated`, `deleting` or `unknown`), `driver_phase`,
 `spark_version` (from the optional `spark-version` label, usually `null`), the driver
-`image`, `created_at` and `age_seconds`. Exit codes match the other server commands.
-The SDK equivalent `client.list_connect_servers("spark")` returns the same items.
+`image`, `created_at`, `age_seconds`, `max_runtime` and `remaining_seconds`.
+Exit codes match the other server commands. The SDK equivalent
+`client.list_connect_servers("spark")` returns the full oldest-first listing.
 Both clients follow Kubernetes pages in one namespace under a single timeout.
 An expired cursor, a timeout or a failed page fails the whole listing. Retry the
 list command to start a fresh snapshot.

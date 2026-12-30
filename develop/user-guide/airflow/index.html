@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="bfa165696dff68dc088981fdeb645549147dc1e4">
+    <meta name="documentation-source" content="36fb69f3b2976866e1028864a076293bb92af6de">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/bfa165696dff68dc088981fdeb645549147dc1e4"><code>bfa165696dff</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/36fb69f3b2976866e1028864a076293bb92af6de"><code>36fb69f3b297</code></a>.
   
 
           </div>
@@ -6467,10 +6467,15 @@ and runs Airflow 2.11.2 and 3.4.1 in service-account-bearing pods against the
 representative Spark 4.0.5 image. It checks successful work, deliberate Spark
 failure after real executor work, and an unschedulable startup timeout, each in
 synchronous and deferred mode. Deferred cases run and resume the real trigger.
-Each case also checks that the driver carries its task-key label.</p>
-<p>This uses Airflow's <code>DAG.test()</code> engine, metadata database and XCom. It does not
-qualify a separately deployed scheduler, executor or triggerer process,
-worker-crash recovery, or a retry reattaching by label. The broader Spark runtime matrix remains in the Spark
+Mapped cases cover deferred execution and a retry after Airflow clears XCom.
+The <code>worker-reattach</code> case kills a separate submission process before the
+driver XCom write. The retry must find the original driver by its task-key
+label. Compare <code>submitted_driver_uid</code> with <code>driver_uid</code> in the result to
+confirm that the same driver finished the application.</p>
+<p>This uses Airflow's <code>DAG.test()</code> engine, metadata database and XCom. The test
+task reports the submission process's death to Airflow. Coverage excludes
+worker-loss detection by a deployed scheduler, executor recovery and a separate
+triggerer process. The broader Spark runtime matrix remains in the Spark
 compatibility workflow. Follow the Airflow workflow's image-building and kind
 setup, then run its exact host command from the repository root:</p>
 <div class="highlight"><pre><span></span><code>.venv/bin/python<span class="w"> </span>-I<span class="w"> </span>tests/integration/airflow/run_kubernetes.py<span class="w"> </span><span class="se">\</span>
@@ -6481,7 +6486,7 @@ setup, then run its exact host command from the repository root:</p>
 <span class="w">  </span>--artifacts<span class="w"> </span><span class="s2">"</span><span class="nv">$RUNNER_TEMP</span><span class="s2">/airflow-kubernetes-results"</span>
 </code></pre></div>
 <p>The default context is <code>kind-airflow-compat</code>; the runner refuses non-kind
-contexts. Inspect all six cases in <code>result.json</code>, the Airflow log, cluster
+contexts. Inspect all nine cases in <code>result.json</code>, the Airflow log, cluster
 pods/events/logs and kind logs. A passing unit suite or an unexecuted workflow is
 not real-cluster evidence. See the <a href="../../development/">development guide</a> for
 installed-wheel checks and the complete validation policy.</p>
@@ -6770,7 +6775,7 @@ each viewer.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:00:10 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:05:03 UTC">December 30, 2026</span>
   </span>
 
     

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="bfa165696dff68dc088981fdeb645549147dc1e4">
+    <meta name="documentation-source" content="36fb69f3b2976866e1028864a076293bb92af6de">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/bfa165696dff68dc088981fdeb645549147dc1e4"><code>bfa165696dff</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/36fb69f3b2976866e1028864a076293bb92af6de"><code>36fb69f3b297</code></a>.
   
 
           </div>
@@ -6254,12 +6254,13 @@ at an arbitrary current kubeconfig context.</p>
   <code>tests/integration/airflow/run_kubernetes.py</code> against Airflow 2.11.2 and 3.4.1
   on Python 3.12 with one representative Spark 4.0.5 image. Six cases cover success,
   executor-backed application failure and Pending/Unschedulable startup timeout,
-  each synchronously and with real deferred-task resumption. The runner uses
-  <code>DAG.test()</code> in a Kubernetes pod with real database/XCom/inline triggers; this
-  does not exercise a deployed scheduler, separate triggerer process, worker crash
-  or a retry reattaching after XCom clearing. Each case checks that the real driver
-  carries its task-key label after the operator's label lookup. Reattachment
-  decisions by label and retained XCom remain covered by operator regression tests.</li>
+  each synchronously and with real deferred-task resumption. Two mapped cases
+  exercise deferred tasks and reattachment after Airflow clears XCom. A ninth
+  case kills the submission process before the driver XCom write. The retry
+  must adopt the original driver by task-key label and finish with the same UID.
+  The runner uses <code>DAG.test()</code> in a Kubernetes pod with a real database, XCom and
+  inline triggers. A deployed scheduler detecting worker loss and a separate
+  triggerer process remain outside this coverage.</li>
 <li><code>.github/workflows/spark-connect.yml</code> runs <code>tests/integration/connect/run.py</code>
   against a separate local Spark Connect server for client compatibility. Its
   Kubernetes job additionally creates Spark 4.0.5/4.3.0 servers with real executors
@@ -6338,7 +6339,7 @@ host command is:</p>
 <span class="w">  </span>--spark-image<span class="w"> </span>airflow-spark:4.0.5<span class="w"> </span>--spark-version<span class="w"> </span><span class="m">4</span>.0.5<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--artifacts<span class="w"> </span><span class="s2">"</span><span class="nv">$RUNNER_TEMP</span><span class="s2">/airflow-kubernetes-results"</span>
 </code></pre></div>
-<p>A valid result includes <code>result.json</code> with all six cases passed, the Airflow log,
+<p>A valid result includes <code>result.json</code> with all nine cases passed, the Airflow log,
 Kubernetes pod/event/log evidence and kind logs. See the
 <a href="https://github.com/hussein-awala/spark-on-k8s/blob/main/tests/integration/airflow/README.md">harness boundary</a>
 before claiming broader scheduler coverage.</p>
@@ -6475,7 +6476,7 @@ alerts setting separately reports advisories against the default branch's manife
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 20:20:18 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:05:03 UTC">December 30, 2026</span>
   </span>
 
     

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="75c795887943869859fdb27a859b52dba3fe6234">
+    <meta name="documentation-source" content="fd26026f3ca4ef882542cc6ef0dc5dcb439afd97">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/75c795887943869859fdb27a859b52dba3fe6234"><code>75c795887943</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fd26026f3ca4ef882542cc6ef0dc5dcb439afd97"><code>fd26026f3ca4</code></a>.
   
 
           </div>
@@ -1206,6 +1206,17 @@
     <span class="md-ellipsis">
       
         Save identity before waiting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#observe-a-saved-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observe a saved run
       
     </span>
   </a>
@@ -3655,6 +3666,8 @@
       
         
       
+        
+      
     
     
     
@@ -4060,6 +4073,34 @@
     
   
     remote
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/cli/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    run
   
 
     
@@ -5909,6 +5950,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#observe-a-saved-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observe a saved run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cancel-the-recorded-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6127,8 +6179,8 @@ produce a JSON document. <code>--help</code> remains human-readable.</p>
 </tr>
 </tbody>
 </table>
-<p>Workload outcome codes apply to <code>app wait</code> and <code>app submit --wait</code> / <code>--logs</code>.
-<code>app status</code> returns 0 when the query succeeds, even if the reported status is
+<p>Workload outcome codes apply to <code>run wait</code>, <code>app wait</code> and <code>app submit --wait</code> / <code>--logs</code>.
+Both <code>run status</code> and <code>app status</code> return 0 when the query succeeds, even if the reported status is
 <code>Failed</code>. <code>app logs</code> remains a standalone streaming command; follow it with
 <code>app wait</code> when a script needs the workload result.</p>
 <p>Shells configured with <code>set -e</code> stop on a failed workload. To retain and inspect
@@ -6213,8 +6265,8 @@ receipts are never overwritten. Stdout still contains a single final result.</p>
 <span class="w">  </span>--receipt-file<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json<span class="w"> </span>&gt;<span class="w"> </span>result.json
 </code></pre></div>
 <p>The file contains <code>schema_version</code> (the JSON integer <code>1</code>) and <code>run</code> with namespace,
-application ID, driver name and Kubernetes UID. Use its namespace and application ID with
-<code>app wait</code> to resume observation from another process using the same cluster.
+application ID, driver name and Kubernetes UID. Pass the file directly to
+<a href="#observe-a-saved-run"><code>run wait</code></a> to resume observation from another process.
 Receipts contain no credentials, kubeconfig or cluster endpoint. Select the
 correct cluster explicitly; a receipt is an identity, not authorization.</p>
 <p>A known driver receipt is also saved when a later resource-creation step fails.
@@ -6223,6 +6275,66 @@ and <code>receipt_error</code> describes the storage failure. A receipt cannot r
 unknown submission response or make data writes
 idempotent. If local publication fails after submission, the command fails and
 its final JSON still contains the known run. Investigate that run before retrying.</p>
+<h2 id="observe-a-saved-run">Observe a saved run<a class="headerlink" href="#observe-a-saved-run" title="Permanent link">&para;</a></h2>
+<p>Use the version 1 receipt from submission or a matching console download. The
+<code>run</code> commands read the namespace from the receipt, so no <code>--namespace</code> or
+<code>--app-id</code> option is needed. Point the CLI at the same Kubernetes cluster you
+used for submission. For example, set <code>SPARK_ON_K8S_CONFIG_FILE</code> and
+<code>SPARK_ON_K8S_CONTEXT</code> before running these commands.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>status<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span>logs<span class="w"> </span>run.json<span class="w"> </span>--tail-lines<span class="w"> </span><span class="m">50</span>
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span>diagnose<span class="w"> </span>run.json<span class="w"> </span>--pod-limit<span class="w"> </span><span class="m">10</span><span class="w"> </span>--output<span class="w"> </span>json
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>run.json<span class="w"> </span>--timeout<span class="w"> </span><span class="m">900</span><span class="w"> </span>--poll-interval<span class="w"> </span><span class="m">5</span><span class="w"> </span>--output<span class="w"> </span>json
+</code></pre></div>
+<p>Each command checks the recorded Pod name, namespace, UID, application ID
+and driver role through the <a href="#python-run-handles">Python run handle</a>.
+A replacement Pod fails the check (exit 1). A missing Pod returns exit 4.
+Timeout (exit 5) or interruption (exit 130) leaves the driver untouched.
+None of these conditions identifies a final workload outcome. These commands
+use their own <code>--timeout</code> in positive, finite seconds, independently of
+<code>SPARK_ON_K8S_STARTUP_TIMEOUT</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Default timeout</th>
+<th>What to expect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run status</code></td>
+<td>10 seconds</td>
+<td>The current phase. A successful read exits 0 even for <code>Failed</code> or <code>Unknown</code>.</td>
+</tr>
+<tr>
+<td><code>run wait</code></td>
+<td>300 seconds</td>
+<td>Poll every 2 seconds until <code>Succeeded</code> (exit 0) or <code>Failed</code> (exit 3). Set a positive, finite <code>--poll-interval</code> in seconds to change the cadence.</td>
+</tr>
+<tr>
+<td><code>run logs</code></td>
+<td>10 seconds</td>
+<td>A one-time snapshot of 1–1,000 lines (default 100), with a 1 MiB cap. The UID must still match after the log read.</td>
+</tr>
+<tr>
+<td><code>run diagnose</code></td>
+<td>10 seconds, maximum 30</td>
+<td>A <a href="../diagnostics/">diagnostic report</a> for the driver and its executors. <code>--pod-limit</code> defaults to 20 (1–50) and <code>--event-limit</code> to 100 (1–200). Check <code>diagnosis.incomplete</code> before interpreting missing findings.</td>
+</tr>
+</tbody>
+</table>
+<p>In JSON mode each command returns the common fields, the saved identity in
+<code>run</code>, and an <code>operation</code> of <code>run_status</code>, <code>run_wait</code>, <code>run_logs</code> or
+<code>run_diagnose</code>. Status and wait add <code>status</code>, diagnosis adds <code>diagnosis</code>,
+and logs add the requested <code>tail_lines</code>. A failed read leaves the phase
+or diagnosis null. A malformed receipt returns exit 1 with <code>run: null</code>
+and an empty namespace. A nonexistent file is a usage error (exit 2).</p>
+<p>Driver logs may contain sensitive text. In text mode the snapshot goes to
+stdout. In JSON mode the snapshot goes to stderr alongside any progress
+messages. Keep it separate from the machine-readable result.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>logs<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json<span class="w"> </span>&gt;<span class="w"> </span>log-result.json<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>driver.log
+</code></pre></div>
 <h2 id="cancel-the-recorded-run">Cancel the recorded run<a class="headerlink" href="#cancel-the-recorded-run" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span>cancel<span class="w"> </span>--receipt<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json
 </code></pre></div>
@@ -6323,6 +6435,12 @@ an <code>operation_error</code>; an interruption exits 130 and reports the reque
 <td><code>--output json</code></td>
 <td>Versioned result after CLI parsing</td>
 <td>Inspect terminal <code>status</code>; detached submit means accepted</td>
+</tr>
+<tr>
+<td>run status, wait, logs, diagnose</td>
+<td><code>--output json</code></td>
+<td>Versioned result with the saved identity when available</td>
+<td>Only <code>run wait</code> reports the workload outcome via its exit code</td>
 </tr>
 <tr>
 <td>app status, apps list, app cancel</td>
@@ -6438,7 +6556,7 @@ is not supported. Persist the returned immutable run handle per operation.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 20:18:53 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:45:39 UTC">December 30, 2026</span>
   </span>
 
     

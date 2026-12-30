@@ -159,21 +159,24 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     receipt_path = args.artifacts / f"{scenario}-receipt.json"
     with receipt_writer(receipt_path) as save:
         save(run)
-    assert read_receipt(receipt_path) == run
+    saved = read_receipt(receipt_path)
+    assert saved == run
     # A different process/client can resume observation using the durable identity.
     observer = SparkOnK8S(k8s_client_manager=submitter.k8s_client_manager)
+    outcome = observer.wait_run(saved, timeout=args.timeout, poll_interval=2)
     observer.app_manager.wait_for_app(
         namespace=run.namespace, pod_name=run.driver_pod, timeout=args.timeout, poll_interval=2
     )
     pod = api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT)
     assert pod.metadata.uid == run.driver_uid
-    assert observer.run_status(read_receipt(receipt_path)).value == pod.status.phase
-    try:
-        observer.run_status(replace(run, driver_uid="stale-receipt-uid"))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("A stale receipt must not observe another driver's phase")
+    assert observer.run_status(saved).value == outcome.value == pod.status.phase
+    for observe in (observer.run_status, observer.wait_run, observer.run_logs, observer.diagnose_run):
+        try:
+            observe(replace(saved, driver_uid="stale-receipt-uid"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{observe.__name__} accepted a stale receipt")
     assert observer.app_manager.app_status(namespace=namespace, pod_name=pod_name).value == pod.status.phase
     by_id = observer.app_manager.app_status(
         namespace=namespace, app_id=run.app_id, request_timeout=REQUEST_TIMEOUT
@@ -181,6 +184,8 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     assert by_id.value == pod.status.phase
     logs = read_logs(api, namespace, pod_name, container="driver")
     (args.artifacts / f"{scenario}.log").write_text(logs)
+    tail = observer.run_logs(saved, tail_lines=5)
+    assert tail and logs.endswith(tail) and len(tail.splitlines()) <= 5, "Incorrect driver log tail"
     executors = owned_executors(api, namespace, pod.metadata.uid)
     if scenario == "sql-failure":
         assert pod.status.phase == "Failed", f"SQL failure incorrectly succeeded: {pod_name}"
@@ -191,6 +196,9 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         assert marker in logs, f"Expected actual execution marker {marker}"
         assert executors, f"{scenario} did not create an owned executor pod"
     diagnosis = submitter.diagnose_app(namespace=namespace, pod_name=pod_name)
+    verified = observer.diagnose_run(saved)
+    assert not verified.incomplete and verified.inspected_pods == diagnosis.inspected_pods
+    assert verified.driver_pod == saved.driver_pod and verified.app_id == saved.app_id
     (args.artifacts / f"{scenario}-diagnosis.json").write_text(json.dumps(diagnosis.to_dict(), indent=2))
     assert diagnosis.app_id == submitter.last_submitted_app_id
     assert diagnosis.driver_pod == pod_name and diagnosis.namespace == namespace
@@ -284,6 +292,12 @@ def run_pending_case(api, submitter, args, namespace):
         raise AssertionError("Unschedulable driver did not time out")
     elapsed = time.monotonic() - start
     assert elapsed < 15, f"Observation deadline exceeded its bounded tolerance: {elapsed}"
+    try:
+        submitter.wait_run(run, timeout=2, poll_interval=0.5)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("Receipt-based wait did not time out")
     pod = api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT)
     assert pod.metadata.uid == run.driver_uid and pod.status.phase == "Pending"
     assert (

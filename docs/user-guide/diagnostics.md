@@ -28,6 +28,10 @@ report = spark.diagnose_app(namespace="spark", pod_name="YOUR_DRIVER_POD")
 
 The JSON report has `schema_version: 1`, `namespace`, `app_id`, `driver_pod`, `findings`, `inspected_pods`, `inspected_events` and `incomplete`. A report with no findings means that no specific problem was observed. It does not establish that the application is healthy. Events and previous container termination states may describe earlier attempts that have since recovered.
 
+If you saved a [Python run handle](automation.md#python-run-handles), use
+`spark.diagnose_run(run)` to check the driver UID before collecting evidence.
+A replacement Pod with the same name raises `ValueError`.
+
 Collection reads at most 20 executors and 100 events per inspected pod by default. `--pod-limit` (1–50) and `--event-limit` (1–200) adjust those limits; the SDK accepts the same parameters and a positive `timeout` of at most 30 seconds (10 by default). Collection uses one executor page and one event page per inspected pod, without following pagination. A limit, denied read or timeout produces an incomplete report while retaining available evidence. A failed initial driver lookup produces an error.
 
 Executor selection stays within the chosen namespace, uses Spark's application label, and verifies each executor's owner UID against the driver. Events must match the inspected pod UID, so events for a replaced pod with the same name are excluded. No logs, environment values, Secret contents or PVC contents are fetched. Event messages can still contain workload-specific information; share reports with the same care as Kubernetes events.

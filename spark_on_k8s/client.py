@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 from kubernetes import client as k8s
+from urllib3.exceptions import HTTPError
 
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.planning import ApplicationPlan
@@ -19,7 +20,13 @@ from spark_on_k8s.utils.configuration import Configuration
 from spark_on_k8s.utils.driver_pod_template import load_driver_pod_template, merge_driver_pod_template
 from spark_on_k8s.utils.logging_mixin import LoggingMixin
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, validate_max_runtime
-from spark_on_k8s.utils.spark_app_status import SparkAppStatus, get_app_status
+from spark_on_k8s.utils.spark_app_status import (
+    TRANSIENT_STATUS_READ_ATTEMPTS,
+    SparkAppStatus,
+    driver_container_name,
+    get_app_status,
+    is_transient_status_code,
+)
 from spark_on_k8s.utils.types import NOTSET, ArgNotSet
 
 if TYPE_CHECKING:
@@ -27,7 +34,43 @@ if TYPE_CHECKING:
 
     from spark_on_k8s.connect import ConnectProfile
     from spark_on_k8s.connect_server import ConnectServerConfig, ConnectServerHandle
+    from spark_on_k8s.diagnostics import Diagnosis
     from spark_on_k8s.utils.types import ConfigMap
+
+
+def _validate_seconds(value: float, name: str) -> None:
+    if type(value) not in {int, float} or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be positive and finite")
+
+
+def _validate_run(run: RunHandle, timeout: float) -> None:
+    from spark_on_k8s.diagnostics import validate_target
+
+    validate_target(run.namespace, run.driver_pod)
+    validate_target(run.namespace, run.app_id, label=True)
+    if not isinstance(run.driver_uid, str) or not run.driver_uid.strip():
+        raise ValueError("Run observation requires a handle with a driver UID")
+    _validate_seconds(timeout, "timeout")
+
+
+def _read_run_driver(api: k8s.CoreV1Api, run: RunHandle, timeout: float) -> k8s.V1Pod:
+    pod = api.read_namespaced_pod(name=run.driver_pod, namespace=run.namespace, _request_timeout=timeout)
+    metadata = pod.metadata if pod is not None else None
+    if (
+        metadata is None
+        or metadata.namespace != run.namespace
+        or metadata.name != run.driver_pod
+        or metadata.uid != run.driver_uid
+        or not metadata.labels
+        or metadata.labels.get("spark-app-id") != run.app_id
+        or metadata.labels.get("spark-role") != "driver"
+    ):
+        raise ValueError("The recorded driver identity does not match the current pod")
+    return pod
+
+
+def _run_phase(pod: k8s.V1Pod) -> SparkAppStatus:
+    return get_app_status(pod) if pod.status is not None else SparkAppStatus.Unknown
 
 
 def default_app_id_suffix() -> str:
@@ -150,32 +193,106 @@ class SparkOnK8S(LoggingMixin):
             ValueError: If the handle or timeout is invalid or the driver identity differs.
             ApiException: If the Pod is missing (404) or Kubernetes rejects the read.
         """
-        from spark_on_k8s.diagnostics import validate_target
-
-        validate_target(run.namespace, run.driver_pod)
-        validate_target(run.namespace, run.app_id, label=True)
-        if not isinstance(run.driver_uid, str) or not run.driver_uid.strip():
-            raise ValueError("Run status requires a handle with a driver UID")
-        if type(timeout) not in {int, float} or not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError("timeout must be positive and finite")
-
+        _validate_run(run, timeout)
         with self.k8s_client_manager.client() as client:
-            pod = k8s.CoreV1Api(client).read_namespaced_pod(
-                name=run.driver_pod, namespace=run.namespace, _request_timeout=timeout
+            return _run_phase(_read_run_driver(k8s.CoreV1Api(client), run, timeout))
+
+    def wait_run(self, run: RunHandle, *, timeout: float = 300, poll_interval: float = 2) -> SparkAppStatus:
+        """Wait for Succeeded or Failed, verifying the recorded driver on every poll.
+
+        The positive, finite timeout and poll interval are in seconds. Unknown phases
+        keep polling. A missing driver or changed identity raises immediately. Expiry
+        raises TimeoutError without cancelling the application.
+        """
+        _validate_run(run, timeout)
+        _validate_seconds(poll_interval, "poll_interval")
+        deadline = WaitDeadline(timeout)
+        with self.k8s_client_manager.client() as client:
+            api = k8s.CoreV1Api(client)
+            failed_reads = 0
+            while True:
+                try:
+                    pod = _read_run_driver(api, run, min(10, deadline.remaining()))
+                except (k8s.ApiException, HTTPError) as error:
+                    failed_reads += 1
+                    if isinstance(error, k8s.ApiException) and not is_transient_status_code(error.status):
+                        raise
+                    if failed_reads >= TRANSIENT_STATUS_READ_ATTEMPTS:
+                        raise
+                else:
+                    failed_reads = 0
+                    phase = _run_phase(pod)
+                    if phase in (SparkAppStatus.Succeeded, SparkAppStatus.Failed):
+                        return phase
+                deadline.sleep(poll_interval)
+
+    def run_logs(self, run: RunHandle, *, tail_lines: int = 100, timeout: float = 10) -> str:
+        """Read a snapshot of the recorded driver's last 1–1,000 log lines.
+
+        The timeout in seconds covers both identity checks and the log request.
+        Returns unredacted UTF-8 text with invalid bytes replaced. Raises ValueError
+        if identity changes or the tail exceeds 1 MiB.
+        """
+        _validate_run(run, timeout)
+        if type(tail_lines) is not int or not 1 <= tail_lines <= 1000:
+            raise ValueError("tail_lines must be between 1 and 1000")
+        deadline = WaitDeadline(timeout)
+        with self.k8s_client_manager.client() as client:
+            api = k8s.CoreV1Api(client)
+            pod = _read_run_driver(api, run, deadline.remaining())
+            if not pod.spec or not pod.spec.containers:
+                raise ValueError("Driver container is unavailable")
+            # Pod logs have no UID precondition. Buffer privately and recheck identity
+            # after reading the body, before returning any application-controlled text.
+            limit = 1024 * 1024
+            response = api.read_namespaced_pod_log(
+                namespace=run.namespace,
+                name=run.driver_pod,
+                container=driver_container_name(pod),
+                tail_lines=tail_lines,
+                limit_bytes=limit + 1,
+                _preload_content=False,
+                **deadline.request_options(),
             )
-        # Verify and observe the same snapshot. A second lookup could return a replacement.
-        metadata = pod.metadata if pod is not None else None
-        if (
-            metadata is None
-            or metadata.namespace != run.namespace
-            or metadata.name != run.driver_pod
-            or metadata.uid != run.driver_uid
-            or not metadata.labels
-            or metadata.labels.get("spark-app-id") != run.app_id
-            or metadata.labels.get("spark-role") != "driver"
-        ):
-            raise ValueError("The recorded driver identity does not match the current pod")
-        return get_app_status(pod) if pod.status is not None else SparkAppStatus.Unknown
+            data = bytearray()
+            try:
+                while True:
+                    deadline.remaining()
+                    chunk = response.read(min(65536, limit + 1 - len(data)))
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > limit:
+                        raise ValueError("Driver log tail exceeds 1 MiB, request fewer lines")
+            finally:
+                response.close()
+                response.release_conn()
+            _read_run_driver(api, run, deadline.remaining())
+            return data.decode("utf-8", errors="replace")
+
+    def diagnose_run(
+        self, run: RunHandle, *, pod_limit: int = 20, event_limit: int = 100, timeout: float = 10
+    ) -> Diagnosis:
+        """Collect bounded evidence for a verified driver and its owned executors.
+
+        Uses the same limits and incomplete-report semantics as diagnose_app.
+        An unverified or unavailable driver raises before evidence collection.
+        """
+        from spark_on_k8s.diagnostics import _collect_diagnosis, _limits
+
+        _validate_run(run, timeout)
+        deadline = _limits(pod_limit, event_limit, timeout)
+        with self.k8s_client_manager.client() as client:
+            api = k8s.CoreV1Api(client)
+            driver = _read_run_driver(api, run, deadline.remaining())
+            return _collect_diagnosis(
+                api,
+                driver,
+                namespace=run.namespace,
+                pod_limit=pod_limit,
+                event_limit=event_limit,
+                deadline=deadline,
+            )
 
     def create_connect_server(self, config: ConnectServerConfig) -> ConnectServerHandle:
         """Create a private Spark Connect server; return identity before checking readiness."""

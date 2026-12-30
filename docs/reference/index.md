@@ -12,8 +12,9 @@ changes.
 | Submit and observe Spark applications | [`SparkOnK8S`](spark_on_k8s/client.md#spark_on_k8s.client.SparkOnK8S) from `spark_on_k8s.client` | [Getting started](../user-guide/getting_started.md) |
 | Set driver and executor resources | [`PodResources`](spark_on_k8s/client.md#spark_on_k8s.client.PodResources) and [`ExecutorInstances`](spark_on_k8s/client.md#spark_on_k8s.client.ExecutorInstances) from `spark_on_k8s.client` | [Examples](../user-guide/examples.md) |
 | Retain a submitted run's identity | [`RunHandle`](spark_on_k8s/utils/run.md#spark_on_k8s.utils.run.RunHandle), returned by `SparkOnK8S.submit_run()` | [Automation and recovery](../user-guide/automation.md) |
-| Check the recorded driver's phase | [`SparkAppStatus`](spark_on_k8s/utils/spark_app_status.md#spark_on_k8s.utils.spark_app_status.SparkAppStatus), returned by `SparkOnK8S.run_status(run)` | [Python run handles](../user-guide/automation.md#python-run-handles) |
-| Inspect startup or runtime problems | [`Diagnosis`](spark_on_k8s/diagnostics.md#spark_on_k8s.diagnostics.Diagnosis), returned by `SparkOnK8S.diagnose_app()` | [Diagnostics](../user-guide/diagnostics.md) |
+| Check the recorded driver's phase or wait for completion | [`SparkAppStatus`](spark_on_k8s/utils/spark_app_status.md#spark_on_k8s.utils.spark_app_status.SparkAppStatus), returned by `SparkOnK8S.run_status(run)` or `SparkOnK8S.wait_run(run)` | [Python run handles](../user-guide/automation.md#python-run-handles) |
+| Read a bounded driver log tail | `SparkOnK8S.run_logs(run)` | [Python run handles](../user-guide/automation.md#python-run-handles) |
+| Inspect startup or runtime problems | [`Diagnosis`](spark_on_k8s/diagnostics.md#spark_on_k8s.diagnostics.Diagnosis), returned by `SparkOnK8S.diagnose_app()` or `SparkOnK8S.diagnose_run(run)` | [Diagnostics](../user-guide/diagnostics.md) |
 | Provision namespace access during setup | [`SparkOnK8SNamespaceSetup`](spark_on_k8s/utils/setup_namespace.md#spark_on_k8s.utils.setup_namespace.SparkOnK8SNamespaceSetup) from `spark_on_k8s.utils.setup_namespace` | [Namespace setup](../user-guide/getting_started.md#set-up-the-kubernetes-namespace) |
 
 A run handle identifies a submission; it does not certify data correctness.

@@ -104,6 +104,12 @@ export function driverHeaders(
   return driverUid == null ? {} : { "X-Spark-Driver-Uid": driverUid };
 }
 
+/** Bound a read independently of other rows, pages and future refreshes. */
+export function snapshotSignal(signal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(20_000);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
@@ -146,7 +152,8 @@ export function createConsoleTransport(
     async runsConfig(signal): Promise<RunHistoryConfig> {
       const response = await checkResponse(
         await fetch(url("/runs/v1/config"), {
-          signal,
+          signal: snapshotSignal(signal),
+          cache: "no-store",
           credentials: "same-origin",
         }),
       );
@@ -172,7 +179,8 @@ export function createConsoleTransport(
       if (cursor) query.set("cursor", cursor);
       const response = await checkResponse(
         await fetch(url(`/runs/v1?${query}`), {
-          signal,
+          signal: snapshotSignal(signal),
+          cache: "no-store",
           credentials: "same-origin",
         }),
       );
@@ -184,7 +192,7 @@ export function createConsoleTransport(
           url(
             `/webserver/api/apps/${encodeURIComponent(app.namespace ?? "")}/pods/${encodeURIComponent(app.driver_pod ?? "")}/diagnostics`,
           ),
-          { signal, credentials: "same-origin" },
+          { signal, credentials: "same-origin", cache: "no-store" },
         ),
       );
       return readDiagnosis(response, app);

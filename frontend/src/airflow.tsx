@@ -6,6 +6,7 @@ import {
   driverHeaders,
   errorMessage,
   readDiagnosis,
+  snapshotSignal,
 } from "./client";
 import type { ConsoleApplication, ConsoleTransport } from "./types";
 import "./styles.css";
@@ -25,6 +26,7 @@ interface Capabilities {
   namespace: string;
   can_kill: boolean;
   can_delete: boolean;
+  partial_submission?: boolean;
   spark_ui_url: string | null;
   spark_history_url: string | null;
 }
@@ -88,7 +90,10 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
       );
     }
     async function refreshCapabilities(signal?: AbortSignal) {
-      const response = await request("capabilities", { signal });
+      const response = await request("capabilities", {
+        signal: snapshotSignal(signal),
+        cache: "no-store",
+      });
       const next = (await response.json()) as Capabilities;
       if (!signal?.aborted) {
         capabilitiesRef.current = next;
@@ -98,19 +103,28 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
     }
     const transport: ConsoleTransport = {
       async diagnoseApp(app, signal) {
-        const response = await request("diagnostics", { signal });
+        const response = await request("diagnostics", {
+          signal,
+          cache: "no-store",
+        });
         return readDiagnosis(response, app);
       },
       async listApps({ signal }) {
         const [response] = await Promise.all([
-          request("application", { signal }),
+          request("application", {
+            signal: snapshotSignal(signal),
+            cache: "no-store",
+          }),
           refreshCapabilities(signal),
         ]);
         const application = (await response.json()) as ConsoleApplication;
         return { items: [application], next_cursor: null };
       },
       async listHistory({ signal }) {
-        const response = await request("history", { signal });
+        const response = await request("history", {
+          signal: snapshotSignal(signal),
+          cache: "no-store",
+        });
         return ((await response.json()) as { items: ConsoleApplication[] })
           .items;
       },
@@ -194,6 +208,7 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
         embedded: true,
         namespaceEditable: false,
         contextLabel: label,
+        partialSubmission: capabilities.partial_submission === true,
       }}
     />
   );

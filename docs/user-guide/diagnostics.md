@@ -102,6 +102,14 @@ The optional [Airflow task tab](airflow.md) uses the shared diagnostics panel. I
 
 The API caller needs namespaced pod reads and `list` access to core `events`. Current source chart namespace Roles include this event permission. For an existing installation using an older chart or a custom service account, an administrator must review and add the permission before event collection can succeed. The page can still show pod evidence when event access is denied. API authentication and task authorization continue to apply; diagnostics do not grant additional access.
 
+### Review a large snapshot
+
+For more than 25 findings, use the severity filter and page controls to
+inspect a smaller set. Filtering and paging use the loaded snapshot. The
+redacted preview and download always count every finding in that snapshot.
+After 20 seconds without a response the panel offers a retry. If an earlier
+snapshot is still visible, check its age before acting on it.
+
 ### Share a redacted diagnostic report
 
 In the standalone console or Airflow task tab, open **Details**, then choose

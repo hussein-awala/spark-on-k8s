@@ -21,6 +21,112 @@ function date(value: string | null) {
     : parsed.toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
 
+function observation(run: RecordedRun) {
+  return run.disappeared_at
+    ? "No longer observed"
+    : "Seen in latest collection";
+}
+
+// Preserve the recorder's fractional seconds when comparing UTC observations.
+function recordedTime(value: string | null) {
+  return value?.endsWith("Z")
+    ? value.slice(0, -1).replace("T", " ") + " UTC"
+    : date(value);
+}
+
+function RunComparison({
+  pinned,
+  other,
+  onClose,
+}: {
+  pinned: RecordedRun;
+  other: RecordedRun;
+  onClose: () => void;
+}) {
+  const [differencesOnly, setDifferencesOnly] = useState(false);
+  const fields = [
+    ["Last status", pinned.status, other.status],
+    ["Pod observation", observation(pinned), observation(other)],
+    ["Spark version", pinned.spark_version, other.spark_version],
+    ["Image", pinned.image, other.image],
+    ["Application ID", pinned.app_id, other.app_id],
+    ["Driver pod", pinned.driver_pod, other.driver_pod],
+    [
+      "Created",
+      recordedTime(pinned.created_at),
+      recordedTime(other.created_at),
+    ],
+    [
+      "First seen",
+      recordedTime(pinned.first_seen),
+      recordedTime(other.first_seen),
+    ],
+    [
+      "Last seen",
+      recordedTime(pinned.last_seen),
+      recordedTime(other.last_seen),
+    ],
+    [
+      "No longer observed since",
+      recordedTime(pinned.disappeared_at),
+      recordedTime(other.disappeared_at),
+    ],
+  ] as const;
+  const differences = fields.filter(([, a, b]) => a !== b);
+  return (
+    <Dialog
+      title="Compare recorded runs"
+      className="runs-comparison"
+      onClose={onClose}
+    >
+      <p className="muted">
+        Recorded snapshots in <strong>{pinned.namespace}</strong>. Observation
+        times reflect collector checks. They do not measure execution time.
+      </p>
+      <div className="runs-differences">
+        <strong>
+          {differences.length} of {fields.length} fields differ
+        </strong>
+        <label>
+          <input
+            type="checkbox"
+            checked={differencesOnly}
+            onChange={(event) => setDifferencesOnly(event.target.checked)}
+          />
+          Differences only
+        </label>
+      </div>
+      <table>
+        <caption className="sr-only">Recorded driver metadata</caption>
+        <thead>
+          <tr>
+            <th scope="col">Run</th>
+            {[pinned, other].map((run, index) => (
+              <th scope="col" key={run.uid}>
+                <span>{index ? "Selected" : "Pinned"}</span>
+                {run.name}
+                <small className="mono">{run.uid}</small>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(differencesOnly ? differences : fields).map(([field, a, b]) => (
+            <tr key={field} className={a !== b ? "runs-different" : undefined}>
+              <th scope="row">
+                {field}
+                {a !== b && <span className="sr-only"> (different)</span>}
+              </th>
+              <td>{a || "—"}</td>
+              <td>{b || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Dialog>
+  );
+}
+
 export function Runs({
   config,
   transport,
@@ -50,6 +156,8 @@ export function Runs({
   const [error, setError] = useState<string | null>(null);
   const [errorCursor, setErrorCursor] = useState<string | undefined>();
   const [selected, setSelected] = useState<RecordedRun | null>(null);
+  const [pinned, setPinned] = useState<RecordedRun | null>(null);
+  const [comparison, setComparison] = useState<RecordedRun | null>(null);
   const [collection, setCollection] = useState<RunCollection | null>(null);
   const request = useRef<AbortController | null>(null);
   const enabled = Boolean(config.runsEnabled && transport.listRuns);
@@ -116,9 +224,14 @@ export function Runs({
   );
 
   useEffect(() => {
+    setPinned(null);
+  }, [config.namespace]);
+
+  useEffect(() => {
     setItems([]);
     setCursor(null);
     setSelected(null);
+    setComparison(null);
     setNamespaceInput(config.namespace);
     void load();
     return () => request.current?.abort();
@@ -148,7 +261,10 @@ export function Runs({
         <button
           className="button button-secondary refresh-button"
           disabled={loading}
-          onClick={() => void load()}
+          onClick={() => {
+            setPinned(null);
+            void load();
+          }}
         >
           <Icon name="refresh" className={loading ? "spinning" : ""} />
           Refresh
@@ -319,6 +435,23 @@ export function Runs({
             </p>
           ) : null}
         </form>
+        {pinned && (
+          <div className="runs-pinned">
+            <div role="status">
+              <strong>Pinned for comparison · {pinned.name}</strong>
+              <div className="mono">{pinned.uid}</div>
+              Choose another run. This snapshot stays pinned across filters
+              until you refresh.
+            </div>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setPinned(null)}
+            >
+              Clear pin
+            </button>
+          </div>
+        )}
         {error && (
           <div className="notice notice-error" role="alert">
             <p>{error}</p>
@@ -355,6 +488,7 @@ export function Runs({
               </caption>
               <thead>
                 <tr>
+                  <th>Compare</th>
                   <th>Application</th>
                   <th>Last status</th>
                   <th>Pod observation</th>
@@ -363,31 +497,51 @@ export function Runs({
                 </tr>
               </thead>
               <tbody>
-                {items.map((run) => (
-                  <tr key={`${run.namespace}/${run.uid}`}>
-                    <td>
-                      <button
-                        className="application-name"
-                        onClick={() => setSelected(run)}
-                      >
-                        {run.name}
-                      </button>
-                      <div className="application-meta mono">
-                        {run.app_id || run.driver_pod}
-                      </div>
-                    </td>
-                    <td>
-                      <StatusBadge status={run.status} />
-                    </td>
-                    <td>
-                      {run.disappeared_at
-                        ? "No longer observed"
-                        : "Seen in latest collection"}
-                    </td>
-                    <td>{date(run.first_seen)}</td>
-                    <td>{date(run.last_seen)}</td>
-                  </tr>
-                ))}
+                {items.map((run) => {
+                  const same =
+                    pinned &&
+                    pinned.uid === run.uid &&
+                    pinned.namespace === run.namespace;
+                  const action = same ? "Unpin" : pinned ? "Compare" : "Pin";
+                  return (
+                    <tr key={`${run.namespace}/${run.uid}`}>
+                      <td className="runs-pin-cell">
+                        <button
+                          type="button"
+                          className={`button button-small ${same ? "button-active" : "button-secondary"}`}
+                          aria-label={`${action} ${run.name} (${run.uid})`}
+                          disabled={
+                            run.namespace !== config.namespace || !run.uid
+                          }
+                          onClick={() => {
+                            if (same) setPinned(null);
+                            else if (pinned) setComparison(run);
+                            else setPinned(run);
+                          }}
+                        >
+                          {action}
+                        </button>
+                      </td>
+                      <td>
+                        <button
+                          className="application-name"
+                          onClick={() => setSelected(run)}
+                        >
+                          {run.name}
+                        </button>
+                        <div className="application-meta mono">
+                          {run.app_id || run.driver_pod}
+                        </div>
+                      </td>
+                      <td>
+                        <StatusBadge status={run.status} />
+                      </td>
+                      <td>{observation(run)}</td>
+                      <td>{date(run.first_seen)}</td>
+                      <td>{date(run.last_seen)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -407,6 +561,13 @@ export function Runs({
           )}
         </div>
       </section>
+      {pinned && comparison && (
+        <RunComparison
+          pinned={pinned}
+          other={comparison}
+          onClose={() => setComparison(null)}
+        />
+      )}
       {selected && (
         <Dialog title={selected.name} onClose={() => setSelected(null)}>
           <p className="notice">

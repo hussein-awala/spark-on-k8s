@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StatusBadge } from "./Applications";
-import { checkResponse, errorMessage } from "./client";
+import { checkResponse, errorMessage, snapshotSignal } from "./client";
 import { Icon } from "./icons";
 import type { ConsoleApplication } from "./types";
 import "./airflowDashboard.css";
@@ -60,7 +60,7 @@ function useAttempts(url: string, revision: number) {
     async function read(endpoint: URL) {
       const response = await checkResponse(
         await fetch(endpoint, {
-          signal,
+          signal: snapshotSignal(signal),
           credentials: "same-origin",
           cache: "no-store",
         }),
@@ -94,6 +94,54 @@ function useAttempts(url: string, revision: number) {
     return () => controller.abort();
   }, [url, revision]);
   return { page, apps, error };
+}
+
+const pageStatuses = [
+  "All",
+  "Failed",
+  "Running",
+  "Pending",
+  "Succeeded",
+  "Unknown",
+  "Unavailable",
+] as const;
+type PageStatus = (typeof pageStatuses)[number];
+
+function filterPage(
+  rows: Attempt[],
+  apps: Record<string, ConsoleApplication | null>,
+  text: string,
+  status: PageStatus,
+) {
+  const search = text.trim().toLowerCase();
+  const counts = new Map<string, number>();
+  let checking = 0;
+  const visible: Attempt[] = [];
+  for (const row of rows) {
+    const app = apps[row.id];
+    // Undefined means a lookup is outstanding. Only a completed lookup can
+    // contribute to a Spark state or the Unavailable count.
+    if (app === undefined) checking++;
+    if (
+      search &&
+      ![
+        row.dag_id,
+        taskName(row),
+        row.run_id,
+        row.region_id,
+        app?.name,
+        app?.app_id,
+        app?.namespace,
+        app?.driver_pod,
+      ].some((value) => value?.toLowerCase().includes(search))
+    )
+      continue;
+    counts.set("All", (counts.get("All") ?? 0) + 1);
+    const current = app === null ? "Unavailable" : app?.status;
+    if (current) counts.set(current, (counts.get(current) ?? 0) + 1);
+    if (status === "All" || status === current) visible.push(row);
+  }
+  return { visible, counts, checking };
 }
 
 function SparkState({ app }: { app: ConsoleApplication | null | undefined }) {
@@ -134,6 +182,9 @@ export function AirflowDashboard({
   const [draft, setDraft] = useState("");
   const [dag, setDag] = useState("");
   const [state, setState] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<PageStatus>("All");
   const [revision, setRevision] = useState(0);
   const [cursors, setCursors] = useState<string[]>([]);
   const endpoint = new URL("api/dashboard", base);
@@ -162,6 +213,18 @@ export function AirflowDashboard({
         )}
       </>
     );
+  const { visible, counts, checking } = filterPage(
+    page?.items ?? [],
+    apps,
+    search,
+    status,
+  );
+
+  function resetPageFilters() {
+    setStatus("All");
+    setSearch("");
+  }
+
   function nextPage() {
     const last = page?.items.at(-1);
     if (!last) return;
@@ -226,6 +289,7 @@ export function AirflowDashboard({
               type="button"
               className="button button-secondary"
               onClick={() => {
+                resetPageFilters();
                 setDraft("");
                 setDag("");
                 setState("");
@@ -236,6 +300,61 @@ export function AirflowDashboard({
             </button>
           )}
         </form>
+        {page && page.items.length > 0 && (
+          <section aria-label="Page filters" className="task-page-filters">
+            <div className="task-page-tools">
+              <strong>On this page</strong>
+              <label className="task-search">
+                <Icon name="search" />
+                <input
+                  ref={searchInput}
+                  type="search"
+                  aria-label="Search this page"
+                  placeholder="Task, run, app or driver"
+                  value={search}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <span role="status" className="muted">
+                Showing {visible.length} of {page.items.length}
+                {checking > 0 && ` · Checking ${checking}`}
+              </span>
+              {(search || status !== "All") && (
+                <button
+                  type="button"
+                  className="button button-small button-secondary"
+                  onClick={() => {
+                    resetPageFilters();
+                    searchInput.current?.focus();
+                  }}
+                >
+                  Reset page filters
+                </button>
+              )}
+            </div>
+            <div
+              className="task-statuses"
+              role="group"
+              aria-label="Spark status on this page"
+            >
+              <span className="muted">Spark status</span>
+              {pageStatuses.map((choice) => (
+                <button
+                  key={choice}
+                  className={`button button-small ${choice === status ? "button-active" : "button-secondary"}`}
+                  type="button"
+                  aria-pressed={choice === status}
+                  onClick={() => setStatus(choice)}
+                >
+                  {choice}
+                  <span>{counts.get(choice) ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {error ? (
           <p role="alert">{error}</p>
         ) : !page ? (
@@ -244,9 +363,15 @@ export function AirflowDashboard({
           <p role="status">
             No Spark attempts found{dag ? ` for ${dag}` : ""}.
           </p>
+        ) : !visible.length ? (
+          <p className="task-no-match">
+            {checking
+              ? "Checking remaining drivers for matches…"
+              : "No matches on this page."}
+          </p>
         ) : (
           <ol className="task-list" aria-label="Spark attempts">
-            {page.items.map((row) => {
+            {visible.map((row) => {
               const app = apps[row.id];
               return (
                 <li key={row.id}>

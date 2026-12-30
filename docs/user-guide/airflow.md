@@ -548,6 +548,17 @@ the lookup did not succeed, including attempts without a binding. A saved
 application ID with **Unknown** status can remain after the driver has been
 removed. Neither result proves the Spark job failed.
 
+Use **On this page** to search the loaded attempts by part of a DAG ID, task,
+run ID, region ID, Spark application name or ID, namespace or driver pod name.
+Search ignores case. The **Spark status** counts reflect the search results.
+Select a status to narrow the list further. For example, choose **Failed** to
+find failed drivers even when their Airflow tasks succeeded. Lookups still in
+progress appear under **All** and count toward a status only when they finish.
+
+These controls work locally on the current page. They stay active when you
+page through attempts or return from a task. **Reset page filters** clears the
+search and Spark status while keeping the selected DAG and Airflow state.
+
 Use **Refresh** to update the page or **Open** to inspect the exact attempt
 in the task console, including its diagnostics, logs and history when available.
 The tab's access and write restrictions apply there too.

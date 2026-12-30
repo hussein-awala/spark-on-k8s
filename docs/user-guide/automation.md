@@ -176,9 +176,38 @@ A handle without a UID or a replacement Pod with the same name raises
 `ValueError`. Kubernetes errors such as 404 (missing) and 403 (denied) and
 transport timeouts propagate to the caller. None establishes a final outcome.
 
-To wait by Pod name, use `client.app_manager.wait_for_app(namespace=run.namespace,
-pod_name=run.driver_pod, timeout=900)`. That lookup uses the name alone.
-Use `run_status(run)` for each observation when the name might be reused.
+Keep the handle to wait, fetch a log tail or investigate a failure. You can
+restore the fields saved by `run.to_dict()` on another client connected to
+the same cluster.
+
+```python
+from spark_on_k8s.utils.run import RunHandle
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus
+
+saved = RunHandle(**run.to_dict())
+outcome = client.wait_run(saved, timeout=900, poll_interval=5)
+if outcome is SparkAppStatus.Failed:
+    report = client.diagnose_run(saved)
+    tail = client.run_logs(saved, tail_lines=50)
+```
+
+`wait_run` checks the driver identity at every poll and returns only
+`Succeeded` or `Failed`. It keeps polling through `Unknown`. The defaults
+are a 300-second budget and a 2-second poll interval. Each read has at most
+10 seconds within that budget. After five consecutive transport errors,
+429 responses or server errors, the last error propagates. Missing or denied
+reads and identity mismatches raise immediately. Expiry raises `TimeoutError`
+and leaves the application running.
+
+`run_logs` needs additional `get` access to `pods/log`. It returns an unredacted
+UTF-8 text snapshot with invalid bytes replaced. Treat it as sensitive.
+Choose 1–1,000 lines (default 100). A tail over 1 MiB raises `ValueError`.
+Kubernetes addresses logs by Pod name, so the client checks the UID before
+and after reading and discards the tail if either check fails. The checks
+and log read share a timeout of 10 seconds by default.
+
+`diagnose_run` uses the verified Pod to collect [diagnostics](diagnostics.md).
+Check `report.incomplete` before drawing conclusions from missing evidence.
 
 Both submission methods update `last_submitted_run`
 and the existing `last_submitted_app_id`. A later attempt clears these properties

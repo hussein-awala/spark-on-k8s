@@ -12,6 +12,7 @@ from spark_on_k8s.cli.automation import (
     timeout_option,
     wait_for_status,
 )
+from spark_on_k8s.cli.diagnostics import diagnosis_output, diagnostic_stream, display_report
 from spark_on_k8s.cli.options import (
     app_id_option,
     app_name_option,
@@ -287,20 +288,20 @@ def submit(
 @app_cli.command(
     cls=SparkAppCommand, help="Diagnose a Spark application using pod states and Kubernetes events."
 )
-@output_option
+@diagnosis_output
 @click.option("--pod-limit", type=click.IntRange(1, 50), default=20, show_default=True)
 @click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
 def diagnose(app_id: str, namespace: str, output: str, pod_limit: int, event_limit: int):
-    from spark_on_k8s.cli.diagnostics import display_report
     from spark_on_k8s.client import SparkOnK8S
 
     try:
-        report = SparkOnK8S().diagnose_app(
-            namespace=namespace,
-            app_id=app_id,
-            pod_limit=pod_limit,
-            event_limit=event_limit,
-        )
+        with diagnostic_stream(output):
+            report = SparkOnK8S().diagnose_app(
+                namespace=namespace,
+                app_id=app_id,
+                pod_limit=pod_limit,
+                event_limit=event_limit,
+            )
     except Exception as error:
         raise click.ClickException(
             "Unable to collect diagnostics; check the target and Kubernetes read access."

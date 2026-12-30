@@ -312,6 +312,36 @@ and cleanup of its owned Services/executors. It reports a deletion request, not
 instantaneous completion. Closing a client session or tunnel leaves the server
 running. Keep the receipt until Kubernetes has removed the resources.
 
+### Confirm resource removal
+
+After `delete` or `stop-when-idle`, use the same receipt to wait for removal.
+You can repeat this check after a disconnect or timeout.
+
+```bash
+spark-on-k8s connect server wait-deleted connect-server.json --timeout 90 --output json
+```
+
+```python
+client.wait_connect_server_deleted(server, timeout=90, poll_interval=1)
+```
+
+The check is read-only. Each poll reads the driver, driver Service and Connect
+Service by name and verifies the identities of resources still present. A
+same-name replacement or a permission error stops the check. While `status`
+reports `missing` if any one resource is absent, `wait-deleted` succeeds only
+when Kubernetes returns 404 for all three in one poll. Executor and ConfigMap
+cleanup can still be in progress.
+
+The default budget is 60 seconds with one second between polls. Success returns
+`status: "absent"` and an empty `remaining_resources` list. On timeout, the
+CLI exits 5 with a `null` status. The SDK raises `ConnectServerDeletionTimeout`
+from `spark_on_k8s.connect_server`. In the JSON result and on that exception,
+`remaining_resources` lists the resources present at the last complete poll
+(`driver`, `driver_service`, `connect_service`) or is `null` if no poll completed.
+Check the namespace and cluster context before relying on an absence report.
+
+### Interpret driver status
+
 To bound a server that might be forgotten, or whose receipt or client is lost, add
 `--max-runtime SECONDS` to `create` (`max_runtime` in `ConnectServerConfig`). Kubernetes
 stops the driver that long after its pod starts, whether or not anyone deletes it.

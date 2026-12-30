@@ -1,14 +1,32 @@
 from __future__ import annotations
 
 import json
+import sys
+from contextlib import nullcontext, redirect_stdout
 
 import click
 import yaml
 
 from spark_on_k8s.cli.options import namespace_option, service_account_option
 
+diagnosis_output = click.option(
+    "--output",
+    type=click.Choice(["text", "json", "redacted-json"]),
+    default="text",
+    show_default=True,
+    help="Use redacted-json for counts and categories without identifiers or free text.",
+)
+
+
+def diagnostic_stream(output: str):
+    """Keep incidental client output out of redirected redacted reports."""
+    return redirect_stdout(sys.stderr) if output == "redacted-json" else nullcontext()
+
 
 def display_report(report, output: str) -> None:
+    if output == "redacted-json":
+        click.echo(json.dumps(report.redacted_report(), indent=2))
+        return
     if output == "json":
         click.echo(json.dumps(report.to_dict()))
         return

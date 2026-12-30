@@ -114,7 +114,27 @@ The file includes the incomplete flag, inspected pod and event counts and
 finding counts grouped by code and severity. Unrecognized codes and severities
 appear as `unknown`. It omits application and resource identifiers, event text,
 summaries and remediation. Review the remaining counts and failure categories
-before sharing. The CLI and API still return the full diagnostic report.
+before sharing.
+
+### Export a summary from the CLI or Python
+
+Use `--output redacted-json` with a saved receipt to check the original
+driver UID, or with an application ID when you have no receipt.
+
+```bash
+spark-on-k8s run diagnose run.json --output redacted-json > summary.json
+spark-on-k8s app diagnose -n spark --app-id report --output redacted-json > app-summary.json
+```
+
+Only share stdout after checking the command succeeded and reviewing the
+file. Keep stderr separate because it can contain operational details.
+The result uses the same fields as the browser download. For the
+[partial report](#read-a-partial-report), it contains two groups and
+`incomplete: true`. The usual `--output json` still includes identifying details.
+
+In Python, call `report.redacted_report()` on a `Diagnosis` to get the same
+dictionary without another Kubernetes request. The original report retains
+its full findings.
 
 ## Check cluster prerequisites
 

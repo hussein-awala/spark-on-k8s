@@ -434,8 +434,10 @@ an `operation_error`; an interruption exits 130 and reports the requests made so
 | job validate | `--output json`, per-profile results | Versioned result; `error` repeats the first failing profile's error | Offline validation only |
 | job plan | `--output json` | Load/build errors remain Click text | Redacted preview, no reservation |
 | job assess-operator | `--output json` | Versioned result for unreadable input or draft write errors | Offline field accounting; unsupported fields still exit 0 ([migration](spark-operator-migration.md)) |
+| [app diagnose, run diagnose](diagnostics.md#export-a-summary-from-the-cli-or-python) | `--output redacted-json` | No report on failure, errors on stderr | Standalone counts and categories without the run identity |
 | app diagnose, doctor | `--output json` report | Click text error, exit 1 (including a missing application) | Observed evidence, not a health certification |
 | connect check, connect server | `--output json` | Versioned result | Tiny query succeeded on existing server; server requests accepted; `server list` is a label-based observation |
+| [connect server wait-deleted](spark_connect_server.md#confirm-resource-removal) | `--output json` | Versioned result with the last complete observation on timeout | Kubernetes reported the recorded driver and both Services absent in one poll |
 | remote plan/submit | JSON by default | Versioned result | Request admitted or accepted, not workload completion |
 | legacy kill/delete/log commands | Text | Text | Signal/deletion request or log observation |
 

@@ -201,6 +201,25 @@ Use label keys and values that exist on your nodes. Keys stay literal and
 values stay strings even with native rendering enabled. A retry that reattaches
 to an existing driver leaves its placement unchanged.
 
+### Recover a partially submitted application
+
+A driver may already be running when Kubernetes rejects an ownership update
+on a Secret or ConfigMap, or when creating its Service fails. The application
+and SQL operators fail the task with the original error and leave the driver
+in place, even with `on_finish_action="delete"`. When Kubernetes confirmed a
+driver UID, the task log includes its namespace, pod name, UID, application ID
+and last submission phase. The operator also tries to save those details in
+the task tab's XCom record. If the record is available, the updated Airflow 3
+task tab warns that submission failed after driver creation. A failed XCom
+write does not hide the original error.
+
+Inspect that exact driver and its outputs before retrying. Check its Service
+and ownership of any generated resources as well. A retry applies the normal
+[reattachment rules](#retries-and-reattachment) and does not recreate missing
+resources on a driver it adopts. The partial record alone cannot cause a retry
+to adopt a driver or report success. If pod creation itself timed out without
+a confirmed UID, look for drivers by the task labels below.
+
 ### Retries and reattachment
 
 Each driver the operator submits carries the reserved `spark-on-k8s.io/airflow-task`

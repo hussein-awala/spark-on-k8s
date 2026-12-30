@@ -339,6 +339,14 @@ class SparkOnK8S(LoggingMixin):
 
         return delete_connect_server(self, handle, timeout=timeout)
 
+    def wait_connect_server_deleted(
+        self, handle: ConnectServerHandle, *, timeout: float = 60, poll_interval: float = 1
+    ) -> dict:
+        """Observe removal of the recorded driver and both Services without requesting deletion."""
+        from spark_on_k8s.connect_server import wait_connect_server_deleted
+
+        return wait_connect_server_deleted(self, handle, timeout=timeout, poll_interval=poll_interval)
+
     def submit_sql(
         self,
         *,

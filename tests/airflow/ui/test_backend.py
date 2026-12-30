@@ -301,6 +301,18 @@ def test_malformed_service_uid_never_becomes_a_request_header(harness):
         assert [request.method for request in h.requests] == ["GET"]
 
 
+@pytest.mark.parametrize("phase", [None, "driver_created", "unrecognized"])
+def test_partial_submission_is_a_display_hint_only(harness, phase):
+    with harness() as h:
+        h.binding.submission_phase = phase
+        response = h.client.get("/api/capabilities", params=QUERY)
+        assert response.status_code == 200
+        capabilities = response.json()
+        assert capabilities["partial_submission"] is (phase == "driver_created")
+        assert "submission_phase" not in capabilities
+        assert not capabilities["can_kill"] and not capabilities["can_delete"]
+
+
 def test_writes_disabled_by_default_and_capabilities_match(harness):
     with harness() as h:
         response = h.client.post(

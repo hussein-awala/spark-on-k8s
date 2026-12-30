@@ -85,6 +85,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/helm-chart/config/watch/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -98,6 +102,10 @@
     </url>
     <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/connect/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/connect_activity/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
@@ -169,6 +177,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/airflow/ui/dashboard/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/airflow/ui/plugin/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -201,6 +213,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/connect_ui/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/console/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -217,6 +233,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/resources/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/run_history/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -230,6 +250,10 @@
     </url>
     <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/utils/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/api/watch/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
@@ -389,6 +413,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/connect-console/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/connect_ml_image/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -425,6 +453,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/live-updates/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/operations/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -434,6 +466,10 @@
     </url>
     <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/remote-submission/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/resources/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>

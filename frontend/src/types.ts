@@ -1,4 +1,12 @@
+export interface RunIdentity {
+  namespace: string;
+  app_id: string;
+  driver_pod: string;
+  driver_uid: string;
+}
+
 export interface ConsoleConfig {
+  run?: RunIdentity;
   basePath: string;
   namespace: string;
   refreshInterval: number;
@@ -10,7 +18,7 @@ export interface ConsoleConfig {
   watchEnabled?: boolean;
   runsEnabled?: boolean;
   version: string;
-  view: "apps" | "logs" | "runs" | "submit" | "connect";
+  view: "apps" | "logs" | "run" | "runs" | "submit" | "connect";
   appId?: string;
   tail?: number;
   embedded?: boolean;
@@ -132,8 +140,16 @@ export interface ConsoleTransport {
     signal?: AbortSignal;
   }): Promise<ApplicationPage>;
   listHistory(options: { signal?: AbortSignal }): Promise<ConsoleApplication[]>;
-  killApp(namespace: string, appId: string): Promise<void>;
-  deleteApp(namespace: string, appId: string): Promise<void>;
+  killApp(
+    namespace: string,
+    appId: string,
+    driverUid?: string | null,
+  ): Promise<void>;
+  deleteApp(
+    namespace: string,
+    appId: string,
+    driverUid?: string | null,
+  ): Promise<void>;
   openLogs(namespace: string, appId: string, tail: number): WebSocket;
   sparkUiUrl?(app: ConsoleApplication): string | null;
   historyUrl?(app: ConsoleApplication): string | null;

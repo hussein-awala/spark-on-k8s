@@ -110,6 +110,12 @@ API traffic; use namespaces and quotas that match the deployment's scale.
 Choose **Last status** and **Pod observation** to narrow the list immediately. Enter part of an
 application ID or name, set either or both **First seen** dates, then select **Search** or press
 Enter in the search box. Both dates are inclusive. The console displays recorded times in UTC.
+
+For a record with an application ID and a pod still present at the last
+collection, open its details and choose **Check live driver**. The
+[read-only run page](getting_started.md#follow-one-run) checks the current pod
+against the recorded UID. It cannot change a driver or revive an old run.
+The record stays available if that check fails.
 A run first recorded before the start date is excluded even if it was still running that day.
 **Reset filters** clears the search, dates, status and observation filters within the current namespace.
 

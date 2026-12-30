@@ -1,3 +1,4 @@
+import { RunView } from "../src/RunView";
 import { Resources } from "../src/Resources";
 import { Submit } from "../src/Submit";
 import { ConnectServers } from "../src/ConnectServers";
@@ -22,16 +23,27 @@ const config: ConsoleConfig = {
   runsEnabled: params.get("runs") === "true",
   historyEnabled: params.get("history") !== "false",
   version: "0.11.0",
+  run:
+    params.get("view") === "run"
+      ? {
+          namespace: params.get("namespace") ?? "analytics",
+          app_id: params.get("app_id") ?? "report-1",
+          driver_pod: params.get("driver_pod") ?? "report-1-driver",
+          driver_uid: params.get("driver_uid") ?? "original",
+        }
+      : undefined,
   view:
-    params.get("view") === "submit"
-      ? "submit"
-      : params.get("view") === "connect"
-        ? "connect"
-        : params.get("view") === "runs"
-          ? "runs"
-          : params.get("view") === "logs"
-            ? "logs"
-            : "apps",
+    params.get("view") === "run"
+      ? "run"
+      : params.get("view") === "submit"
+        ? "submit"
+        : params.get("view") === "connect"
+          ? "connect"
+          : params.get("view") === "runs"
+            ? "runs"
+            : params.get("view") === "logs"
+              ? "logs"
+              : "apps",
   appId: params.get("appId") ?? "report-1",
   tail: Number(params.get("tail") ?? 1000),
   embedded: params.get("embedded") === "true",
@@ -79,6 +91,7 @@ const root = createRoot(document.getElementById("root")!);
 function renderConfig(updates: Partial<ConsoleConfig> = {}) {
   root.render(
     <SparkConsole
+      RunView={RunView}
       ConnectServers={ConnectServers}
       Submit={Submit}
       Resources={Resources}

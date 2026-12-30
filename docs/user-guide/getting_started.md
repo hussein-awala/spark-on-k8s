@@ -192,6 +192,27 @@ enable [live updates](live-updates.md), [recorded runs](run-history.md),
 [Spark Connect](connect-console.md) and [job submission](remote-submission.md).
 Only configured pages appear in the sidebar.
 
+### Follow one run
+
+In the standalone console, choose **View this run** from a successful submission
+or a live application's details. Bookmark the resulting page to follow the same
+driver. The URL includes the namespace, application ID, pod name and pod UID.
+Share it only with people allowed to see those identifiers.
+
+The page checks a single pod, even if the driver lies beyond the first page of
+the application list. It displays status, execution times and diagnostics.
+Choose **Resources and executors** for a resource snapshot. Automatic status
+checks pause in a hidden tab and stop on completion or a failed identity check.
+**Refresh** retries the lookup. A missing driver leaves the result unknown.
+If the name now identifies a different pod, the page withholds its data.
+
+Run links are read-only. To stop or delete a driver, open **Applications**,
+review the live details and confirm. The console sends the displayed driver UID
+to the [API](operations.md). After a conflict, cancel the confirmation and
+refresh the application snapshot before deciding whether to act.
+
+### Read driver logs
+
 The driver-log view supports search, a configurable tail and frozen reading while
 new lines arrive. Its live buffer retains the most recent 10,000 lines. Download
 exports that buffered text; it is not a complete historical log archive. The excerpt

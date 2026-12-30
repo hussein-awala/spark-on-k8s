@@ -26,10 +26,16 @@ from spark_on_k8s.airflow.ui.task_binding import (
     task_reference,
 )
 from spark_on_k8s.airflow.ui_config import UISettings, normalize_service_url
-from spark_on_k8s.utils.console_models import ConsoleApplication, ConsoleDiagnostics, ConsoleHistory
+from spark_on_k8s.utils.console_models import (
+    ConsoleApplication,
+    ConsoleDiagnostics,
+    ConsoleHistory,
+    expected_driver_uid,
+)
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus
 
 ReferenceDep = Annotated[TaskReference, Depends(task_reference)]
+DRIVER_UID_HEADER = "X-Spark-Driver-Uid"
 
 
 async def authorize(
@@ -379,17 +385,33 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
             raise failure(
                 "writes_disabled", "Spark application changes are disabled by the Airflow administrator.", 403
             )
+        try:
+            expected_uid = expected_driver_uid(request.headers.getlist(DRIVER_UID_HEADER))
+        except ValueError:
+            raise failure("invalid_request", "Invalid driver UID header.", 400) from None
         binding = await binding_for(request, reference)
         try:
             # Even a failed verification may reveal that the cached driver has disappeared.
             application = await application_for(request, binding)
             path = verified_app_path(binding, application)
+            if expected_uid is not None and application.driver_uid != expected_uid:
+                raise failure("driver_changed", "The driver changed. Refresh and check the application.", 409)
+            # Only the fresh, task-owned driver can supply a precondition to the Spark service.
+            headers = {}
+            if application.driver_uid is not None:
+                try:
+                    expected_driver_uid([application.driver_uid])
+                except ValueError:
+                    raise failure(
+                        "invalid_response", "The Spark service returned an invalid driver UID.", 502
+                    ) from None
+                headers[DRIVER_UID_HEADER] = application.driver_uid
             # A retry may have adopted this driver while the Spark service was responding.
             if await binding_for(request, reference) != binding:
                 raise failure(
                     "binding_changed", "The task's Spark application changed. Refresh and try again.", 409
                 )
-            await upstream(request, method, f"app/{path}")
+            await upstream(request, method, f"app/{path}", headers=headers)
         finally:
             if (key := snapshot_key(binding)) is not None:
                 request.app.state.snapshots.invalidate(key)

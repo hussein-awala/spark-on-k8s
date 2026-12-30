@@ -241,6 +241,13 @@ test("authorized stop and delete retain task coordinates and require confirmed a
   await api(page, {
     capabilities: { ...capabilities, can_kill: true, can_delete: true },
     handle: async (route) => {
+      if (
+        route.request().method() === "GET" &&
+        new URL(route.request().url()).pathname.endsWith("/application")
+      ) {
+        await route.fulfill({ json: application({ driver_uid: "original" }) });
+        return true;
+      }
       if (!["POST", "DELETE"].includes(route.request().method())) return false;
       actions.push(route.request());
       if (route.request().method() === "DELETE" && ++deletionAttempts === 1)
@@ -305,6 +312,7 @@ test("authorized stop and delete retain task coordinates and require confirmed a
   );
   for (const request of actions) {
     expect(request.headers()["x-spark-on-k8s-action"]).toBe("true");
+    expect(request.headers()["x-spark-driver-uid"]).toBe("original");
     expect(queryOf(request)).toEqual({
       dag_id: "daily_sales",
       run_id: "scheduled__2026-11-07T09:00:00+00:00",

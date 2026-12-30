@@ -28,6 +28,13 @@ from spark_on_k8s.utils.spark_app_status import (
 )
 
 
+def _checked_driver_uid(pod: k8s_async.V1Pod, expected: str | None) -> str:
+    uid = require_driver_uid(pod)
+    if expected is not None and expected != uid:
+        raise SparkAppTargetError("The Spark driver has changed since it was observed")
+    return uid
+
+
 async def _check_kill_status(websocket: aiohttp.ClientWebSocketResponse) -> None:
     """Require the Kubernetes v4 exec status, which preloaded responses discard."""
     async for message in websocket:
@@ -259,6 +266,8 @@ class AsyncSparkAppManager(LoggingMixin):
         namespace: str,
         pod_name: str | None = None,
         app_id: str | None = None,
+        *,
+        expected_driver_uid: str | None = None,
     ):
         """Kill an app asynchronously.
 
@@ -266,6 +275,8 @@ class AsyncSparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Reject a different driver before exec. Kubernetes exec
+                addresses the pod by name and cannot enforce an atomic UID precondition.
 
         Raises:
             RuntimeError: Kubernetes reported failure or did not confirm the command within
@@ -288,6 +299,8 @@ class AsyncSparkAppManager(LoggingMixin):
                     namespace=namespace,
                     name=pod_name,
                 )
+            if expected_driver_uid is not None:
+                _checked_driver_uid(pod, expected_driver_uid)
             container_name = driver_container_name(pod)
             if pod.status.phase != "Running":
                 raise SparkAppTargetError(f"Pod {pod.metadata.name} is not running")
@@ -314,7 +327,13 @@ class AsyncSparkAppManager(LoggingMixin):
                         ) from None
 
     async def delete_app(
-        self, namespace: str, pod_name: str | None = None, app_id: str | None = None, force: bool = False
+        self,
+        namespace: str,
+        pod_name: str | None = None,
+        app_id: str | None = None,
+        force: bool = False,
+        *,
+        expected_driver_uid: str | None = None,
     ):
         """Delete an app asynchronously.
 
@@ -323,12 +342,13 @@ class AsyncSparkAppManager(LoggingMixin):
             pod_name (str): Pod name.
             app_id (str): App ID.
             force (bool, optional): Whether to force delete the app. Defaults to False.
+            expected_driver_uid: Require this driver UID, including on forced deletion.
         """
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
         async with self.k8s_client_manager.client() as client:
             api = k8s_async.CoreV1Api(client)
-            preconditions = None
+            uid = expected_driver_uid
             if app_id:
                 # we don't use `delete_collection_namespaced_pod` to know if the app exists or not
                 pods = (
@@ -340,13 +360,13 @@ class AsyncSparkAppManager(LoggingMixin):
                 pod = select_driver_pod(pods, app_id)
                 pod_name = pod.metadata.name
                 # Delete exactly the selected driver, not a replacement created after the lookup.
-                preconditions = k8s_async.V1Preconditions(uid=require_driver_uid(pod))
+                uid = _checked_driver_uid(pod, expected_driver_uid)
             await api.delete_namespaced_pod(
                 name=pod_name,
                 namespace=namespace,
                 body=k8s_async.V1DeleteOptions(
                     grace_period_seconds=0 if force else None,
                     propagation_policy="Foreground",
-                    preconditions=preconditions,
+                    preconditions=k8s_async.V1Preconditions(uid=uid) if uid is not None else None,
                 ),
             )

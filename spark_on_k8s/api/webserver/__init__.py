@@ -22,7 +22,9 @@ from spark_on_k8s.api.configuration import APIConfiguration
 from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.api.run_history import get_history_settings
 from spark_on_k8s.api.submission_policy import get_submission_settings
+from spark_on_k8s.diagnostics import validate_target
 from spark_on_k8s.utils.async_app_manager import AsyncSparkAppManager
+from spark_on_k8s.utils.console_models import expected_driver_uid
 
 router = APIRouter(
     prefix="/webserver",
@@ -319,7 +321,15 @@ current_dir = Path(__file__).parent.absolute()
 templates = Jinja2Templates(directory=str(current_dir / "templates"))
 
 
-def console_page(request: Request, *, view: str, namespace: str, app_id: str | None = None, tail: int = 1000):
+def console_page(
+    request: Request,
+    *,
+    view: str,
+    namespace: str,
+    app_id: str | None = None,
+    tail: int = 1000,
+    run: dict[str, str] | None = None,
+):
     """Serve the packaged UI; fetch application data without reloading the page."""
     scope = namespace_scope()
     config = {
@@ -335,6 +345,7 @@ def console_page(request: Request, *, view: str, namespace: str, app_id: str | N
         "watchEnabled": APIConfiguration.SPARK_ON_K8S_API_WATCH_ENABLED,
         "connectEnabled": APIConfiguration.SPARK_ON_K8S_API_CONNECT_ENABLED,
         "submissionEnabled": get_submission_settings().enabled,
+        "run": run,
         "runsEnabled": get_history_settings().enabled,
         "version": __version__,
         "view": view,
@@ -449,6 +460,22 @@ async def app_logs(
     """Display a bounded, searchable driver-log stream."""
     namespace_scope().require(namespace)
     return console_page(request, view="logs", namespace=namespace, app_id=app_id, tail=tail)
+
+
+@router.get("/run", response_class=HTMLResponse)
+async def run_page(request: Request, namespace: str, app_id: str, driver_pod: str, driver_uid: str):
+    """Render a read-only driver link. Verify live identity separately on every refresh."""
+    namespace_scope().require(namespace)
+    run = {"namespace": namespace, "app_id": app_id, "driver_pod": driver_pod, "driver_uid": driver_uid}
+    try:
+        if any(len(request.query_params.getlist(key)) != 1 for key in run):
+            raise ValueError
+        validate_target(namespace, app_id, label=True)
+        validate_target(namespace, driver_pod)
+        expected_driver_uid([driver_uid])
+    except ValueError:
+        raise HTTPException(400, detail="Invalid run identity.") from None
+    return console_page(request, view="run", namespace=namespace, run=run)
 
 
 @router.get("/submit", response_class=HTMLResponse)

@@ -244,7 +244,15 @@ for authentication. The form never asks for a bearer token. This view is unavail
 4. Choose **Plan job** to check the current policy and preview the generated resources.
    Inspect the job JSON and server estimate, then choose **Submit job** once. Editing the
    job requires another plan. Submission sends the exact reviewed JSON and the server
-   rechecks the policy. Download the run receipt or open **View applications** to follow the run.
+   rechecks the policy. Choose **View this run** for a [read-only view](getting_started.md#follow-one-run)
+   or **View applications** to browse the namespace.
+
+**Download receipt** saves a version 1 JSON document with the driver identity
+under `run`. It uses the same format as the CLI's [saved receipts](automation.md#save-identity-before-waiting).
+Keep it with the cluster context you used for submission. A receipt contains
+no cluster credentials and provides no evidence that the job finished successfully.
+If the service returns no driver UID, the console still shows the submission
+result and omits the receipt and run link. Do not resubmit to obtain a UID.
 
 The console supports JSON templates up to 1 MiB with the remote fields described above.
 For advanced dynamic allocation options such as scheduler backlog timeouts, use the CLI.

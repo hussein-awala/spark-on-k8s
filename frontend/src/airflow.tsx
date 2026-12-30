@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AirflowDashboard } from "./AirflowDashboard";
 import { SparkConsole } from "./SparkConsole";
-import { checkResponse, errorMessage, readDiagnosis } from "./client";
+import {
+  checkResponse,
+  driverHeaders,
+  errorMessage,
+  readDiagnosis,
+} from "./client";
 import type { ConsoleApplication, ConsoleTransport } from "./types";
 import "./styles.css";
 
@@ -109,16 +114,22 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
         return ((await response.json()) as { items: ConsoleApplication[] })
           .items;
       },
-      async killApp() {
+      async killApp(_namespace, _appId, driverUid) {
         await request("kill", {
           method: "POST",
-          headers: { "X-Spark-On-K8s-Action": "true" },
+          headers: {
+            "X-Spark-On-K8s-Action": "true",
+            ...driverHeaders(driverUid),
+          },
         });
       },
-      async deleteApp() {
+      async deleteApp(_namespace, _appId, driverUid) {
         await request("application", {
           method: "DELETE",
-          headers: { "X-Spark-On-K8s-Action": "true" },
+          headers: {
+            "X-Spark-On-K8s-Action": "true",
+            ...driverHeaders(driverUid),
+          },
         });
       },
       openLogs(_namespace, _appId, tail) {

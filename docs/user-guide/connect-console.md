@@ -27,6 +27,22 @@ The page requests up to 50 pods at a time. **Load more** continues the same
 listing. **Refresh** starts a new listing and updates the driver phases. Labels
 identify candidates. Only a matching receipt can verify ownership.
 
+## Find a server
+
+Search by part of a name or application ID, ignoring case. Combine the search
+with a driver status or **15 min left or less**. The count on that button
+includes all loaded drivers in the warning window, even when another filter
+hides some of them. The **Servers** count shows how many match all filters.
+
+Choose **Deadline first** to see the earliest estimated deadlines across
+loaded pages. The warning window includes drivers that have reached their
+estimated deadline. Drivers without a known deadline, terminated drivers and
+those being deleted appear last when sorted and never enter the window.
+
+Searching and sorting work locally. Use **Load more** to check the next page
+even if nothing matches yet. **Refresh** keeps your filters and starts again
+from the first page. Selecting a different namespace clears the filters.
+
 ## Read the runtime limit
 
 Age starts at driver creation. Kubernetes measures the runtime limit from the

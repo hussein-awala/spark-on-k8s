@@ -14,6 +14,10 @@ interface SparkConsoleProps {
   config: ConsoleConfig;
   transport?: ConsoleTransport;
   namespaceEditable?: boolean;
+  RunView?: React.ComponentType<{
+    config: ConsoleConfig;
+    transport: ConsoleTransport;
+  }>;
   Submit?: React.ComponentType<{ config: ConsoleConfig }>;
   ConnectServers?: React.ComponentType<{
     config: ConsoleConfig;
@@ -47,6 +51,7 @@ function ConsoleContent({
   config,
   transport: suppliedTransport,
   Submit,
+  RunView,
   ConnectServers,
   Resources,
   namespaceEditable = config.namespaceEditable ?? true,
@@ -126,8 +131,10 @@ function ConsoleContent({
           <div className="sidebar-section-label">WORKSPACE</div>
           <nav>
             <a
-              className={`sidebar-link ${location.view === "apps" ? "sidebar-link-active" : ""}`}
-              aria-current={location.view === "apps" ? "page" : undefined}
+              className={`sidebar-link ${["apps", "run"].includes(location.view) ? "sidebar-link-active" : ""}`}
+              aria-current={
+                ["apps", "run"].includes(location.view) ? "page" : undefined
+              }
               href={consolePath(
                 config.basePath,
                 `/webserver/apps?namespace=${encodeURIComponent(location.namespace)}`,
@@ -202,10 +209,16 @@ function ConsoleContent({
       )}
       <main className="console-main">
         <div className="console-content" ref={content}>
-          {!config.embedded &&
-          location.view === "submit" &&
-          config.submissionEnabled &&
-          Submit ? (
+          {!config.embedded && location.view === "run" && RunView ? (
+            <RunView
+              key={JSON.stringify(config.run)}
+              config={activeConfig}
+              transport={transport}
+            />
+          ) : !config.embedded &&
+            location.view === "submit" &&
+            config.submissionEnabled &&
+            Submit ? (
             <Submit config={activeConfig} />
           ) : !config.embedded &&
             location.view === "connect" &&

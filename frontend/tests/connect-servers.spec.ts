@@ -270,6 +270,157 @@ test("deadline priority respects each page's clock and excludes inactive and unk
   expect(requests).toBe(2);
 });
 
+test("rechecking updates activity, clears typed confirmations and links to the verified run", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  let checks = 0;
+  const contents = JSON.stringify(receipt, null, 2);
+  await page.route(target + "/status", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-spark-driver-uid"]).toBe(
+      server.driver_uid,
+    );
+    expect(route.request().postData()).toBe(contents);
+    return route.fulfill({
+      json:
+        ++checks === 1
+          ? observation
+          : {
+              ...observation,
+              activity: { active_sessions: 8, active_operations: 1 },
+            },
+    });
+  });
+  await open(page);
+  const dialog = page.getByRole("dialog");
+  const view = dialog.getByRole("link", { name: "View this run" });
+  const check = dialog.getByRole("button", { name: "Recheck receipt" });
+  await expect(view).toHaveCount(0);
+  await expect(check).toHaveCount(0);
+  await upload(page, contents);
+  await expect(view).toHaveAttribute(
+    "href",
+    "/nested/spark/webserver/run?namespace=analytics&app_id=analytics-01&driver_pod=analytics-01-driver&driver_uid=abc",
+  );
+  await expect(dialog.getByText("3", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Status fetched/)).toBeVisible();
+  expect(
+    await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  const remove = dialog.getByRole("button", { name: "Delete server" });
+  const confirm = dialog.getByRole("button", { name: "Confirm deletion" });
+  await remove.click();
+  await dialog.getByRole("textbox").fill(server.app_id);
+  await expect(confirm).toBeEnabled();
+  await check.click();
+  await expect(dialog.getByText("8", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("3", { exact: true })).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  await remove.click();
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByRole("textbox")).toHaveValue("");
+  expect(checks).toBe(2);
+});
+
+test("a failed recheck removes old actions and closing a pending recheck discards the receipt", async ({
+  page,
+}) => {
+  let checks = 0;
+  await page.route(target + "/status", (route) => {
+    checks++;
+    if (checks === 1) return route.fulfill({ json: observation });
+    if (checks === 2)
+      return route.fulfill({
+        status: 409,
+        json: { error: { message: "Driver changed." } },
+      });
+    // Keep this verification in flight until the dialog closes.
+  });
+  await open(page);
+  await upload(page);
+  const dialog = page.getByRole("dialog");
+  const link = dialog.getByRole("link", { name: "View this run" });
+  const check = dialog.getByRole("button", { name: "Recheck receipt" });
+  await expect(link).toBeVisible();
+  await check.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Driver changed.");
+  await expect(link).toHaveCount(0);
+  await expect(dialog.getByText(observation.endpoint)).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "Delete server" }),
+  ).toHaveCount(0);
+  const request = page.waitForRequest(target + "/status");
+  await check.click();
+  const pending = await request;
+  await expect(check).toBeDisabled();
+  await expect(dialog.getByText("Verifying receipt…")).toBeVisible();
+  const aborted = page.waitForEvent("requestfailed", (req) => req === pending);
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await aborted;
+  await page.getByRole("button", { name: "Inspect analytics-01" }).click();
+  await expect(check).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  expect(checks).toBe(3);
+});
+
+test("only complete live observations offer a run link and a different receipt clears the selection", async ({
+  page,
+}) => {
+  const states = [
+    { status: "starting", missing: [] },
+    { status: "missing", missing: ["connect_service"] },
+    { status: "terminated", missing: [] },
+    { status: "missing", missing: ["driver"] },
+    { status: "running", missing: ["driver_service"] },
+    { status: "running", missing: [] },
+  ];
+  let checks = 0;
+  await page.route(target + "/status", (route) =>
+    route.fulfill({
+      json: {
+        ...observation,
+        activity: null,
+        ...states[checks++],
+      },
+    }),
+  );
+  await open(page);
+  await upload(page);
+  const dialog = page.getByRole("dialog");
+  const link = dialog.getByRole("link", { name: "View this run" });
+  const check = dialog.getByRole("button", { name: "Recheck receipt" });
+  const remove = dialog.getByRole("button", { name: "Delete server" });
+  await expect(link).toBeVisible();
+  await check.click();
+  await expect(
+    dialog.getByText("Missing resources · connect_service"),
+  ).toBeVisible();
+  await expect(remove).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await check.click();
+  await expect(dialog.getByText(/verified · terminated/)).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await check.click();
+  await expect(dialog.getByText("Missing resources · driver")).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(remove).toHaveCount(0);
+  await check.click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Invalid server status",
+  );
+  await expect(link).toHaveCount(0);
+  await expect(remove).toHaveCount(0);
+  await check.click();
+  await expect(link).toBeVisible();
+  await upload(page, JSON.stringify(receipt).replace('"analytics"', '"other"'));
+  await expect(dialog.getByRole("alert")).toContainText("original receipt");
+  await expect(check).toHaveCount(0);
+  await expect(remove).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  expect(checks).toBe(states.length);
+});
+
 test("receipt identity, activity, explicit confirmation and asynchronous deletion", async ({
   page,
 }) => {

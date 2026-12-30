@@ -170,9 +170,19 @@ curl 'http://127.0.0.1:8080/apps/list_apps/spark' \
 
 The console follows your browser’s light or dark color scheme. Choose a namespace,
 then select **Running**, **Pending** or **Failed** to filter the list. Select the
-same count again to show all statuses without clearing your search. Use **Default
-order** to switch between the original order, application name and creation time.
-Entries without the selected value appear last in either direction.
+same count again to show all statuses without clearing your search.
+
+Search by name, application ID, driver pod, driver UID, image, Kubernetes node
+or Spark version. Choose a field to narrow a match. For example, select
+**Node** and enter a worker name to find the drivers scheduled there.
+Search matches part of a value and ignores case.
+
+Use the sort menu to order by name, creation time or runtime. **Longest
+runtime** and **Shortest runtime** compare elapsed time for running drivers
+with the recorded duration of finished drivers. Missing or invalid times
+sort last. Elapsed times advance on screen. The order updates when the
+application data changes or you reselect the sort after switching away.
+Choose **Default order** to restore the original sequence.
 
 Counts, filters and sorting apply to loaded applications. Use **Load more** to
 include another page. Background refresh keeps your filters and sort order.
@@ -240,6 +250,18 @@ discarded. Choose **Freeze reading view** to keep those lines available for
 search and **Copy visible** as the live buffer changes. **Download live buffer**
 exports all currently buffered lines, even during a search or a freeze. The
 excerpt preview lets you review and edit bounded text before sharing it.
+
+By default, search shows only lines that contain your text, ignoring case.
+Select **Show 2 lines before and after** to include surrounding output. Where
+ranges overlap, each line appears once. **Copy visible** and **Prepare excerpt**
+include those extra lines. **Download live buffer** still uses all buffered lines.
+
+In the search field, press Enter to jump to the next matching line or Shift +
+Enter to go back. The arrow buttons do the same, wrapping at either end.
+The highlighted line keeps its original number. Jumping in live output pauses
+auto-scroll while new lines continue arriving. Use **Freeze reading view** to
+keep a match available while older lines leave the live buffer.
+
 Connection failures appear separately from log text, and a history-server outage
 leaves live applications available. JavaScript and CSS are packaged with the Python
 distribution; no CDN is needed.

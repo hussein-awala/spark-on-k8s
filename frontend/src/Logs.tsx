@@ -10,6 +10,7 @@ import { consolePath, errorMessage } from "./client";
 import { LogExcerpt, downloadText } from "./LogExcerpt";
 import { Icon } from "./icons";
 import type { ConsoleConfig, ConsoleTransport } from "./types";
+import "./logSearch.css";
 
 export const MAX_LOG_LINES = 10_000;
 type ConnectionState = "connecting" | "live" | "closed" | "error";
@@ -18,10 +19,28 @@ interface LogLine {
   text: string;
 }
 
+function searchLines(lines: LogLine[], query: string, context: boolean) {
+  const matches: LogLine[] = [];
+  if (!query) return { matches, visible: lines };
+  const needle = query.toLowerCase();
+  const visible: LogLine[] = [];
+  let next = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].text.toLowerCase().includes(needle)) continue;
+    matches.push(lines[i]);
+    if (context) {
+      // Overlapping neighborhoods contribute each line only once.
+      next = Math.max(next, i - 2);
+      while (next <= i + 2 && next < lines.length) visible.push(lines[next++]);
+    }
+  }
+  return { matches, visible: context ? visible : matches };
+}
+
 // Group by original line number so eviction and filtering don't shift every
 // block. The browser only needs to lay out text in changed blocks each frame.
 const BLOCK_SIZE = 128;
-function logColumns(lines: LogLine[]) {
+function logColumns(lines: LogLine[], active?: LogLine) {
   const blocks: { id: number; lines: LogLine[] }[] = [];
   for (const line of lines) {
     const id = Math.floor((line.number - 1) / BLOCK_SIZE);
@@ -29,6 +48,7 @@ function logColumns(lines: LogLine[]) {
     if (block?.id === id) block.lines.push(line);
     else blocks.push({ id, lines: [line] });
   }
+  const selectedBlock = active && Math.floor((active.number - 1) / BLOCK_SIZE);
   const column = (numbers: boolean) =>
     blocks.map((block, index) => (
       <LogBlock
@@ -36,6 +56,7 @@ function logColumns(lines: LogLine[]) {
         lines={block.lines}
         last={index === blocks.length - 1}
         numbers={numbers}
+        active={!numbers && block.id === selectedBlock ? active : undefined}
       />
     ));
   return { numbers: column(true), text: column(false) };
@@ -50,11 +71,24 @@ const LogBlock = memo(
     lines,
     numbers,
     last,
+    active,
   }: {
     lines: LogLine[];
     numbers: boolean;
     last: boolean;
+    active?: LogLine;
   }) {
+    if (active) {
+      const index = lines.indexOf(active);
+      return (
+        <span>
+          {index > 0 && logText(lines.slice(0, index)) + "\n"}
+          <mark>{active.text}</mark>
+          {index < lines.length - 1 && "\n" + logText(lines.slice(index + 1))}
+          {!last && "\n"}
+        </span>
+      );
+    }
     const text = numbers
       ? lines.map((line) => line.number).join("\n")
       : logText(lines);
@@ -63,6 +97,7 @@ const LogBlock = memo(
   (previous, next) =>
     previous.numbers === next.numbers &&
     previous.last === next.last &&
+    previous.active === next.active &&
     previous.lines.length === next.lines.length &&
     previous.lines.every((line, i) => line === next.lines[i]),
 );
@@ -79,6 +114,8 @@ export function Logs({
   const [lines, setLines] = useState<LogLine[]>([]);
   const [tail, setTail] = useState(config.tail ?? 1000);
   const [query, setQuery] = useState("");
+  const [context, setContext] = useState(false);
+  const [selected, setSelected] = useState<number>();
   const [follow, setFollow] = useState(true);
   const [frozen, setFrozen] = useState<{
     lines: LogLine[];
@@ -103,6 +140,7 @@ export function Logs({
     buffer.current = [];
     received.current = 0;
     setLines([]);
+    setSelected(undefined);
     setFrozen(null);
     setExcerpt(null);
   }
@@ -225,13 +263,43 @@ export function Logs({
   const lastNumber = lines.at(-1)?.number ?? 0;
   const dropped = lastNumber - lines.length;
   const readingLines = frozen?.lines ?? lines;
-  const { visible, text, numbers } = useMemo(() => {
-    const needle = query.toLowerCase();
-    const visible = needle
-      ? readingLines.filter((line) => line.text.toLowerCase().includes(needle))
-      : readingLines;
-    return { visible, ...logColumns(visible) };
-  }, [readingLines, query]);
+  const { visible, matches } = useMemo(
+    () => searchLines(readingLines, query, context),
+    [readingLines, query, context],
+  );
+  const position =
+    selected === undefined
+      ? -1
+      : matches.findIndex((line) => line.number === selected);
+  const active = matches[position];
+  const { text, numbers } = useMemo(
+    () => logColumns(visible, active),
+    [visible, active],
+  );
+
+  function revealMatch() {
+    const view = viewport.current;
+    const mark = view?.querySelector("mark");
+    if (!view || !mark) return;
+    const target = mark.getBoundingClientRect();
+    view.scrollTop +=
+      target.top -
+      view.getBoundingClientRect().top -
+      Math.max(0, (view.clientHeight - target.height) / 2);
+    view.scrollLeft = 0;
+  }
+  useLayoutEffect(() => {
+    if (active) revealMatch();
+  }, [active, context, wrap]);
+  function jump(direction: 1 | -1) {
+    if (!matches.length) return;
+    const start = position === -1 && direction === -1 ? 0 : position;
+    const target =
+      matches[(start + direction + matches.length) % matches.length];
+    if (!frozen) setFollow(false);
+    if (target === active) revealMatch();
+    else setSelected(target.number);
+  }
   // A layout effect, so the viewport is at the end before any scroll event is
   // handled. A later effect lets the event of an earlier automatic scroll see
   // newer lines below it and mistake them for the reader scrolling up.
@@ -323,7 +391,10 @@ export function Logs({
           </label>
           <button
             className={`button button-secondary ${follow ? "" : "button-active"}`}
-            onClick={() => setFollow((value) => !value)}
+            onClick={() => {
+              if (!follow) setSelected(undefined);
+              setFollow((value) => !value);
+            }}
             aria-pressed={!follow}
           >
             <Icon name={follow ? "pause" : "play"} />
@@ -334,7 +405,8 @@ export function Logs({
           <button
             className="button button-secondary"
             aria-pressed={!!frozen}
-            onClick={() =>
+            onClick={() => {
+              if (frozen && follow) setSelected(undefined);
               setFrozen(
                 frozen
                   ? null
@@ -343,8 +415,8 @@ export function Logs({
                       lastNumber,
                       dropped,
                     },
-              )
-            }
+              );
+            }}
           >
             {frozen ? "Return to live output" : "Freeze reading view"}
           </button>
@@ -426,7 +498,16 @@ export function Logs({
                 type="search"
                 placeholder="Find in logs…"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setSelected(undefined);
+                  setQuery(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    jump(event.shiftKey ? -1 : 1);
+                  }
+                }}
               />
             </label>
             <label className="wrap-control">
@@ -446,6 +527,44 @@ export function Logs({
             </button>
           </div>
         </div>
+        {query && (
+          <div className="log-matches">
+            <label className="wrap-control">
+              <input
+                type="checkbox"
+                checked={context}
+                onChange={(event) => setContext(event.target.checked)}
+              />
+              Show 2 lines before and after
+            </label>
+            <div className="log-match-controls">
+              <span>
+                {active
+                  ? `${position + 1} of ${matches.length} · Line ${active.number}`
+                  : `${matches.length} matching ${matches.length === 1 ? "line" : "lines"}`}
+              </span>
+              <span className="sr-only" aria-live="polite">
+                {active && `Selected log line ${active.number}`}
+              </span>
+              <button
+                aria-label="Previous match"
+                title="Previous match (Shift + Enter)"
+                disabled={!matches.length}
+                onClick={() => jump(-1)}
+              >
+                <Icon name="back" />
+              </button>
+              <button
+                aria-label="Next match"
+                title="Next match (Enter)"
+                disabled={!matches.length}
+                onClick={() => jump(1)}
+              >
+                <Icon name="arrow" />
+              </button>
+            </div>
+          </div>
+        )}
         <div
           ref={viewport}
           className={`log-viewport ${wrap ? "log-wrap" : ""}`}
@@ -456,6 +575,7 @@ export function Logs({
             if (
               element &&
               follow &&
+              !frozen &&
               element.scrollHeight - element.scrollTop - element.clientHeight >
                 40
             )
@@ -505,8 +625,13 @@ export function Logs({
         </div>
         <div className="log-footer">
           <span>
-            {visible.length.toLocaleString()} {query ? "matching" : "visible"} /{" "}
-            {readingLines.length.toLocaleString()}{" "}
+            {query
+              ? `${matches.length.toLocaleString()} matching`
+              : `${visible.length.toLocaleString()} visible`}
+            {query &&
+              context &&
+              ` + ${(visible.length - matches.length).toLocaleString()} context`}{" "}
+            / {readingLines.length.toLocaleString()}{" "}
             {frozen ? "snapshot" : "buffered"} lines
             {dropped > 0
               ? ` · ${dropped.toLocaleString()} older lines discarded`
@@ -523,12 +648,13 @@ export function Logs({
         </div>
       </section>
       <p className="log-help">
-        Copy visible uses the current search and reading snapshot. Download live
-        buffer includes all currently buffered lines, including lines hidden by
-        search, and uses the application ID in its filename. Prepare excerpt
-        lets you review and mask a bounded selection locally. Changing the tail
-        limit, reconnecting or clearing starts a fresh buffer and ends a frozen
-        reading view.
+        Press Enter or Shift + Enter in search to jump to the next or previous
+        matching line. Copy visible and Prepare excerpt include any surrounding
+        lines shown in the reading view. Download live buffer includes all
+        currently buffered lines, including lines hidden by search, and uses the
+        application ID in its filename. Prepare excerpt lets you review and mask
+        a bounded selection locally. Changing the tail limit, reconnecting or
+        clearing starts a fresh buffer and ends a frozen reading view.
       </p>
       {excerpt !== null && (
         <LogExcerpt text={excerpt} onClose={() => setExcerpt(null)} />

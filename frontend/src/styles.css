@@ -1458,6 +1458,34 @@
 .spark-console .application-controls {
   flex-wrap: wrap;
 }
+.spark-console .application-controls .table-filters {
+  max-width: 100%;
+  min-width: 0;
+}
+.spark-console .workload-search {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+}
+.spark-console .workload-search select {
+  font-size: 11px;
+  max-width: 110px;
+  border-radius: 5px 0 0 5px;
+  border-right: 0;
+  background-color: var(--subtle);
+}
+.spark-console .workload-search .search-field {
+  min-width: 0;
+  flex: auto;
+  border-radius: 0 5px 5px 0;
+}
+.spark-console .workload-search input {
+  min-width: 0;
+}
+.spark-console .workload-search select:focus-visible {
+  z-index: 1;
+}
+
 @media (max-width: 600px) {
   /* Keep links and the details button in reach without sideways scrolling. */
   .spark-console .workload-table {
@@ -1505,7 +1533,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .spark-console .application-controls .search-field {
+  .spark-console .application-controls .workload-search {
     grid-column: 1 / -1;
   }
   .spark-console .application-controls select {

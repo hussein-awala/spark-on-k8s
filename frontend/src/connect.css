@@ -66,6 +66,17 @@
 .spark-console .connect-input input {
   width: 100%;
 }
+.spark-console .connect-verification {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 16px;
+  font-size: 12px;
+}
+.spark-console .connect-verification .text-link {
+  margin-left: auto;
+}
 @media (max-width: 930px) {
   .spark-console .connect-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -71,6 +71,17 @@ through the Kubernetes pod proxy. **Unknown** means activity could not be
 verified. Even zero active sessions is a snapshot. Neither inspection nor
 listing runs a Spark query. Use `connect server wait` for a readiness check.
 
+Choose **Recheck receipt** to refresh the resource identities and activity
+without selecting the file again. The dialog keeps the selected receipt in
+memory only. A recheck clears the previous observation and any deletion
+confirmation. If verification fails, recheck or select a different receipt.
+Closing the dialog discards the receipt and stops a pending status request.
+
+For a running or starting driver with both Services verified, **View this run**
+opens the [read-only run page](getting_started.md#follow-one-run). The link
+includes the namespace, application ID, driver pod name and UID. The page
+checks the current driver again before offering logs and diagnostics.
+
 ## Delete a verified server
 
 The page offers **Delete server** only when the driver is present and all

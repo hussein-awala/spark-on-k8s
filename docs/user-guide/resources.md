@@ -22,6 +22,28 @@ pods exceeded the limit, or some identities could not be verified. Deleted pods
 cannot be recovered from this view. Refresh the application list if the driver
 has been replaced.
 
+## Find outliers
+
+Use **Pod filter** to narrow the search. Counts cover the full snapshot.
+The search box and selected filter both apply to the cards. Filtering and
+sorting require no extra reads and leave the request and cost estimates unchanged.
+
+- **Memory ≥ 90% of limit** and **CPU over request** match when any measured
+  container meets the threshold. Only positive limits and requests qualify.
+- **Memory kills** includes previous attempts. **Restarted** requires a
+  positive restart count. Use **Failed** for the current pod phase.
+- **Awaiting a node** shows pending pods with no assigned node. Check
+  Diagnostics to see whether scheduling is blocked.
+- **Missing usage** shows running pods with a missing CPU or memory sample
+  for at least one regular container. A measured zero counts as available.
+
+Use **Sort pods** to put the highest values first. Memory pressure compares
+each measured container with its own positive memory limit and shows the
+highest percentage and container name per pod. CPU usage sums cores across
+regular containers, including sidecars. A missing CPU sample makes the pod
+total unavailable. Restarts use the reported count, including init containers.
+Unavailable values follow measured zeros. Ties keep their snapshot order.
+
 ## Compare usage with requests
 
 Cards show CPU in cores and memory in MiB for each regular container, including

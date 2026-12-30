@@ -31,6 +31,32 @@ const names = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 
+const searchFields = {
+  name: "Name",
+  app_id: "App ID",
+  driver_pod: "Driver pod",
+  driver_uid: "Driver UID",
+  image: "Image",
+  node_name: "Node",
+  spark_version: "Spark version",
+} as const;
+type SearchField = keyof typeof searchFields;
+const searchableKeys = Object.keys(searchFields) as SearchField[];
+
+function byRuntime(order: string) {
+  return order === "longest" || order === "shortest";
+}
+
+function runtime(app: ConsoleApplication, now: number) {
+  const start = Date.parse(app.started_at ?? "");
+  const end = app.finished_at
+    ? Date.parse(app.finished_at)
+    : app.status === "Running"
+      ? now
+      : NaN;
+  return end >= start ? end - start : NaN;
+}
+
 function sortApplications(apps: ApplicationRow[], order: string) {
   if (order === "default") return apps;
   if (order === "name-asc" || order === "name-desc") {
@@ -41,9 +67,15 @@ function sortApplications(apps: ApplicationRow[], order: string) {
     });
   }
   // Parse each timestamp once. Unknown dates sort last in either direction.
-  const direction = order === "newest" ? -1 : 1;
+  // Freeze the ordering until the next snapshot so running timers don't move rows under the pointer.
+  const now = Date.now();
+  const duration = byRuntime(order);
+  const direction = order === "newest" || order === "longest" ? -1 : 1;
   return apps
-    .map((app) => ({ app, time: Date.parse(app.created_at ?? "") }))
+    .map((app) => ({
+      app,
+      time: duration ? runtime(app, now) : Date.parse(app.created_at ?? ""),
+    }))
     .sort((a, b) => {
       if (Number.isNaN(a.time) || Number.isNaN(b.time))
         return Number(Number.isNaN(a.time)) - Number(Number.isNaN(b.time));
@@ -197,6 +229,7 @@ export function Applications({
   const error = loadError?.cursor ? null : loadError?.message;
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [searchField, setSearchField] = useState<SearchField | "all">("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [order, setOrder] = useState("default");
   const [refreshInterval, setRefreshInterval] = useState(
@@ -408,15 +441,14 @@ export function Applications({
   const ordered = useMemo(() => sortApplications(apps, order), [apps, order]);
   const filtered = useMemo(() => {
     const search = query.trim().toLowerCase();
+    const keys = searchField === "all" ? searchableKeys : [searchField];
     return ordered.filter(
       (app) =>
         (statusFilter === "all" || app.status === statusFilter) &&
         (!search ||
-          [app.app_id, app.name, app.driver_pod, app.image].some((value) =>
-            value?.toLowerCase().includes(search),
-          )),
+          keys.some((key) => app[key]?.toLowerCase().includes(search))),
     );
-  }, [ordered, query, statusFilter]);
+  }, [ordered, query, searchField, statusFilter]);
   const selected = apps.find((app) => app.rowKey === selectedKey);
   useEffect(() => {
     // A selection that a completed refresh no longer lists would otherwise keep
@@ -732,16 +764,36 @@ export function Applications({
             <span className="count-pill">{apps.length} loaded</span>
           </div>
           <div className="table-filters">
-            <label className="search-field">
-              <Icon name="search" />
-              <span className="sr-only">Search loaded applications</span>
-              <input
-                type="search"
-                placeholder="Search applications…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
+            <div className="workload-search">
+              <select
+                aria-label="Search field"
+                value={searchField}
+                onChange={(event) =>
+                  setSearchField(event.target.value as SearchField | "all")
+                }
+              >
+                <option value="all">All fields</option>
+                {searchableKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {searchFields[key]}
+                  </option>
+                ))}
+              </select>
+              <label className="search-field">
+                <Icon name="search" />
+                <span className="sr-only">Search loaded applications</span>
+                <input
+                  type="search"
+                  placeholder={
+                    searchField === "all"
+                      ? "Search applications…"
+                      : `Search ${searchFields[searchField]}…`
+                  }
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+            </div>
             <label className="status-select">
               <span className="sr-only">Filter by status</span>
               <select
@@ -767,6 +819,8 @@ export function Applications({
                 <option value="name-desc">Name Z–A</option>
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
+                <option value="longest">Longest runtime</option>
+                <option value="shortest">Shortest runtime</option>
               </select>
             </label>
           </div>
@@ -803,6 +857,7 @@ export function Applications({
                 className="button button-secondary"
                 onClick={() => {
                   setQuery("");
+                  setSearchField("all");
                   setStatusFilter("all");
                 }}
               >
@@ -822,14 +877,14 @@ export function Applications({
                   <th
                     scope="col"
                     aria-sort={
-                      order === "name-asc"
+                      order === "name-asc" || order === "shortest"
                         ? "ascending"
-                        : order === "name-desc"
+                        : order === "name-desc" || order === "longest"
                           ? "descending"
                           : undefined
                     }
                   >
-                    Application
+                    Application{byRuntime(order) && " · Runtime"}
                   </th>
                   <th scope="col">Status</th>
                   <th
@@ -868,6 +923,14 @@ export function Applications({
                         <span className="mono" title={app.app_id}>
                           {app.app_id}
                         </span>
+                        {byRuntime(order) && (
+                          <span className="muted">
+                            <Duration app={app} />{" "}
+                            {app.status === "Running" && !app.finished_at
+                              ? "elapsed"
+                              : "runtime"}
+                          </span>
+                        )}
                         {app.sharedId && app.driver_pod && (
                           <span className="mono" title={app.driver_pod}>
                             {app.driver_pod}
@@ -892,7 +955,8 @@ export function Applications({
                       >
                         {dateLabel(app.created_at)}
                       </time>
-                      {app.started_at &&
+                      {!byRuntime(order) &&
+                        app.started_at &&
                         (app.finished_at || app.status === "Running") && (
                           <span className="muted cell-secondary">
                             <Duration app={app} />{" "}

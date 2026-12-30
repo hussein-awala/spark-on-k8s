@@ -13,7 +13,8 @@
   margin-bottom: 18px;
 }
 .task-dashboard .task-filters input,
-.task-dashboard .task-filters select {
+.task-dashboard .task-filters select,
+.task-dashboard .task-page-tools select {
   border: 1px solid var(--control-line);
   border-radius: 6px;
   min-height: 37px;
@@ -139,6 +140,29 @@
 .task-dashboard .task-statuses button[aria-pressed="true"] span {
   background: var(--accent-text);
   color: var(--surface);
+}
+.task-dashboard .task-mismatch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: 5px;
+  gap: 7px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.task-dashboard .task-mismatch input {
+  width: 16px;
+  height: 16px;
+  min-height: auto;
+  padding: 0;
+  accent-color: var(--accent-text);
+  margin: 0;
+  cursor: pointer;
+}
+.task-dashboard .task-filter-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 8px;
 }
 .task-dashboard .task-no-match {
   padding: 24px;

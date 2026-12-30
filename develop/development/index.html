@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="03405f52c06682dba28de961fef48b800357050f">
+    <meta name="documentation-source" content="82601f623d8a1a896d3626ab65f4d04d50c910d7">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/03405f52c06682dba28de961fef48b800357050f"><code>03405f52c066</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/82601f623d8a1a896d3626ab65f4d04d50c910d7"><code>82601f623d8a</code></a>.
   
 
           </div>
@@ -5407,6 +5407,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Choose checks by change">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pull-requests-that-change-only-the-console" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pull requests that change only the console
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -5592,6 +5609,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Choose checks by change">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pull-requests-that-change-only-the-console" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pull requests that change only the console
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -5814,6 +5848,18 @@ explains how contributors become reviewers and area maintainers.</p>
 relevant runtime requirement because its unit tests pass. Use CI for unavailable
 Docker, Kubernetes or alternate interpreters and record the pending check. Once
 checks pass, repeat them only after relevant changes or newly discovered risks.</p>
+<h3 id="pull-requests-that-change-only-the-console">Pull requests that change only the console<a class="headerlink" href="#pull-requests-that-change-only-the-console" title="Permanent link">&para;</a></h3>
+<p>When the only files matching the test filter are under <code>frontend/</code> or are the
+six generated JS, CSS and license files listed in <code>ci.yml</code>, CI runs the full
+Linux Core/API and Airflow matrices, combined coverage, browser tests, packaging
+and documentation. It omits the three macOS Core/API rows. Any additional
+test-triggering path restores them, including Python code in either UI host.</p>
+<p>The Spark, Airflow and dbt Kubernetes workflows also exclude those six generated
+files from pull request triggers. Their other triggers still apply independently.
+Pushes to <code>main</code> retain the original path filters and full matrices, and manual
+dispatch runs each selected workflow in full for release qualification.
+When changing bundle names or routing, update <code>tests/test_ci_routing.py</code> and
+the four workflows together.</p>
 <h2 id="python-profiles">Python profiles<a class="headerlink" href="#python-profiles" title="Permanent link">&para;</a></h2>
 <p>Use Python 3.11+ and <code>uv</code> 0.13.7, matching CI. Keep <code>uv.lock</code> committed. Profiles
 below use separate environments so concurrent checks do not replace each other's
@@ -6159,7 +6205,7 @@ alerts setting separately reports advisories against the default branch's manife
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 22:31:25 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 20:20:18 UTC">December 30, 2026</span>
   </span>
 
     

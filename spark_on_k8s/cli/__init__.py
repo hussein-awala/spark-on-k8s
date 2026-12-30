@@ -38,13 +38,25 @@ def _commands():
     from spark_on_k8s.cli.job import job_cli
     from spark_on_k8s.cli.namespace import namespace_cli
     from spark_on_k8s.cli.remote import remote_cli
+    from spark_on_k8s.cli.run import run_cli
     from spark_on_k8s.cli.sql import sql_cli
 
     try:
         from spark_on_k8s.cli.api import api_cli
     except ImportError:
         api_cli = _missing_api_cli()
-    return app_cli, apps_cli, namespace_cli, job_cli, sql_cli, connect_cli, remote_cli, doctor, api_cli
+    return (
+        app_cli,
+        apps_cli,
+        run_cli,
+        namespace_cli,
+        job_cli,
+        sql_cli,
+        connect_cli,
+        remote_cli,
+        doctor,
+        api_cli,
+    )
 
 
 def main():

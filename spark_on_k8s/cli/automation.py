@@ -111,7 +111,7 @@ def execution(operation: str, namespace: str, output: str):
         code = 1
         result["error"] = {"code": "operation_error", "message": str(error)}
     else:
-        if "status" in result and operation in {"wait", "submit"} and result["status"] is not None:
+        if operation in {"wait", "submit", "run_wait"} and result.get("status") is not None:
             code = outcome_code(result["status"])
     if output == "json":
         click.echo(json.dumps(result, ensure_ascii=False))

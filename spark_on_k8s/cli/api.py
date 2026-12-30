@@ -5,7 +5,7 @@ import copy
 import click
 from click.core import ParameterSource
 
-from spark_on_k8s.api.configuration import APIConfiguration
+from spark_on_k8s.utils.api_configuration import APIConfiguration
 
 
 def _validate_root_path(ctx: click.Context, param: click.Parameter, value: str) -> str:

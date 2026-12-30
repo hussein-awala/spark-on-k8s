@@ -35,13 +35,14 @@ def display_report(report, output: str) -> None:
     help="Print a namespace-scoped driver Role/RoleBinding YAML without contacting Kubernetes.",
 )
 def doctor(namespace: str, service_account: str, output: str, emit_rbac: bool):
-    from spark_on_k8s.client import SparkOnK8S
     from spark_on_k8s.doctor import driver_rbac
 
     try:
         if emit_rbac:
             click.echo(yaml.safe_dump_all(driver_rbac(namespace, service_account), sort_keys=False), nl=False)
             return
+        from spark_on_k8s.client import SparkOnK8S
+
         report = SparkOnK8S().doctor(namespace=namespace, service_account=service_account)
     except Exception as error:
         raise click.ClickException(

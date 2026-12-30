@@ -10,7 +10,6 @@ import click
 from spark_on_k8s.cli.automation import execution, output_option, validate_timeout
 from spark_on_k8s.cli.diagnostics import display_report
 from spark_on_k8s.cli.receipts import read_receipt
-from spark_on_k8s.client import SparkOnK8S
 
 
 @click.group(name="run")
@@ -47,6 +46,8 @@ def _observe(operation, receipt, output, **fields):
 @_timeout()
 def status(receipt, timeout, output):
     """Report the recorded driver's current phase."""
+    from spark_on_k8s.client import SparkOnK8S
+
     with _observe("run_status", receipt, output, status=None) as (run, result):
         result["status"] = SparkOnK8S().run_status(run, timeout=timeout)
         if output == "text":
@@ -67,6 +68,8 @@ def status(receipt, timeout, output):
 )
 def wait(receipt, timeout, poll_interval, output):
     """Wait for a terminal phase, checking the driver UID at every poll."""
+    from spark_on_k8s.client import SparkOnK8S
+
     with _observe("run_wait", receipt, output, status=None) as (run, result):
         result["status"] = SparkOnK8S().wait_run(run, timeout=timeout, poll_interval=poll_interval)
         if output == "text":
@@ -80,6 +83,8 @@ def wait(receipt, timeout, poll_interval, output):
 @click.option("--tail-lines", type=click.IntRange(1, 1000), default=100, show_default=True)
 def logs(receipt, timeout, tail_lines, output):
     """Read up to 1 MiB of driver logs. JSON mode sends the log text to stderr."""
+    from spark_on_k8s.client import SparkOnK8S
+
     with _observe("run_logs", receipt, output, tail_lines=tail_lines) as (run, _):
         tail = SparkOnK8S().run_logs(run, tail_lines=tail_lines, timeout=timeout)
         click.echo(tail, nl=False, err=output == "json")
@@ -93,6 +98,8 @@ def logs(receipt, timeout, tail_lines, output):
 @click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
 def diagnose(receipt, timeout, pod_limit, event_limit, output):
     """Collect diagnostic evidence for the recorded driver and its executors."""
+    from spark_on_k8s.client import SparkOnK8S
+
     with _observe("run_diagnose", receipt, output, diagnosis=None) as (run, result):
         report = SparkOnK8S().diagnose_run(run, pod_limit=pod_limit, event_limit=event_limit, timeout=timeout)
         if output == "text":
@@ -101,3 +108,20 @@ def diagnose(receipt, timeout, pod_limit, event_limit, output):
             display_report(report, output)
         else:
             result["diagnosis"] = report.to_dict()
+
+
+@run_cli.command()
+@receipt_argument
+@click.option(
+    "--api-url",
+    envvar="SPARK_ON_K8S_API_URL",
+    required=True,
+    help="HTTPS server URL, including any deployment prefix.",
+)
+@output_option
+def link(receipt, api_url, output):
+    """Print the console URL for a saved receipt offline."""
+    with _observe("run_link", receipt, output, url=None) as (run, result):
+        result["url"] = run.console_url(api_url)
+        if output == "text":
+            click.echo(result["url"])

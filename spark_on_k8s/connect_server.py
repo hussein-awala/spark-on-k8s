@@ -774,6 +774,17 @@ def _timestamp(value: datetime | None) -> str | None:
     return value.isoformat().replace("+00:00", "Z") if value is not None else None
 
 
+def _runtime(pod, now: datetime) -> dict[str, int | None]:
+    # The Kubernetes active deadline runs from pod start, excluding time queued for scheduling.
+    limit = pod.spec.active_deadline_seconds if pod is not None and pod.spec else None
+    start = pod.status.start_time if pod is not None and pod.status else None
+    remaining = None
+    if limit is not None and isinstance(start, datetime):
+        start = start if start.tzinfo else start.replace(tzinfo=UTC)
+        remaining = max(0, limit - max(0, int((now - start).total_seconds())))
+    return {"max_runtime": limit, "remaining_seconds": remaining}
+
+
 def connect_server_status(client: SparkOnK8S, handle: ConnectServerHandle, *, timeout: float = 10) -> dict:
     """Read matching resource state. Only confirmed 404 means missing; errors propagate."""
     if not isinstance(handle, ConnectServerHandle):
@@ -781,6 +792,7 @@ def connect_server_status(client: SparkOnK8S, handle: ConnectServerHandle, *, ti
     deadline = _deadline(timeout)
     with client.k8s_client_manager.client() as raw:
         pod, transport, service = _resources(_api(raw), handle, deadline)
+    deadline.remaining()
     missing = [
         name
         for name, obj in (("driver", pod), ("driver_service", transport), ("connect_service", service))
@@ -792,7 +804,8 @@ def connect_server_status(client: SparkOnK8S, handle: ConnectServerHandle, *, ti
     deleting = any(
         obj is not None and obj.metadata.deletion_timestamp is not None for obj in (pod, transport, service)
     )
-    created, age = _created(pod, datetime.now(UTC))
+    now = datetime.now(UTC)
+    created, age = _created(pod, now)
     return {
         "status": "missing" if missing else _driver_state(phase, deleting),
         "driver_phase": phase,
@@ -801,6 +814,7 @@ def connect_server_status(client: SparkOnK8S, handle: ConnectServerHandle, *, ti
         "endpoint": handle.endpoint,
         "created_at": _timestamp(created),
         "age_seconds": age,
+        **_runtime(pod, now),
         # Kubernetes observation cannot learn the server version; only an optional label is reported.
         "spark_version": (pod.metadata.labels or {}).get("spark-version") if pod is not None else None,
         "query_ready": None,
@@ -818,12 +832,33 @@ def list_connect_servers(client: SparkOnK8S, namespace: str, *, timeout: float =
     _name(namespace, "namespace")
     deadline = _deadline(timeout)
     with client.k8s_client_manager.client() as raw:
-        pods = _api(raw).list_namespaced_pod(
+        servers = _listed_servers(_server_pods(_api(raw), namespace, deadline), namespace)
+    deadline.remaining()
+    return servers
+
+
+def _server_pods(api, namespace: str, deadline: WaitDeadline):
+    """Stream a single Kubernetes listing into compact rows, including through empty pages."""
+    cursor = None
+    seen = set()
+    while True:
+        page = api.list_namespaced_pod(
             namespace=namespace,
             label_selector=f"spark-role=driver,{_SERVER_LABEL}=true",
+            limit=100,
+            _continue=cursor,
             **deadline.request_options(),
         )
-    return _listed_servers(pods.items, namespace)
+        if page is None or not isinstance(page.items, list):
+            raise ConnectServerError("Kubernetes returned an invalid Connect driver list")
+        yield from page.items
+        cursor = page.metadata._continue if page.metadata else None
+        if not cursor:
+            return
+        if cursor in seen:
+            raise ConnectServerError("Kubernetes repeated a Connect driver list continuation token")
+        seen.add(cursor)
+        del page
 
 
 def _listed_servers(pods, namespace: str) -> list[dict]:
@@ -836,13 +871,6 @@ def _listed_servers(pods, namespace: str) -> list[dict]:
             continue  # The helper always records an application ID on its driver.
         phase = pod.status.phase if pod.status else None
         created, age = _created(pod, now)
-        # The Kubernetes active deadline runs from pod start, excluding time queued for scheduling.
-        limit = pod.spec.active_deadline_seconds if pod.spec else None
-        start = pod.status.start_time if pod.status else None
-        remaining = None
-        if limit is not None and isinstance(start, datetime):
-            start = start if start.tzinfo else start.replace(tzinfo=UTC)
-            remaining = max(0, limit - max(0, int((now - start).total_seconds())))
         servers.append(
             (
                 created,
@@ -858,8 +886,7 @@ def _listed_servers(pods, namespace: str) -> list[dict]:
                     "image": driver_container_image(pod),
                     "created_at": _timestamp(created),
                     "age_seconds": age,
-                    "max_runtime": limit,
-                    "remaining_seconds": remaining,
+                    **_runtime(pod, now),
                 },
             )
         )

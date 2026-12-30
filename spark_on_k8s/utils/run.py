@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import math
+import re
 import time
 from dataclasses import asdict, dataclass
 
 # Kubernetes accepts any positive int64 deadline; a bound catches unit mistakes such as milliseconds.
 MAX_RUNTIME_LIMIT = 30 * 24 * 60 * 60
+
+
+def valid_driver_uid(value: str) -> bool:
+    """An opaque driver identity accepted by the console's run and action routes."""
+    return isinstance(value, str) and "," not in value and re.fullmatch(r"[!-~]{1,128}", value) is not None
 
 
 def validate_max_runtime(value: int | None, name: str = "max_runtime") -> int | None:
@@ -32,6 +38,37 @@ class RunHandle:
         if self.driver_uid is None:
             result.pop("driver_uid")
         return result
+
+    def console_url(self, api_url: str) -> str:
+        """Build a read-only console link without contacting the cluster or opening a browser.
+
+        Pass the deployment base URL including any path prefix. The URL carries the four
+        run identifiers and requires a driver UID. Only the console can verify the live run.
+        """
+        from urllib.parse import urlencode
+
+        from spark_on_k8s.diagnostics import validate_target
+        from spark_on_k8s.remote import _api_url
+
+        validate_target(self.namespace, self.app_id, label=True)
+        validate_target(self.namespace, self.driver_pod)
+        if not self.driver_uid or not valid_driver_uid(self.driver_uid):
+            raise ValueError("A valid driver UID is required for a console link")
+        try:
+            url = _api_url(api_url)
+            port = url.port
+        except ValueError:
+            raise ValueError(
+                "Use an HTTPS API URL without credentials, query or fragment. HTTP is allowed on loopback."
+            ) from None
+        if (
+            port == 0
+            or "\\" in api_url
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in api_url)
+        ):
+            raise ValueError("Invalid console base URL")
+        path = url.path.rstrip("/") + "/webserver/run"
+        return url._replace(path=path, query=urlencode(self.to_dict())).geturl()
 
 
 def is_transport_timeout(error: BaseException) -> bool:

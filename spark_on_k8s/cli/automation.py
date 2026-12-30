@@ -6,8 +6,6 @@ import sys
 from contextlib import contextmanager, nullcontext, redirect_stdout
 
 import click
-from kubernetes.client.exceptions import ApiException
-from urllib3.exceptions import MaxRetryError, TimeoutError as HTTPTimeoutError
 
 from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
 from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
@@ -73,6 +71,8 @@ def outcome_code(status: SparkAppStatus) -> int:
 @contextmanager
 def execution(operation: str, namespace: str, output: str):
     """Keep JSON stdout to one versioned document, including runtime failures."""
+    from urllib3.exceptions import MaxRetryError, TimeoutError as HTTPTimeoutError
+
     result = {"schema_version": 1, "operation": operation, "namespace": namespace, "error": None}
     code = 0
     try:
@@ -97,19 +97,22 @@ def execution(operation: str, namespace: str, output: str):
         # As when the driver is missing before the wait: exit 4, and the outcome is not reported.
         code = 4
         result["error"] = {"code": "not_found", "message": str(error)}
-    except ApiException as error:
-        code = 4 if error.status == 404 else 1
-        result["error"] = {
-            "code": "not_found" if code == 4 else "api_error",
-            # Do not serialize Kubernetes response bodies, which can contain submitted secrets.
-            "message": f"Kubernetes API {error.status}: {error.reason or 'request failed'}",
-        }
     except Exception as error:
+        from kubernetes.client.exceptions import ApiException
+
         if isinstance(error, BrokenPipeError) and output != "json":
             # The reader of text output left (`| head -1`); Click then ends the command quietly.
             raise
-        code = 1
-        result["error"] = {"code": "operation_error", "message": str(error)}
+        if isinstance(error, ApiException):
+            code = 4 if error.status == 404 else 1
+            result["error"] = {
+                "code": "not_found" if code == 4 else "api_error",
+                # Do not serialize Kubernetes response bodies, which can contain submitted secrets.
+                "message": f"Kubernetes API {error.status}: {error.reason or 'request failed'}",
+            }
+        else:
+            code = 1
+            result["error"] = {"code": "operation_error", "message": str(error)}
     else:
         if operation in {"wait", "submit", "run_wait"} and result.get("status") is not None:
             code = outcome_code(result["status"])

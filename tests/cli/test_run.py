@@ -63,7 +63,7 @@ def document(result, code, command):
 
 def test_run_group_registered_and_read_only():
     assert run_cli in _commands()
-    assert set(run_cli.commands) == set(COMMANDS)
+    assert set(run_cli.commands) == {*COMMANDS, "link"}
 
 
 @pytest.mark.parametrize(("command", "code"), [("status", 0), ("wait", 3)])
@@ -191,3 +191,51 @@ def test_argument_errors_stay_on_stderr(receipt, api, command, args):
     assert result.exit_code == 2 and not result.stdout
     assert "Error" in result.stderr
     assert not api.method_calls
+
+
+def test_link_preserves_prefix_and_uses_no_credentials_or_cluster(receipt, api, monkeypatch):
+    monkeypatch.setenv("SPARK_ON_K8S_API_URL", "https://spark.example.org/prefix/")
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", "private")
+    expected = (
+        "https://spark.example.org/prefix/webserver/run?namespace=analytics&app_id=daily-report"
+        "&driver_pod=short-driver&driver_uid=saved"
+    )
+    result = invoke(receipt, "link")
+    data = document(result, 0, "link")
+    assert data["url"] == expected and data["error"] is None
+    assert "private" not in result.output
+    plain = invoke(receipt, "link", "--api-url", "http://[::1]:8080", output="text")
+    assert plain.exit_code == 0
+    assert plain.stdout.strip() == expected.replace("https://spark.example.org/prefix", "http://[::1]:8080")
+    assert not api.method_calls
+    KubernetesClientManager.client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://abc:private@example.test",
+        "https://example.test?token=private",
+        "https://example.test#private",
+        "http://example.test",
+        "https://example.test:0",
+        "https://example.test/jobs with spaces",
+        "https://example.test:70000",
+        "https://example.test:private",
+    ],
+)
+def test_link_rejects_unsuitable_urls_without_echoing_credentials(receipt, base):
+    result = invoke(receipt, "link", "--api-url", base)
+    data = document(result, 1, "link")
+    assert data["url"] is None and data["error"]["code"] == "operation_error"
+    assert "private" not in result.output
+
+
+def test_console_url_encodes_opaque_uid():
+    from dataclasses import replace
+
+    run = replace(RUN, driver_uid="opaque+#&?")
+    assert run.console_url("https://example.test").endswith("driver_uid=opaque%2B%23%26%3F")
+    for uid in (None, " ", "two,values", "a" * 129):
+        with pytest.raises(ValueError, match="UID"):
+            replace(RUN, driver_uid=uid).console_url("https://example.test")

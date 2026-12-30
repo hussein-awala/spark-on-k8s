@@ -360,11 +360,9 @@ def test_explicit_cluster_selection_overrides_in_cluster_default(monkeypatch, tm
     from spark_on_k8s.utils.configuration import Configuration
 
     monkeypatch.setattr(Configuration, "SPARK_ON_K8S_IN_CLUSTER", True)
-    monkeypatch.setattr(cli, "SparkOnK8S", Mock())
     kubeconfig = tmp_path / "kubeconfig" if explicit in {"file", "both"} else None
     context = "selected" if explicit in {"context", "both"} else None
-    cli._client(kubeconfig, context)
-    manager = cli.SparkOnK8S.call_args.kwargs["k8s_client_manager"]
+    manager = cli._client(kubeconfig, context).k8s_client_manager
     assert manager.in_cluster is (explicit == "neither")
     if kubeconfig is not None:
         assert manager.config_file == str(kubeconfig)
@@ -841,8 +839,8 @@ def test_activity_and_stop_when_idle(server, monkeypatch, output):
     save(handle, receipt)
     activity = Mock(return_value={"active_sessions": 2, "active_operations": 0})
     stop = Mock(return_value={"status": "deletion_requested", "message": "Deletion requested"})
-    monkeypatch.setattr(cli, "connect_server_activity", activity)
-    monkeypatch.setattr(cli, "stop_connect_server_when_idle", stop)
+    monkeypatch.setattr("spark_on_k8s.connect_activity.connect_server_activity", activity)
+    monkeypatch.setattr("spark_on_k8s.connect_activity.stop_connect_server_when_idle", stop)
     options = [str(receipt), "--output", output, "--timeout", "60"]
     read = CliRunner().invoke(connect_cli, ["server", "activity", *options])
     assert read.exit_code == 0

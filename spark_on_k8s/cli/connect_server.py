@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import yaml
@@ -10,12 +11,11 @@ import yaml
 from spark_on_k8s.cli.automation import execution, output_option, report_warnings, validate_timeout
 from spark_on_k8s.cli.options import validate_dictionary_option
 from spark_on_k8s.cli.receipts import receipt_writer
-from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.connect import ConnectProfile
-from spark_on_k8s.connect_activity import connect_server_activity, stop_connect_server_when_idle
-from spark_on_k8s.connect_server import ConnectServerConfig, ConnectServerCreateError, ConnectServerHandle
-from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import MAX_RUNTIME_LIMIT
+
+if TYPE_CHECKING:
+    from spark_on_k8s.connect_server import ConnectServerConfig, ConnectServerHandle
 
 
 def _cluster_options(function):
@@ -39,6 +39,9 @@ def _timeout(default):
 
 
 def _client(kubeconfig, context):
+    from spark_on_k8s.client import SparkOnK8S
+    from spark_on_k8s.k8s.sync_client import KubernetesClientManager
+
     options = {}
     if kubeconfig is not None:
         options["config_file"] = str(kubeconfig)
@@ -50,6 +53,8 @@ def _client(kubeconfig, context):
 
 
 def _read_server_receipt(path: Path) -> ConnectServerHandle:
+    from spark_on_k8s.connect_server import ConnectServerHandle
+
     with path.open("rb") as stream:
         data = stream.read(65537)
     if len(data) > 65536:
@@ -198,6 +203,9 @@ def _server_options(function):
 
 
 def _config(settings: dict) -> ConnectServerConfig:
+    from spark_on_k8s.client import ExecutorInstances, PodResources
+    from spark_on_k8s.connect_server import ConnectServerConfig
+
     return ConnectServerConfig(
         image=settings["image"],
         server_jar=settings["server_jar"],
@@ -236,6 +244,8 @@ def _config(settings: dict) -> ConnectServerConfig:
 @_server_options
 @output_option
 def plan(output, **settings):
+    from spark_on_k8s.client import SparkOnK8S
+
     with execution("connect_server_plan", settings["namespace"], output) as result:
         result.update(plan=None, pod_settings=None)
         config = _config(settings)
@@ -289,6 +299,8 @@ def _save_partial_receipt(save, handle, result, output):
 @_cluster_options
 @output_option
 def create(receipt_file, kubeconfig, context, output, **settings):
+    from spark_on_k8s.connect_server import ConnectServerCreateError
+
     namespace = settings["namespace"]
     with execution("connect_server_create", namespace, output) as result:
         result.update(server=None, endpoint=None, query_ready=False)
@@ -467,6 +479,8 @@ def delete(receipt, kubeconfig, context, timeout, output):
 @_timeout(10)
 @output_option
 def activity(receipt, kubeconfig, context, timeout, output):
+    from spark_on_k8s.connect_activity import connect_server_activity
+
     with execution("connect_server_activity", "", output) as result:
         handle = _read_server_receipt(receipt)
         result.update(namespace=handle.run.namespace, server=handle.to_dict(), activity=None)
@@ -488,6 +502,8 @@ def activity(receipt, kubeconfig, context, timeout, output):
 @_timeout(3600)
 @output_option
 def stop_when_idle(receipt, idle_seconds, kubeconfig, context, timeout, output):
+    from spark_on_k8s.connect_activity import stop_connect_server_when_idle
+
     with execution("connect_server_stop_when_idle", "", output) as result:
         handle = _read_server_receipt(receipt)
         result.update(

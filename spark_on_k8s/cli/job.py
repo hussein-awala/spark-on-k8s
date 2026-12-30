@@ -7,7 +7,6 @@ import click
 import yaml
 
 from spark_on_k8s.cli.receipts import receipt_option
-from spark_on_k8s.jobs import JobSpec, validation_error
 
 
 @click.group(
@@ -19,6 +18,8 @@ def job_cli():
 
 
 def _load(file, profile):
+    from spark_on_k8s.jobs import JobSpec
+
     try:
         return JobSpec.from_file(file, profile=profile)
     except (ValueError, OSError) as error:
@@ -33,6 +34,8 @@ def _load(file, profile):
 @click.option("--output", type=click.Choice(["text", "json"]), default="text")
 def validate(file, profile, all_profiles, output):
     """Validate a job and its generated resources without accessing a cluster."""
+    from spark_on_k8s.jobs import JobSpec, validation_error
+
     if all_profiles and profile is not None:
         raise click.UsageError("Choose --profile or --all-profiles, not both")
     try:
@@ -121,6 +124,7 @@ def plan(file, profile, output, max_cpu, max_memory_mib):
 def submit(file, profile, output, timeout, receipt_file):
     """Submit a job using the same automation result contract as app submit."""
     from spark_on_k8s.cli.automation import execute_submission, execution
+    from spark_on_k8s.jobs import JobSpec
 
     namespace = ""
     try:

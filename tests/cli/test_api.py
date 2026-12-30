@@ -100,7 +100,7 @@ def start_command(monkeypatch, root_path_environment=None):
     # Reloading the shared modules would leak this environment into later tests and leave
     # other importers holding a different APIConfiguration class.
     modules = {}
-    for name in ("spark_on_k8s.api.configuration", "spark_on_k8s.cli.api"):
+    for name in ("spark_on_k8s.utils.api_configuration", "spark_on_k8s.cli.api"):
         spec = importlib.util.find_spec(name)
         modules[name] = importlib.util.module_from_spec(spec)
         monkeypatch.setitem(sys.modules, name, modules[name])
@@ -186,7 +186,9 @@ main()
         (["api", "--help"], 0, "requires the 'api' extra"),
     ],
 )
-def test_base_installation_explains_the_missing_api_extra(arguments, exit_code, expected):
+def test_base_installation_explains_the_missing_api_extra(monkeypatch, arguments, exit_code, expected):
+    # A configured optional client remains unused if its extra is missing.
+    monkeypatch.setenv("SPARK_ON_K8S_ASYNC_CLIENT_CONFIG", "{}")
     result = subprocess.run(
         [sys.executable, "-B", "-c", _BLOCK_API_EXTRA, *arguments], capture_output=True, text=True
     )

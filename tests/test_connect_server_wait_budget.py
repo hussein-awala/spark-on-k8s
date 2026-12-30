@@ -70,6 +70,28 @@ def test_wait_succeeds_when_the_default_check_would(cluster, monkeypatch, clock)
     assert result["query_ready"] is True
 
 
+def test_wait_rejects_late_final_identity_read(cluster, monkeypatch, clock):
+    sdk, api, _ = cluster
+    handle = sdk.create_connect_server(server_tests.config())
+    profile = ConnectProfile(endpoint="sc://localhost:15002", tls=False)
+    read = api.read_namespaced_service.side_effect
+
+    def slow_final_read(*, name, **kwargs):
+        if name == handle.service_name and clock[0] > 1000:
+            clock[0] += 2
+        return read(name=name, **kwargs)
+
+    api.read_namespaced_service.side_effect = slow_final_read
+    attempts = child(monkeypatch, clock, needs=1, answer=ok)
+    with pytest.raises(ConnectServerTimeout) as error:
+        sdk.wait_connect_server_ready(handle, profile=profile, timeout=2)
+
+    assert error.value.handle == handle
+    assert attempts == [2]
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
 @pytest.mark.parametrize("state", ["missing", "deleting", "terminated"])
 @pytest.mark.parametrize("query_ok", [True, False])
 def test_wait_reports_terminal_state_during_query_before_sleeping(

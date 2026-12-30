@@ -6,9 +6,6 @@ from pathlib import Path
 
 import click
 
-from spark_on_k8s.jobs import JobSpec
-from spark_on_k8s.remote import RemoteClient, RemoteError
-
 
 @click.group(
     name="remote", help="Plan or submit approved jobs through an authenticated API, without local kubeconfig."
@@ -46,6 +43,9 @@ def _options(function):
 
 
 def _execute(operation, file, api_url, token_file, timeout, output):
+    from spark_on_k8s.jobs import JobSpec
+    from spark_on_k8s.remote import RemoteClient, RemoteError
+
     code = 0
     try:
         if token_file:

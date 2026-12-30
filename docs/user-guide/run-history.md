@@ -44,9 +44,10 @@ to the API process and back up the database according to your operational needs.
 
 The store initializes schema version 1 transactionally and refuses an unknown future version. A
 version 1 database without the nullable collection failure-category column gains it on startup.
-The store also replaces the old namespace index with one ordered by namespace, first observation
-and UID so a page can be read in order. Allow space and time for this one-time index build on
-larger databases.
+The store upgrades the namespace index for ordered pagination and adds indexes for retention and
+present drivers. The recorder can then check for disappearances without revisiting every missing
+driver and prune old runs without sorting the entire history. Allow extra disk space for the
+indexes and time for their one-time build on larger databases.
 Configuration objects and credential source fields are not collected into the database. A missing/unwritable directory or an
 invalid configuration prevents recorder startup; the API does not silently fall back to ephemeral
 storage.
@@ -96,8 +97,9 @@ All settings below are optional environment variables with the `SPARK_ON_K8S_RUN
 
 SQLite lock waits are bounded to two seconds per transaction. The lease includes the collection budget,
 poll interval and a safety margin. No new namespace scan starts after the collection budget expires.
-Retention is enforced after both successful collections and recorded failures. The oldest records by
-last observation are removed first when the row limit is exceeded; a small limit can discard useful
+Retention is enforced after both successful collections and recorded failures. After expired records
+are removed, the row limit evicts runs by oldest last observation, breaking ties by oldest first
+observation and then lowest UID. A small limit can discard useful
 history, including records for still-present pods. SQLite reuses freed pages, so deleting rows need not
 shrink the database file immediately. Logical retention is not physical erasure and does not expire
 independent backups. Define backup access and expiry separately.

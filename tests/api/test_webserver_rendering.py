@@ -57,7 +57,7 @@ def test_app_console_bootstraps_without_waiting_for_kubernetes(monkeypatch):
 def test_console_action_settings_parse_booleans_like_other_true_false_settings(monkeypatch, value, expected):
     import runpy
 
-    from spark_on_k8s.api import configuration
+    from spark_on_k8s.utils import api_configuration
 
     names = ("SPARK_ON_K8S_API_WEBSERVER_APPS_KILL_BUTTON", "SPARK_ON_K8S_API_WEBSERVER_APPS_DELETE_BUTTON")
     for name in names:
@@ -65,7 +65,7 @@ def test_console_action_settings_parse_booleans_like_other_true_false_settings(m
             monkeypatch.delenv(name, raising=False)
         else:
             monkeypatch.setenv(name, value)
-    settings = runpy.run_path(configuration.__file__)["APIConfiguration"]
+    settings = runpy.run_path(api_configuration.__file__)["APIConfiguration"]
     assert [getattr(settings, name) for name in names] == [expected, expected]
 
 
@@ -152,3 +152,17 @@ def test_run_link_validates_identity_and_preserves_gateway_scope(monkeypatch):
             for value in ("", "two words", [run[key], "replacement"]):
                 assert client.get(path, params={**run, key: value}).status_code == 400
         kubernetes.assert_not_called()
+
+
+def test_sdk_console_link_round_trips_through_the_deployed_route():
+    from urllib.parse import urlsplit
+
+    from spark_on_k8s.utils.run import RunHandle
+
+    identity = RunHandle(
+        namespace="analytics", app_id="daily-report", driver_pod="short-driver", driver_uid="opaque+#&?"
+    )
+    url = urlsplit(identity.console_url("https://example.test/platform/spark/"))
+    response = make_client("/platform/spark").get(url.path + "?" + url.query)
+    assert response.status_code == 200
+    assert bootstrap(response)["run"] == identity.to_dict()

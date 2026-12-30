@@ -52,6 +52,12 @@ def test_cli_reports_its_version_and_accepts_short_help():
         # JSON variables can hold secrets, so their value is never echoed.
         ("SPARK_ON_K8S_SECRET_ENV_VAR", "token=abc", "SPARK_ON_K8S_SECRET_ENV_VAR must be a JSON object"),
         ("SPARK_ON_K8S_API_PORT", "", "SPARK_ON_K8S_API_PORT must be an integer; got ''"),
+        ("SPARK_ON_K8S_CLIENT_CONFIG", "token=abc", "SPARK_ON_K8S_CLIENT_CONFIG must be a JSON object"),
+        (
+            "SPARK_ON_K8S_ASYNC_CLIENT_CONFIG",
+            "token=abc",
+            "SPARK_ON_K8S_ASYNC_CLIENT_CONFIG must be a JSON object",
+        ),
     ],
 )
 def test_a_malformed_variable_is_one_error_line_even_for_help(variable, value, message):
@@ -76,3 +82,58 @@ def test_main_turns_a_configuration_error_into_one_line(monkeypatch, capsys):
         cli.main()
     assert raised.value.code == 1
     assert capsys.readouterr().err == "Error: SPARK_ON_K8S_DRIVER_CPU must be an integer; got 'two'\n"
+
+
+# Assert the import boundary in a new interpreter. Timing thresholds would be
+# sensitive to runner load, filesystem caches and coverage instrumentation.
+_LIGHTWEIGHT_CLI = """
+import sys
+from spark_on_k8s.cli import main
+try:
+    main()
+except SystemExit as error:
+    assert error.code == 0, error.code
+heavy = {"kubernetes", "kubernetes_asyncio", "spark_on_k8s.api", "spark_on_k8s.client"}
+assert not heavy & sys.modules.keys(), heavy & sys.modules.keys()
+"""
+
+
+@pytest.mark.parametrize(
+    "arguments,expected",
+    [
+        (["--help"], "Commands:"),
+        (["--version"], "version"),
+        (["connect", "server", "create", "--help"], "--server-jar"),
+        (["app", "submit", "--help"], "--executor-template"),
+        (["doctor", "--emit-rbac"], "kind: RoleBinding"),
+    ],
+)
+def test_discovery_and_offline_rbac_skip_kubernetes_clients(arguments, expected):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("SPARK_ON_K8S_")}
+    result = subprocess.run(
+        [sys.executable, "-c", _LIGHTWEIGHT_CLI, *arguments], capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert expected in result.stdout
+
+
+@pytest.mark.parametrize("module", ["httpx", "kubernetes_asyncio"])
+def test_partial_api_installation_keeps_the_missing_extra_hint(monkeypatch, module):
+    from spark_on_k8s.cli import _commands
+
+    monkeypatch.setitem(sys.modules, module, None)
+    api = next(command for command in _commands() if command.name == "api")
+    assert "requires the 'api' extra" in api.help
+
+
+def test_async_configuration_is_ignored_when_only_the_sync_client_is_installed(monkeypatch):
+    import runpy
+
+    from spark_on_k8s.utils import configuration
+
+    monkeypatch.setitem(sys.modules, "kubernetes_asyncio", None)
+    monkeypatch.setenv("SPARK_ON_K8S_ASYNC_CLIENT_CONFIG", '{"host":"https://async.example.org"}')
+    monkeypatch.setenv("SPARK_ON_K8S_CLIENT_CONFIG", '{"host":"https://sync.example.org"}')
+    settings = runpy.run_path(configuration.__file__)["Configuration"]
+    assert settings.SPARK_ON_K8S_ASYNC_CLIENT_CONFIG is None
+    assert settings.SPARK_ON_K8S_CLIENT_CONFIG.host == "https://sync.example.org"

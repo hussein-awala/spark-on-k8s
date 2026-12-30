@@ -315,6 +315,47 @@ def test_retention_and_max_rows_bound_old_records(database):
     assert store.counts() == [{"namespace": "analytics", "status": "Running", "count": 2}]
 
 
+def test_v1_retention_indexes_preserve_present_pages_across_upgrade(database):
+    store, _, lease = database
+    store.snapshot("analytics", [record("missing")], lease)
+    store.snapshot("analytics", [record("a"), record("b")], lease)
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP INDEX runs_retention")
+        db.execute("DROP INDEX runs_present_listing")
+    filters = {"namespace": "analytics", "presence": "present", "limit": 1}
+    page = store.list_runs(**filters)
+    assert page["items"][0]["uid"] == "b"
+
+    store.initialize()
+    with sqlite3.connect(store.path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        columns = db.execute("PRAGMA index_info(runs_retention)").fetchall()
+        assert [row[2] for row in columns] == ["last_seen", "first_seen", "uid"]
+        indexes = {row[1]: row[4] for row in db.execute("PRAGMA index_list(runs)")}
+        assert indexes["runs_present_listing"] == 1  # Partial index
+    assert store.list_runs(cursor=page["next_cursor"], **filters)["items"][0]["uid"] == "a"
+    store.snapshot("analytics", [record("missing")], lease)
+    assert store.list_runs(**filters)["items"][0]["uid"] == "missing"
+    assert {row["uid"] for row in store.list_runs(presence="missing")["items"]} == {"a", "b"}
+
+
+def test_eviction_counts_after_expiry_and_breaks_ties_across_namespaces(database):
+    store, clock, lease = database
+    store.retention_seconds = 10
+    store.snapshot("analytics", [record("expired")], lease)
+    clock[0] += 5
+    store.snapshot("other", [record("z", "other")], lease)
+    clock[0] += 4
+    store.snapshot("analytics", [record("a"), record("b"), record("c")], lease)
+    store.snapshot("other", [record("z", "other")], lease)
+    clock[0] += 2
+    # All four survivors were last seen together. Evict the earlier first
+    # observation (z), then the lowest UID among the remaining three.
+    store.max_rows = 2
+    store.failure("other", lease)
+    assert [row["uid"] for row in store.list_runs()["items"]] == ["c", "b"]
+
+
 def test_keyset_pagination_remains_stable_when_older_runs_are_updated(database):
     store, clock, lease = database
     for uid in ("a", "b", "c"):

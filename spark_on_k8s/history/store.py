@@ -108,6 +108,13 @@ class RunStore:
             )
             # The ordered index also covers namespace-only lookups on earlier v1 stores.
             db.execute("DROP INDEX IF EXISTS runs_namespace")
+            # Check only previously present drivers for disappearance on each snapshot.
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS runs_present_listing "
+                "ON runs(namespace, first_seen DESC, uid DESC) WHERE disappeared_at IS NULL"
+            )
+            # Both expiry and eviction use the oldest last observation first.
+            db.execute("CREATE INDEX IF NOT EXISTS runs_retention ON runs(last_seen, first_seen, uid)")
             db.execute("""CREATE TABLE IF NOT EXISTS collection (
                 namespace TEXT PRIMARY KEY, last_attempt REAL, last_success REAL,
                 successes INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, last_error TEXT
@@ -213,12 +220,16 @@ class RunStore:
 
     def _prune(self, db, now):
         db.execute("DELETE FROM runs WHERE last_seen < ?", (now - self.retention_seconds,))
-        db.execute(
-            """DELETE FROM runs WHERE uid IN (
-            SELECT uid FROM runs ORDER BY last_seen DESC,first_seen DESC,uid DESC LIMIT -1 OFFSET ?
-        )""",
-            (self.max_rows,),
-        )
+        # Count under the same write lock. Seek from the oldest end of the index
+        # instead of walking past every retained row to reach the excess.
+        excess = db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] - self.max_rows
+        if excess > 0:
+            db.execute(
+                """DELETE FROM runs WHERE uid IN (
+                    SELECT uid FROM runs ORDER BY last_seen,first_seen,uid LIMIT ?
+                )""",
+                (excess,),
+            )
 
     def failure(self, namespace: str, lease: Lease, category: str = "unexpected"):
         """Count a failed collection; ``category`` is a bounded reason, never exception text."""

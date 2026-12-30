@@ -323,6 +323,86 @@ def test_list_reports_only_helper_labeled_drivers_oldest_first_without_mutation(
     api.patch_namespaced_pod.assert_not_called()
 
 
+def test_server_status_reports_runtime_from_start_without_inferring_termination(cluster):
+    from datetime import UTC, datetime, timedelta
+
+    sdk, _, objects = cluster
+    handle = sdk.create_connect_server(config(max_runtime=120))
+    pod = objects["pod"][handle.run.driver_pod]
+    now = datetime.now(UTC)
+    pod.metadata.creation_timestamp = now - timedelta(hours=1)
+    status = sdk.connect_server_status(handle)
+    assert (status["max_runtime"], status["remaining_seconds"]) == (120, None)
+    pod.status.start_time = now - timedelta(seconds=30)
+    assert 85 <= sdk.connect_server_status(handle)["remaining_seconds"] <= 90
+    pod.status.start_time = now - timedelta(minutes=3)
+    status = sdk.connect_server_status(handle)
+    assert (status["remaining_seconds"], status["status"]) == (0, "running")
+    del objects["pod"][handle.run.driver_pod]
+    missing = sdk.connect_server_status(handle)
+    assert (missing["max_runtime"], missing["remaining_seconds"]) == (None, None)
+
+
+def test_list_follows_empty_pages_and_orders_globally_under_one_deadline(cluster, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    sdk, api, objects = cluster
+    newer = sdk.create_connect_server(config(app_name="newer"))
+    older = sdk.create_connect_server(config(app_name="older"))
+    now = datetime.now(UTC)
+    objects["pod"][older.run.driver_pod].metadata.creation_timestamp = now - timedelta(hours=2)
+    objects["pod"][newer.run.driver_pod].metadata.creation_timestamp = now - timedelta(hours=1)
+    pages = {
+        None: ([objects["pod"][newer.run.driver_pod]], "first"),
+        "first": ([], "second"),
+        "second": ([objects["pod"][older.run.driver_pod]], ""),
+    }
+    clock = [0]
+    monkeypatch.setattr("spark_on_k8s.utils.run.time.monotonic", lambda: clock[0])
+
+    def page(*, namespace, label_selector, limit, _continue, _request_timeout):
+        assert namespace == "connect-test"
+        assert label_selector == "spark-role=driver,spark-on-k8s.io/connect-server=true"
+        assert limit == 100
+        assert _request_timeout == 7 - clock[0]
+        clock[0] += 2
+        items, cursor = pages.pop(_continue)
+        return k8s.V1PodList(items=items, metadata=k8s.V1ListMeta(_continue=cursor))
+
+    api.list_namespaced_pod.side_effect = page
+    assert [row["name"] for row in sdk.list_connect_servers("connect-test", timeout=7)] == ["older", "newer"]
+    assert not pages
+
+
+@pytest.mark.parametrize("failure", ["expired", "cycle", "empty", "late"])
+def test_list_never_returns_partial_results(cluster, monkeypatch, failure):
+    sdk, api, objects = cluster
+    handle = sdk.create_connect_server(config())
+    first = k8s.V1PodList(
+        items=[objects["pod"][handle.run.driver_pod]], metadata=k8s.V1ListMeta(_continue="next")
+    )
+    clock = [0]
+    monkeypatch.setattr("spark_on_k8s.utils.run.time.monotonic", lambda: clock[0])
+
+    def page(*, _continue, **kwargs):
+        if _continue is None:
+            return first
+        if failure == "expired":
+            raise ApiException(status=410)
+        if failure == "cycle":
+            return first
+        if failure == "empty":
+            return None
+        clock[0] += 11
+        return k8s.V1PodList(items=[])
+
+    api.list_namespaced_pod.side_effect = page
+    expected = {"expired": ApiException, "late": TimeoutError}.get(failure, ConnectServerError)
+    with pytest.raises(expected):
+        sdk.list_connect_servers("connect-test")
+    assert api.list_namespaced_pod.call_count == 2
+
+
 def test_list_validates_before_requests_and_propagates_kubernetes_errors(cluster):
     sdk, api, _ = cluster
     for namespace, timeout in (("Not/A-Namespace", 10), ("spark", 0), ("spark", float("nan"))):

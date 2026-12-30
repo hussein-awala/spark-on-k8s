@@ -321,6 +321,13 @@ server is not restarted. Status reports `terminated` with `driver_reason:
 (or [`apps prune`](automation.md#prune-finished-or-orphaned-drivers)) removes them;
 see [driver lifetime limits](automation.md#limit-how-long-a-driver-can-run).
 
+The status, successful readiness and list results include `max_runtime` and
+`remaining_seconds`. Both values are in seconds. An unset limit or missing pod
+gives two `null` values. If the limit is known but the pod has no start time,
+only `remaining_seconds` is `null`. The estimate uses the local clock and excludes
+scheduling time. A zero estimate alone does not establish that the driver stopped.
+Check `driver_phase` for the observed state.
+
 Status reports observed resource presence, driver phase and the driver pod's
 Kubernetes `driver_reason` (or `null`), including missing or terminating resources.
 It also reports the driver's `created_at` time (UTC) and `age_seconds`, computed
@@ -334,6 +341,7 @@ disappeared. Destructive operations verify all recorded resource identities befo
 issuing UID-conditional deletion requests; a stale receipt cannot delete a same-name
 replacement.
 
+The readiness budget includes the final Kubernetes identity check after the query.
 A readiness timeout exits with code 5 and leaves the server running. Inspect the
 driver logs or diagnostics, repair connectivity or configuration, and retry the
 check. Do not create another server simply because a readiness check timed out.
@@ -452,7 +460,11 @@ contains `app_id`, `name`, `namespace`, `driver_pod`, `driver_uid`, `status`
 `spark_version` (from the optional `spark-version` label, usually `null`), the driver
 `image`, `created_at` and `age_seconds`. Exit codes match the other server commands.
 The SDK equivalent `client.list_connect_servers("spark")` returns the same items.
-Each call inspects one namespace. A cluster administrator can find servers in every
+Both clients follow Kubernetes pages in one namespace under a single timeout.
+An expired cursor, a timeout or a failed page fails the whole listing. Retry the
+list command to start a fresh snapshot.
+
+A cluster administrator can find servers in every
 namespace with
 `kubectl get pods --all-namespaces -l spark-role=driver,spark-on-k8s.io/connect-server=true`.
 

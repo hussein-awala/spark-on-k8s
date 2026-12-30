@@ -4,9 +4,6 @@ from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
 
-from kubernetes import client as k8s
-from urllib3.exceptions import TimeoutError as HTTPTimeoutError
-
 from spark_on_k8s.diagnostics import DiagnosticFinding, diagnostic_request, validate_target
 from spark_on_k8s.utils.run import WaitDeadline
 
@@ -73,6 +70,9 @@ def driver_rbac(namespace: str, service_account: str) -> list[dict]:
 
 def check_cluster(client, *, namespace: str, service_account: str, timeout: float = 10) -> DoctorReport:
     """Read service-account metadata and perform non-persistent self-access reviews."""
+    from kubernetes import client as k8s
+    from urllib3.exceptions import TimeoutError as HTTPTimeoutError
+
     validate_target(namespace, service_account)
     if timeout is None or timeout <= 0 or timeout > 30:
         raise ValueError("timeout must be between 0 (exclusive) and 30 seconds")

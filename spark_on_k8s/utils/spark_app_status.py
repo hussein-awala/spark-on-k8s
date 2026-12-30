@@ -68,11 +68,21 @@ def select_driver_pod(pods: list, app_id: str):
     return pods[0]
 
 
-def require_driver_uid(pod: k8s.V1Pod | k8s_async.V1Pod) -> str:
-    """Require the selected driver's identity before deleting it by name."""
+def check_observed_driver(pod: k8s.V1Pod | k8s_async.V1Pod, expected_uid: str | None) -> None:
+    """A replacement means the recorded driver disappeared, even if the name still resolves."""
+    if expected_uid is not None and getattr(pod.metadata, "uid", None) != expected_uid:
+        raise SparkAppDeletedError(
+            f"Pod {pod.metadata.name} no longer matches the recorded driver UID; its outcome is unknown"
+        )
+
+
+def require_driver_uid(pod: k8s.V1Pod | k8s_async.V1Pod, expected: str | None = None) -> str:
+    """Require the selected driver's identity before acting on it by name."""
     uid = getattr(pod.metadata, "uid", None)
     if not isinstance(uid, str) or not uid.strip():
         raise SparkAppTargetError("Deletion by application ID requires a driver UID")
+    if expected is not None and expected != uid:
+        raise SparkAppTargetError("The Spark driver has changed since it was observed")
     return uid
 
 

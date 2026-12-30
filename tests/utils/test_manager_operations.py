@@ -429,3 +429,27 @@ def test_sync_kill_reports_an_unconfirmed_or_failed_command_through_click(monkey
     session.close.assert_called_once()
     clients.client.return_value.__exit__.assert_called_once()
     api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_named_delete_carries_uid_without_an_extra_read(manager_case, force):
+    manager_case.call("delete_app", pod_name="actual-driver", expected_driver_uid="driver-uid", force=force)
+    manager_case.api.read_namespaced_pod.assert_not_called()
+    manager_case.api.list_namespaced_pod.assert_not_called()
+    manager_case.api.delete_namespaced_pod.assert_called_once()
+    options = manager_case.api.delete_namespaced_pod.call_args.kwargs["body"]
+    assert options.preconditions.uid == "driver-uid"
+    assert options.grace_period_seconds == (0 if force else None)
+    assert options.propagation_policy == "Foreground"
+
+
+@pytest.mark.parametrize(
+    "method,target", [("kill_app", {"pod_name": "actual-driver"}), ("delete_app", {"app_id": "report-123"})]
+)
+def test_actions_reject_a_changed_driver(manager_case, method, target):
+    from spark_on_k8s.utils.spark_app_status import SparkAppTargetError
+
+    with pytest.raises(SparkAppTargetError, match="driver has changed"):
+        manager_case.call(method, **target, expected_driver_uid="old-uid")
+    manager_case.execute.assert_not_called()
+    manager_case.api.delete_namespaced_pod.assert_not_called()

@@ -189,6 +189,7 @@ def snapshot_key(binding: TaskBinding) -> tuple | None:
         context.try_number,
         binding.namespace,
         binding.driver_pod,
+        binding.driver_uid,
         binding.app_id,
     )
 
@@ -209,6 +210,7 @@ def owns_task(binding: TaskBinding, application: ConsoleApplication) -> bool:
     return bool(
         binding.task_context
         and application.task_context
+        and (binding.driver_uid is None or binding.driver_uid == application.driver_uid)
         and binding.task_context.owns_same_task(application.task_context)
     )
 

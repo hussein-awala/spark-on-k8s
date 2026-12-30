@@ -180,6 +180,11 @@ Check the last successful fetch time and polling state before acting on a driver
 Open application details to confirm a stop or delete action. Completed applications
 from the configured history server appear as archive entries without live-driver actions.
 
+If multiple loaded drivers share an application ID, the console lists each
+driver separately. Check the pod name in the details and choose **View this run**
+when a UID is available. The console hides logs, Spark UI, history, stop and
+delete controls for that ID, even when a filter shows only one matching row.
+
 The time beneath **Created** measures driver execution, starting when the driver
 container starts. Open the application for start and finish timestamps. Running
 durations use the browser clock between observations. They can look stale if
@@ -197,13 +202,19 @@ Only configured pages appear in the sidebar.
 In the standalone console, choose **View this run** from a successful submission
 or a live application's details. Bookmark the resulting page to follow the same
 driver. The URL includes the namespace, application ID, pod name and pod UID.
-Share it only with people allowed to see those identifiers.
+Choose **Copy run link** to share those identifiers with another authorized
+reader. **Download receipt** saves the same identity as a version 1 JSON file
+for the [run commands](automation.md#observe-a-saved-run). These controls
+appear only after the driver matches the link.
 
 The page checks a single pod, even if the driver lies beyond the first page of
 the application list. It displays status, execution times and diagnostics.
 Choose **Resources and executors** for a resource snapshot. Automatic status
 checks pause in a hidden tab and stop on completion or a failed identity check.
-**Refresh** retries the lookup. A missing driver leaves the result unknown.
+With automatic refresh enabled, network interruptions, throttling and server
+errors trigger up to three retries at one, two and four times the refresh
+interval. The page hides the previous data until verification succeeds.
+**Refresh** retries immediately. A missing driver leaves the result unknown.
 If the name now identifies a different pod, the page withholds its data.
 
 Run links are read-only. To stop or delete a driver, open **Applications**,
@@ -213,10 +224,14 @@ refresh the application snapshot before deciding whether to act.
 
 ### Read driver logs
 
-The driver-log view supports search, a configurable tail and frozen reading while
-new lines arrive. Its live buffer retains the most recent 10,000 lines. Download
-exports that buffered text; it is not a complete historical log archive. The excerpt
-preview lets you review and edit bounded text before copying or sharing it.
+Use **Initial lines** to choose how much driver output to request on connection.
+Even with **All available**, the browser retains the latest 10,000 lines and
+updates changed blocks as output arrives. Search covers the entire reading view.
+**Pause auto-scroll** holds the scroll position while older lines can still be
+discarded. Choose **Freeze reading view** to keep those lines available for
+search and **Copy visible** as the live buffer changes. **Download live buffer**
+exports all currently buffered lines, even during a search or a freeze. The
+excerpt preview lets you review and edit bounded text before sharing it.
 Connection failures appear separately from log text, and a history-server outage
 leaves live applications available. JavaScript and CSS are packaged with the Python
 distribution; no CDN is needed.

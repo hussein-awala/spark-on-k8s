@@ -39,6 +39,7 @@ class SparkOnK8STrigger(BaseTrigger):
         self,
         *,
         driver_pod_name: str,
+        driver_uid: str | None = None,
         namespace: str = "default",
         kubernetes_conn_id: str = "kubernetes_default",
         poll_interval: int = 10,
@@ -46,6 +47,7 @@ class SparkOnK8STrigger(BaseTrigger):
     ):
         super().__init__()
         self.driver_pod_name = driver_pod_name
+        self.driver_uid = driver_uid
         self.namespace = namespace
         self.kubernetes_conn_id = kubernetes_conn_id
         self.poll_interval = poll_interval
@@ -56,6 +58,7 @@ class SparkOnK8STrigger(BaseTrigger):
             "spark_on_k8s.airflow.triggers.SparkOnK8STrigger",
             {
                 "driver_pod_name": self.driver_pod_name,
+                "driver_uid": self.driver_uid,
                 "namespace": self.namespace,
                 "kubernetes_conn_id": self.kubernetes_conn_id,
                 "poll_interval": self.poll_interval,
@@ -67,6 +70,11 @@ class SparkOnK8STrigger(BaseTrigger):
         from spark_on_k8s.utils.async_app_manager import AsyncSparkAppManager, SparkAppStartupTimeoutError
         from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
 
+        identity = {"namespace": self.namespace, "pod_name": self.driver_pod_name}
+        target = identity.copy()
+        if self.driver_uid is not None:
+            identity["driver_uid"] = self.driver_uid
+            target["expected_driver_uid"] = self.driver_uid
         try:
             k8s_client_manager = _AirflowKubernetesAsyncClientManager(
                 kubernetes_conn_id=self.kubernetes_conn_id,
@@ -75,49 +83,19 @@ class SparkOnK8STrigger(BaseTrigger):
                 k8s_client_manager=k8s_client_manager,
             )
             status = await async_spark_app_manager.wait_for_app(
-                namespace=self.namespace,
-                pod_name=self.driver_pod_name,
+                **target,
                 poll_interval=self.poll_interval,
                 startup_deadline=self.startup_deadline,
             )
             if not isinstance(status, SparkAppStatus):
                 # Only a manager that reports no final status needs this read; another read could only fail.
-                status = await async_spark_app_manager.app_status(
-                    namespace=self.namespace,
-                    pod_name=self.driver_pod_name,
-                )
-            yield TriggerEvent(
-                {
-                    "namespace": self.namespace,
-                    "pod_name": self.driver_pod_name,
-                    "status": status,
-                }
-            )
+                status = await async_spark_app_manager.app_status(**target)
+            yield TriggerEvent({**identity, "status": status})
         except SparkAppDeletedError as e:
-            yield TriggerEvent(
-                {
-                    "namespace": self.namespace,
-                    "pod_name": self.driver_pod_name,
-                    "status": "deleted",
-                    "error": str(e),
-                }
-            )
+            yield TriggerEvent({**identity, "status": "deleted", "error": str(e)})
         except SparkAppStartupTimeoutError as e:
-            yield TriggerEvent(
-                {
-                    "namespace": self.namespace,
-                    "pod_name": self.driver_pod_name,
-                    "status": "startup_timeout",
-                    "error": str(e),
-                }
-            )
+            yield TriggerEvent({**identity, "status": "startup_timeout", "error": str(e)})
         except Exception as e:
             yield TriggerEvent(
-                {
-                    "namespace": self.namespace,
-                    "pod_name": self.driver_pod_name,
-                    "status": "error",
-                    "error": str(e),
-                    "stacktrace": traceback.format_exc(),
-                }
+                {**identity, "status": "error", "error": str(e), "stacktrace": traceback.format_exc()}
             )

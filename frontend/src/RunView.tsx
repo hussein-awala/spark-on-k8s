@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { DriverDetails, StatusBadge } from "./Applications";
-import { checkResponse, ConsoleRequestError, consolePath } from "./client";
+import {
+  checkResponse,
+  ConsoleRequestError,
+  consolePath,
+  runPath,
+} from "./client";
 import { Diagnostics } from "./Diagnostics";
 import { Icon } from "./icons";
 import { Resources } from "./Resources";
+import { RunReceipt } from "./RunReceipt";
 import { SnapshotAge } from "./SnapshotAge";
 import type {
   ConsoleApplication,
@@ -23,10 +29,11 @@ function useDriver(basePath: string, run: RunIdentity, interval: number) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let timer: number | undefined;
+    let retries = 0;
     const controller = new AbortController();
     async function fetchDriver() {
       setLoading(true);
-      let poll = false;
+      let delay = 0;
       try {
         const response = await checkResponse(
           await fetch(
@@ -63,20 +70,32 @@ function useDriver(basePath: string, run: RunIdentity, interval: number) {
         }
         setError("");
         setSnapshot({ app, at: new Date() });
-        poll = !["Succeeded", "Failed"].includes(app.status);
+        retries = 0;
+        if (!["Succeeded", "Failed"].includes(app.status)) delay = interval;
       } catch (failure) {
         if (controller.signal.aborted) return;
         setSnapshot(undefined);
-        setError(
-          failure instanceof ConsoleRequestError && failure.status === 404
-            ? "The driver was not found. Its final status is unknown."
-            : "Unable to verify this driver. Check access and refresh to try again.",
-        );
+        const status =
+          failure instanceof ConsoleRequestError ? failure.status : null;
+        const transient =
+          status === 429 ||
+          (status !== null && status >= 500) ||
+          failure instanceof TypeError ||
+          (failure instanceof DOMException && failure.name === "TimeoutError");
+        if (transient && interval > 0 && retries < 3) {
+          delay = interval * 2 ** retries++;
+          setError(`Unable to verify this driver. Retrying in ${delay}s.`);
+        } else {
+          setError(
+            status === 404
+              ? "The driver was not found. Its final status is unknown."
+              : "Unable to verify this driver. Check access and refresh to try again.",
+          );
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
-          if (poll && interval > 0)
-            timer = window.setTimeout(schedule, interval * 1000);
+          if (delay > 0) timer = window.setTimeout(schedule, delay * 1000);
         }
       }
     }
@@ -88,7 +107,7 @@ function useDriver(basePath: string, run: RunIdentity, interval: number) {
         });
       else void fetchDriver();
     }
-    void fetchDriver();
+    schedule();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
@@ -115,7 +134,46 @@ export function RunView({
     config.embedded
   )
     return <p role="alert">This run link is incomplete.</p>;
-  return <RunContent config={config} run={config.run} transport={transport} />;
+  return (
+    <RunContent
+      key={runPath(config, config.run)}
+      config={config}
+      run={config.run}
+      transport={transport}
+    />
+  );
+}
+
+function RunActions({
+  config,
+  run,
+}: {
+  config: ConsoleConfig;
+  run: RunIdentity;
+}) {
+  const [feedback, setFeedback] = useState("");
+  async function copyLink() {
+    const link = new URL(runPath(config, run), window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(link);
+      setFeedback("Run link copied.");
+    } catch {
+      setFeedback(
+        "Copy unavailable. Bookmark this page or download the receipt.",
+      );
+    }
+  }
+  return (
+    <div className="run-actions">
+      <button className="button button-secondary" onClick={copyLink}>
+        <Icon name="copy" /> Copy run link
+      </button>
+      <RunReceipt run={run} />
+      <span className="muted" role="status">
+        {feedback}
+      </span>
+    </div>
+  );
 }
 
 function RunContent({
@@ -171,6 +229,7 @@ function RunContent({
                   : "Auto-refresh is off."}
             </span>
           </div>
+          <RunActions config={config} run={run} />
           <DriverDetails selected={app} />
           <Resources config={config} app={app} />
           <Diagnostics key={app.status} app={app} transport={transport} />

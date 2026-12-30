@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { consolePath, errorMessage } from "./client";
 import { LogExcerpt, downloadText } from "./LogExcerpt";
 import { Icon } from "./icons";
@@ -10,6 +17,55 @@ interface LogLine {
   number: number;
   text: string;
 }
+
+// Group by original line number so eviction and filtering don't shift every
+// block. The browser only needs to lay out text in changed blocks each frame.
+const BLOCK_SIZE = 128;
+function logColumns(lines: LogLine[]) {
+  const blocks: { id: number; lines: LogLine[] }[] = [];
+  for (const line of lines) {
+    const id = Math.floor((line.number - 1) / BLOCK_SIZE);
+    const block = blocks.at(-1);
+    if (block?.id === id) block.lines.push(line);
+    else blocks.push({ id, lines: [line] });
+  }
+  const column = (numbers: boolean) =>
+    blocks.map((block, index) => (
+      <LogBlock
+        key={block.id}
+        lines={block.lines}
+        last={index === blocks.length - 1}
+        numbers={numbers}
+      />
+    ));
+  return { numbers: column(true), text: column(false) };
+}
+
+function logText(lines: LogLine[]) {
+  return lines.map((line) => line.text).join("\n");
+}
+
+const LogBlock = memo(
+  function LogBlock({
+    lines,
+    numbers,
+    last,
+  }: {
+    lines: LogLine[];
+    numbers: boolean;
+    last: boolean;
+  }) {
+    const text = numbers
+      ? lines.map((line) => line.number).join("\n")
+      : logText(lines);
+    return <span>{last ? text : text + "\n"}</span>;
+  },
+  (previous, next) =>
+    previous.numbers === next.numbers &&
+    previous.last === next.last &&
+    previous.lines.length === next.lines.length &&
+    previous.lines.every((line, i) => line === next.lines[i]),
+);
 
 export function Logs({
   config,
@@ -169,11 +225,7 @@ export function Logs({
     const visible = needle
       ? readingLines.filter((line) => line.text.toLowerCase().includes(needle))
       : readingLines;
-    return {
-      visible,
-      text: visible.map((line) => line.text).join("\n"),
-      numbers: visible.map((line) => line.number).join("\n"),
-    };
+    return { visible, ...logColumns(visible) };
   }, [readingLines, query]);
   // A layout effect, so the viewport is at the end before any scroll event is
   // handled. A later effect lets the event of an earlier automatic scroll see
@@ -181,11 +233,11 @@ export function Logs({
   useLayoutEffect(() => {
     if (follow && !frozen && viewport.current)
       viewport.current.scrollTop = viewport.current.scrollHeight;
-  }, [visible, follow, frozen]);
+  }, [visible, follow, frozen, wrap]);
 
   async function copyLogs() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(logText(visible));
       setFeedback(
         `${visible.length.toLocaleString()} visible log lines copied.`,
       );
@@ -198,7 +250,7 @@ export function Logs({
 
   function downloadLogs() {
     downloadText(
-      lines.map((line) => line.text).join("\n"),
+      logText(lines),
       `${appId.replace(/[^a-zA-Z0-9_.-]/g, "_") || "application"}.log`,
     );
   }
@@ -318,7 +370,7 @@ export function Logs({
           <button
             className="button button-secondary"
             disabled={!visible.length}
-            onClick={() => setExcerpt(text)}
+            onClick={() => setExcerpt(logText(visible))}
           >
             Prepare excerpt
           </button>

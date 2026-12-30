@@ -997,6 +997,7 @@
   min-height: 380px;
   height: min(58vh, 700px);
   overflow: auto;
+  overflow-anchor: none;
   outline-offset: -3px;
   scrollbar-color: #526148 #252c22;
 }
@@ -1013,6 +1014,9 @@
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   margin: 0;
   tab-size: 4;
+}
+.spark-console .log-content pre > span {
+  display: block;
 }
 .spark-console .log-numbers {
   color: #95a58a;

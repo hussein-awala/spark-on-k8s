@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import re
 import time
 from collections import ChainMap
@@ -154,6 +153,7 @@ class SparkOnK8SOperator(BaseOperator):
     XCOM_FAILURE_DIAGNOSIS = "spark_failure_diagnosis"
 
     _driver_pod_name: str | None = None
+    _driver_uid: str | None = None
     _spark_app_id: str | None = None
     _driver_log_streamed: bool = False
 
@@ -352,24 +352,44 @@ class SparkOnK8SOperator(BaseOperator):
         context["ti"].xcom_push(key=self._XCOM_DRIVER_POD_NAMESPACE, value=self.namespace)
         context["ti"].xcom_push(key=self._XCOM_DRIVER_POD_NAME, value=self._driver_pod_name)
 
-    def _restore_console_metadata(self, context: Context):
+    def _recorded_driver(self, context: Context, pod_name: str) -> tuple[str | None, str | None]:
         from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
 
+        metadata = context["ti"].xcom_pull(
+            key=CONSOLE_XCOM_KEY, task_ids=self.task_id, map_indexes=context["ti"].map_index
+        )
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("version") != 1
+            or metadata.get("namespace") != self.namespace
+            or metadata.get("driver_pod") != pod_name
+        ):
+            return None, None
+        uid = metadata.get("driver_uid")
+        if uid is not None and (not isinstance(uid, str) or not uid.strip()):
+            raise AirflowException("Invalid recorded Spark driver UID")
+        app_id = metadata.get("app_id")
+        return app_id if isinstance(app_id, str) else None, uid
+
+    def _restore_console_metadata(self, context: Context):
+        # The trigger carries its own UID even when no XCom can be read on resumption.
         if not context.get("ti"):
             return
-        # Legacy tasks have no console record. Their existing links remain available.
-        with contextlib.suppress(Exception):
-            metadata = context["ti"].xcom_pull(
-                key=CONSOLE_XCOM_KEY, task_ids=self.task_id, map_indexes=context["ti"].map_index
-            )
-            if (
-                isinstance(metadata, dict)
-                and metadata.get("version") == 1
-                and metadata.get("namespace") == self.namespace
-                and metadata.get("driver_pod") == self._driver_pod_name
-                and isinstance(metadata.get("app_id"), str)
-            ):
-                self._spark_app_id = metadata["app_id"]
+        try:
+            app_id, uid = self._recorded_driver(context, self._driver_pod_name)
+        except Exception:
+            return
+        if uid is not None and uid != self._driver_uid:
+            self._reset_driver_state()
+            raise AirflowException("The trigger and task record disagree on the Spark driver UID")
+        if app_id:
+            self._spark_app_id = app_id
+
+    def _driver_target(self) -> dict[str, str]:
+        target = {"namespace": self.namespace, "pod_name": self._driver_pod_name}
+        if self._driver_uid is not None:
+            target["expected_driver_uid"] = self._driver_uid
+        return target
 
     def _persist_console_metadata(self, context: Context):
         from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
@@ -383,6 +403,7 @@ class SparkOnK8SOperator(BaseOperator):
                 "driver_pod": self._driver_pod_name,
                 "try_number": try_number if isinstance(try_number, int) else 1,
                 "service_url": self.spark_on_k8s_service_url,
+                **({"driver_uid": self._driver_uid} if self._driver_uid else {}),
                 **({"app_id": self._spark_app_id} if self._spark_app_id else {}),
             },
         )
@@ -426,8 +447,15 @@ class SparkOnK8SOperator(BaseOperator):
         if not xcom_driver_pod_name:
             return False
         try:
+            app_id, uid = self._recorded_driver(context, xcom_driver_pod_name)
+        except Exception as error:
+            raise AirflowException(
+                "Cannot read the recorded Spark driver identity; refusing to submit another application."
+            ) from error
+        try:
             app_status = spark_app_manager.app_status(
                 namespace=xcom_driver_namespace,
+                expected_driver_uid=uid,
                 pod_name=xcom_driver_pod_name,
             )
         except ApiException as error:
@@ -449,7 +477,8 @@ class SparkOnK8SOperator(BaseOperator):
             app_status == SparkAppStatus.Succeeded and self.reattach_succeeded
         ):
             self._driver_pod_name = xcom_driver_pod_name
-            self._restore_console_metadata(context)
+            self._driver_uid = uid
+            self._spark_app_id = app_id
             self.log.info(
                 "Reattaching to Spark driver %s/%s (%s)", self.namespace, xcom_driver_pod_name, app_status
             )
@@ -576,6 +605,7 @@ class SparkOnK8SOperator(BaseOperator):
         if candidates:
             status, pod = candidates[0]
             self._driver_pod_name = pod.metadata.name
+            self._driver_uid = pod.metadata.uid
             self._spark_app_id = (pod.metadata.labels or {}).get("spark-app-id")
             self.log.info(
                 "Reattaching to Spark driver %s/%s (%s) found by its task-key label",
@@ -688,10 +718,12 @@ class SparkOnK8SOperator(BaseOperator):
             **submit_app_kwargs,
         )
         self._spark_app_id = spark_client.last_submitted_app_id
+        if spark_client.last_submitted_run is not None:
+            self._driver_uid = spark_client.last_submitted_run.driver_uid
 
     def _delete_driver(self, spark_app_manager: SparkAppManager) -> None:
         try:
-            spark_app_manager.delete_app(namespace=self.namespace, pod_name=self._driver_pod_name)
+            spark_app_manager.delete_app(**self._driver_target())
         except ApiException as delete_error:
             if delete_error.status != 404:
                 raise
@@ -731,8 +763,7 @@ class SparkOnK8SOperator(BaseOperator):
             summary = log_failure_postmortem(
                 self.log,
                 spark_app_manager.k8s_client_manager,
-                namespace=self.namespace,
-                pod_name=self._driver_pod_name,
+                **self._driver_target(),
                 status=status,
                 diagnose=self.failure_diagnostics,
                 log_tail_lines=tail_lines,
@@ -750,6 +781,7 @@ class SparkOnK8SOperator(BaseOperator):
     def _reset_driver_state(self) -> None:
         """Forget the previous attempt before validation or lookup can fail."""
         self._driver_pod_name = None
+        self._driver_uid = None
         self._spark_app_id = None
         self._driver_log_streamed = False
 
@@ -782,6 +814,7 @@ class SparkOnK8SOperator(BaseOperator):
             self.defer(
                 trigger=SparkOnK8STrigger(
                     driver_pod_name=self._driver_pod_name,
+                    driver_uid=self._driver_uid,
                     namespace=self.namespace,
                     kubernetes_conn_id=self.kubernetes_conn_id,
                     poll_interval=self.poll_interval,
@@ -792,22 +825,19 @@ class SparkOnK8SOperator(BaseOperator):
         try:
             if self.app_waiter == AppWaiter.WAIT:
                 app_status = spark_app_manager.wait_for_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
+                    **self._driver_target(),
                     poll_interval=self.poll_interval,
                     startup_timeout=self.startup_timeout,
                 )
             else:  # AppWaiter.LOG
                 self._driver_log_streamed = True
                 spark_app_manager.stream_logs(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
+                    **self._driver_target(),
                     startup_timeout=self.startup_timeout,
                 )
                 # wait for termination status
                 app_status = spark_app_manager.wait_for_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
+                    **self._driver_target(),
                     poll_interval=1,
                 )
         except SparkAppDeletedError as error:
@@ -825,10 +855,7 @@ class SparkOnK8SOperator(BaseOperator):
             raise failure from None
         # As in the trigger, read again only for managers that did not return the final status.
         if not isinstance(app_status, SparkAppStatus):
-            app_status = spark_app_manager.app_status(
-                namespace=self.namespace,
-                pod_name=self._driver_pod_name,
-            )
+            app_status = spark_app_manager.app_status(**self._driver_target())
         self._persist_spark_history_ui_link(context)
         if app_status == SparkAppStatus.Succeeded:
             self._clean_up_after_success(spark_app_manager, app_status)
@@ -858,16 +885,25 @@ class SparkOnK8SOperator(BaseOperator):
             or not all(
                 isinstance(event.get(key), str) and event[key].strip() for key in ("namespace", "pod_name")
             )
+            or (
+                "driver_uid" in event
+                and not (isinstance(event["driver_uid"], str) and event["driver_uid"].strip())
+            )
             or (event["status"] in ("deleted", "error") and not isinstance(event.get("error"), str))
             or (event["status"] == "error" and not isinstance(event.get("stacktrace"), str))
         ):
             self._reset_driver_state()
             raise AirflowException("Invalid SparkOnK8STrigger event, leaving the driver untouched")
         # A resumed task may still have the full ID for this driver if its XCom is unavailable.
-        if (self.namespace, self._driver_pod_name) != (event["namespace"], event["pod_name"]):
+        if (self.namespace, self._driver_pod_name, self._driver_uid) != (
+            event["namespace"],
+            event["pod_name"],
+            event.get("driver_uid"),
+        ):
             self._reset_driver_state()
         self.namespace = event["namespace"]
         self._driver_pod_name = event["pod_name"]
+        self._driver_uid = event.get("driver_uid")
         self._restore_console_metadata(context)
         k8s_client_manager = _AirflowKubernetesClientManager(
             kubernetes_conn_id=self.kubernetes_conn_id,
@@ -891,10 +927,7 @@ class SparkOnK8SOperator(BaseOperator):
         if self.app_waiter == AppWaiter.LOG and event["status"] != "error":
             self._driver_log_streamed = True
             try:
-                spark_app_manager.stream_logs(
-                    namespace=event["namespace"],
-                    pod_name=event["pod_name"],
-                )
+                spark_app_manager.stream_logs(**self._driver_target())
             except Exception as replay_error:
                 # The trigger already reported the outcome: a failed replay must not replace it or
                 # skip cleanup. The postmortem may still read the driver's last lines.
@@ -953,10 +986,7 @@ class SparkOnK8SOperator(BaseOperator):
                 self._delete_driver(spark_app_manager)
             elif self.on_kill_action == OnKillAction.KILL:
                 self.log.info("Killing Spark application...")
-                spark_app_manager.kill_app(
-                    namespace=self.namespace,
-                    pod_name=self._driver_pod_name,
-                )
+                spark_app_manager.kill_app(**self._driver_target())
             else:
                 raise AirflowException(f"Invalid on_kill_action: {self.on_kill_action}")
 

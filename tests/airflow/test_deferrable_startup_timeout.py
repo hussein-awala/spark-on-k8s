@@ -128,3 +128,40 @@ def test_network_timeout_remains_an_error_event():
     assert len(events) == 1
     assert events[0]["status"] == "error"
     assert events[0]["error"] == "network request timed out"
+
+
+def test_timeout_does_not_read_replacement_logs_or_retry_an_unconditional_delete():
+    from airflow.exceptions import AirflowException
+    from kubernetes import client as k8s
+    from spark_on_k8s.airflow.operators import SparkOnK8SOperator
+
+    operator = SparkOnK8SOperator(
+        task_id="replaced_driver",
+        image="spark:test",
+        app_path="local:///app.py",
+        deferrable=True,
+    )
+    api = mock.Mock()
+    api.read_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name="driver", uid="replacement")
+    )
+    conflict = k8s.ApiException(status=409)
+    api.delete_namespaced_pod.side_effect = conflict
+    event = {
+        "namespace": "spark",
+        "pod_name": "driver",
+        "driver_uid": "original",
+        "status": "startup_timeout",
+    }
+    with (
+        mock.patch("spark_on_k8s.airflow.operators._AirflowKubernetesClientManager", mock.MagicMock()),
+        mock.patch("kubernetes.client.CoreV1Api", return_value=api),
+        mock.patch("spark_on_k8s.airflow.postmortem.collect_diagnosis") as diagnose,
+        pytest.raises(AirflowException, match="startup timeout exceeded") as failure,
+    ):
+        operator.execute_complete({}, event)
+    assert failure.value.__cause__ is conflict
+    diagnose.assert_not_called()
+    api.read_namespaced_pod_log.assert_not_called()
+    api.delete_namespaced_pod.assert_called_once()
+    assert api.delete_namespaced_pod.call_args.kwargs["body"].preconditions.uid == "original"

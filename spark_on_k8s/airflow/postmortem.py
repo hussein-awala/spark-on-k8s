@@ -9,7 +9,7 @@ from kubernetes import client as k8s
 
 from spark_on_k8s.diagnostics import _redact_credentials, collect_diagnosis
 from spark_on_k8s.utils.run import WaitDeadline
-from spark_on_k8s.utils.spark_app_status import driver_container_name
+from spark_on_k8s.utils.spark_app_status import check_observed_driver, driver_container_name
 
 if TYPE_CHECKING:
     from spark_on_k8s.diagnostics import Diagnosis
@@ -50,6 +50,7 @@ def log_failure_postmortem(
     diagnose: bool,
     log_tail_lines: int,
     timeout: float = POSTMORTEM_TIMEOUT,
+    expected_driver_uid: str | None = None,
 ) -> dict[str, Any] | None:
     """Log a bounded diagnosis and the driver's last log lines, before the driver is deleted.
 
@@ -63,6 +64,7 @@ def log_failure_postmortem(
     with k8s_client_manager.client() as client:
         api = k8s.CoreV1Api(client)
         driver = api.read_namespaced_pod(namespace=namespace, name=pod_name, **deadline.request_options())
+        check_observed_driver(driver, expected_driver_uid)
         log.warning(
             "Spark failure postmortem for %s/%s, which %s:",
             namespace,

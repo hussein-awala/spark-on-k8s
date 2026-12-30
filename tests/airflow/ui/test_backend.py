@@ -1210,3 +1210,22 @@ def test_failed_driver_lookup_is_retried_by_the_next_request(harness):
         del h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"]
         assert h.client.get("/api/application", params=QUERY).status_code == 200
         assert driver_lookups(h) == 2
+
+
+def test_snapshot_rechecks_driver_when_only_the_recorded_uid_changes(harness):
+    import httpx
+
+    with harness(writes=True, snapshot_ttl=60) as h:
+        h.binding.driver_uid = "original"
+        lookup = f"/service/webserver/api/apps/spark/pods/{POD}"
+        h.responses[lookup] = httpx.Response(200, json={**APPLICATION, "driver_uid": "original"})
+        assert h.client.get("/api/application", params=QUERY).status_code == 200
+        h.binding.driver_uid = "different"
+        assert h.client.get("/api/application", params=QUERY).status_code == 409
+        response = h.client.delete(
+            "/api/application",
+            params=QUERY,
+            headers={"Origin": "https://airflow.example", "X-Spark-On-K8s-Action": "true"},
+        )
+        assert response.status_code == 409
+        assert [r.method for r in h.requests] == ["GET", "GET", "GET"]

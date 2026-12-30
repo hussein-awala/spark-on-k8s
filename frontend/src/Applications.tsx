@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type ApplicationRow,
   appHistoryPath,
   appLogsPath,
   appUIPath,
@@ -30,7 +31,7 @@ const names = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 
-function sortApplications(apps: ConsoleApplication[], order: string) {
+function sortApplications(apps: ApplicationRow[], order: string) {
   if (order === "default") return apps;
   if (order === "name-asc" || order === "name-desc") {
     const direction = order === "name-asc" ? 1 : -1;
@@ -80,11 +81,12 @@ function AppLinks({
   transport,
   onOpenLogs,
 }: {
-  app: ConsoleApplication;
+  app: ApplicationRow;
   config: ConsoleConfig;
   transport: ConsoleTransport;
   onOpenLogs: (app: ConsoleApplication) => void;
 }) {
+  if (app.sharedId) return null;
   const uiUrl = transport.sparkUiUrl
     ? transport.sparkUiUrl(app)
     : appUIPath(config, app);
@@ -202,7 +204,7 @@ export function Applications({
   );
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [historyUpdatedAt, setHistoryUpdatedAt] = useState<Date | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
     app: ConsoleApplication;
     action: "kill" | "delete";
@@ -264,14 +266,9 @@ export function Applications({
         if (!append && !nextCursor && version)
           setWatchSnapshot({ items, version, signal: controller.signal });
         setLive((previous) => {
-          const result = [
-            ...new Map(
-              (append ? [...previous, ...items] : items).map((app) => [
-                app.app_id,
-                app,
-              ]),
-            ).values(),
-          ];
+          // Keep the original page count for refresh. mergeApplications
+          // resolves repeated rows before applying filters or sorting.
+          const result = append ? [...previous, ...items] : items;
           loadedCount.current = result.length;
           return result;
         });
@@ -335,7 +332,7 @@ export function Applications({
     loadedCount.current = 0;
     setLive([]);
     setCursor(null);
-    setSelectedId(null);
+    setSelectedKey(null);
     setUpdatedAt(null);
     setInitialLoading(true);
     void loadApps();
@@ -356,12 +353,12 @@ export function Applications({
     config,
     snapshot: watchSnapshot,
     enabled: refreshInterval > 0 && !refreshEnded,
-    paused: Boolean(selectedId || confirmation),
+    paused: Boolean(selectedKey || confirmation),
     reload: loadApps,
     invalidate() {
       setWatchSnapshot(null);
       setSnapshotCurrent(false);
-      if (selectedId || confirmation)
+      if (selectedKey || confirmation)
         setLoadError({ message: "The live snapshot is out of date." });
     },
     publish(items) {
@@ -372,7 +369,7 @@ export function Applications({
   });
 
   useEffect(() => {
-    if (!refreshInterval || selectedId || confirmation || refreshEnded) return;
+    if (!refreshInterval || selectedKey || confirmation || refreshEnded) return;
     const timer = window.setInterval(() => {
       if (!document.hidden && !busy.current) {
         if (!watching.current) void loadApps();
@@ -386,7 +383,7 @@ export function Applications({
     refreshInterval,
     loadApps,
     loadHistory,
-    selectedId,
+    selectedKey,
     confirmation,
     refreshEnded,
     watching,
@@ -420,24 +417,24 @@ export function Applications({
           )),
     );
   }, [ordered, query, statusFilter]);
-  const selected = apps.find((app) => app.app_id === selectedId);
+  const selected = apps.find((app) => app.rowKey === selectedKey);
   useEffect(() => {
     // A selection that a completed refresh no longer lists would otherwise keep
     // auto-refresh paused with no visible dialog, then reopen if the app returns.
     if (
       selected ||
-      !selectedId ||
+      !selectedKey ||
       initialLoading ||
       refreshing ||
       historyLoading
     )
       return;
-    setSelectedId(null);
+    setSelectedKey(null);
     container.current?.querySelector<HTMLElement>("h1")?.focus();
     setFeedback(
       "The selected application is no longer listed. Its details were closed.",
     );
-  }, [selectedId, selected, initialLoading, refreshing, historyLoading]);
+  }, [selectedKey, selected, initialLoading, refreshing, historyLoading]);
   const counts = useMemo(() => {
     const totals = new Map<string, number>();
     for (const { status } of apps)
@@ -482,7 +479,7 @@ export function Applications({
           : `Deletion requested for ${app.name || app.app_id}.`,
       );
       setConfirmation(null);
-      if (action === "delete") setSelectedId(null);
+      if (action === "delete") setSelectedKey(null);
       void loadApps();
     } catch (failure) {
       if (
@@ -849,11 +846,11 @@ export function Applications({
               </thead>
               <tbody>
                 {filtered.map((app) => (
-                  <tr key={app.app_id}>
+                  <tr key={app.rowKey}>
                     <td>
                       <button
                         className="application-name"
-                        onClick={() => setSelectedId(app.app_id)}
+                        onClick={() => setSelectedKey(app.rowKey)}
                       >
                         {app.name || app.app_id}
                       </button>
@@ -861,6 +858,11 @@ export function Applications({
                         <span className="mono" title={app.app_id}>
                           {app.app_id}
                         </span>
+                        {app.sharedId && app.driver_pod && (
+                          <span className="mono" title={app.driver_pod}>
+                            {app.driver_pod}
+                          </span>
+                        )}
                         {app.source === "history" && (
                           <span className="archive-label">
                             {config.embedded
@@ -906,6 +908,9 @@ export function Applications({
                       </span>
                     </td>
                     <td>
+                      {app.sharedId && (
+                        <span className="muted">Shared application ID</span>
+                      )}
                       <AppLinks
                         app={app}
                         config={config}
@@ -917,7 +922,7 @@ export function Applications({
                       <button
                         className="icon-button"
                         aria-label={`View details for ${app.name || app.app_id}`}
-                        onClick={() => setSelectedId(app.app_id)}
+                        onClick={() => setSelectedKey(app.rowKey)}
                       >
                         <Icon name="arrow" />
                       </button>
@@ -959,7 +964,7 @@ export function Applications({
       {selected && !confirmation && (
         <Dialog
           title={selected.name || selected.app_id}
-          onClose={() => setSelectedId(null)}
+          onClose={() => setSelectedKey(null)}
         >
           <div className="detail-summary">
             <StatusBadge status={selected.status} />
@@ -998,6 +1003,12 @@ export function Applications({
           {(selected.source === "history" ? historyError : error) && (
             <p role="alert">
               Snapshot refresh failed. Previous application data is still shown.
+            </p>
+          )}
+          {selected.sharedId && (
+            <p className="notice notice-warning" role="status">
+              Multiple drivers share this application ID. Logs, Spark UI,
+              history, Stop and Delete need a unique ID.
             </p>
           )}
           <DriverDetails selected={selected} />

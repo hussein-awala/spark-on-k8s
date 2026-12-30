@@ -102,3 +102,20 @@ def test_waiter_reports_an_unknown_outcome_when_app_id_disappears(status_manager
         status_manager.call("wait_for_app", app_id="deleted-app", poll_interval=0)
 
     assert status_manager.api.list_namespaced_pod.call_count == len(responses)
+
+
+@pytest.mark.parametrize("final_uid", ["original", "replacement", None])
+def test_wait_verifies_the_original_uid_on_every_poll(status_manager, final_uid):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    status_manager.api.read_namespaced_pod.side_effect = [
+        SimpleNamespace(metadata=SimpleNamespace(name="driver", uid=uid), status=SimpleNamespace(phase=phase))
+        for uid, phase in [("original", "Running"), (final_uid, "Succeeded")]
+    ]
+    target = {"pod_name": "driver", "expected_driver_uid": "original", "poll_interval": 0}
+    if final_uid == "original":
+        assert status_manager.call("wait_for_app", **target) == SparkAppStatus.Succeeded
+    else:
+        with pytest.raises(SparkAppDeletedError, match="outcome is unknown"):
+            status_manager.call("wait_for_app", **target)
+    assert status_manager.api.read_namespaced_pod.call_count == 2

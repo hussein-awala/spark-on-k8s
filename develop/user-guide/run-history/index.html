@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c2ff7fee1731623785897a12dbc9f487d56dcebf">
+    <meta name="documentation-source" content="c03ac97e712058c25ba3b4b19b770d4a85dabd38">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c2ff7fee1731623785897a12dbc9f487d56dcebf"><code>c2ff7fee1731</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c03ac97e712058c25ba3b4b19b770d4a85dabd38"><code>c03ac97e7120</code></a>.
   
 
           </div>
@@ -6185,6 +6185,14 @@ against the recorded UID. It cannot change a driver or revive an old run.
 The record stays available if that check fails.
 A run first recorded before the start date is excluded even if it was still running that day.
 <strong>Reset filters</strong> clears the search, dates, status and observation filters within the current namespace.</p>
+<p>To compare two snapshots, choose <strong>Pin</strong> on one run and <strong>Compare</strong> on another.
+For example, pin a successful run, filter for failures, and select a later run to
+check for a change in Spark version or driver image. <strong>Differences only</strong> hides
+matching fields. The two pod UIDs identify the runs even when their names match.
+The pinned snapshot stays in the page while you search or load more results.
+<strong>Clear pin</strong>, <strong>Refresh</strong> or switching namespaces clears it. Comparison uses
+recorded metadata only. The first and last observations depend on polling and
+cannot establish how long the job ran.</p>
 <p>The server filters retained metadata before pagination. A text search can scan the matching
 namespace and date range, so narrow the dates for large histories. No Kubernetes request is needed.</p>
 <h2 id="read-only-http-api">Read-only HTTP API<a class="headerlink" href="#read-only-http-api" title="Permanent link">&para;</a></h2>
@@ -6392,7 +6400,7 @@ through <code>env</code>:</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:10:22 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:59:04 UTC">December 30, 2026</span>
   </span>
 
     

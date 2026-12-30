@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="c2ff7fee1731623785897a12dbc9f487d56dcebf">
+    <meta name="documentation-source" content="c03ac97e712058c25ba3b4b19b770d4a85dabd38">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c2ff7fee1731623785897a12dbc9f487d56dcebf"><code>c2ff7fee1731</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/c03ac97e712058c25ba3b4b19b770d4a85dabd38"><code>c03ac97e7120</code></a>.
   
 
           </div>
@@ -1562,6 +1562,17 @@
   
     <nav class="md-nav" aria-label="Console and Airflow task tab">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#review-a-large-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review a large snapshot
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#share-a-redacted-diagnostic-report" class="md-nav__link">
@@ -5911,6 +5922,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#review-a-large-snapshot" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review a large snapshot
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#share-a-redacted-diagnostic-report" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6037,6 +6059,12 @@ Even an empty findings list cannot rule out problems outside the snapshot.</p>
 <p>It returns <code>{ "application": { ... }, "diagnosis": { ... } }</code>. The two objects come from the same inspected driver pod. Query parameters <code>pod_limit</code> and <code>event_limit</code> use the bounds above. The endpoint permits up to five seconds for the initial driver lookup, followed by the bounded collection budget.</p>
 <p>The optional <a href="../airflow/">Airflow task tab</a> uses the shared diagnostics panel. Its backend resolves the task's application and checks the driver ownership annotation against the authorized task before returning findings. It does not accept a browser-supplied namespace or application ID. Diagnostics are unavailable after the driver is deleted; the task's history link remains separate. When an application does not succeed, the Airflow operators also write these findings and the driver's last log lines to the task log before cleanup; see the <a href="../airflow/#failure-postmortem">failure postmortem</a>. When the Spark API enables remote bearer authentication, the Airflow service URL must use a trusted gateway that authenticates the Airflow backend and injects that credential, or a separate restricted internal API. See <a href="../remote-submission/#configure-the-server">remote submission deployment</a>.</p>
 <p>The API caller needs namespaced pod reads and <code>list</code> access to core <code>events</code>. Current source chart namespace Roles include this event permission. For an existing installation using an older chart or a custom service account, an administrator must review and add the permission before event collection can succeed. The page can still show pod evidence when event access is denied. API authentication and task authorization continue to apply; diagnostics do not grant additional access.</p>
+<h3 id="review-a-large-snapshot">Review a large snapshot<a class="headerlink" href="#review-a-large-snapshot" title="Permanent link">&para;</a></h3>
+<p>For more than 25 findings, use the severity filter and page controls to
+inspect a smaller set. Filtering and paging use the loaded snapshot. The
+redacted preview and download always count every finding in that snapshot.
+After 20 seconds without a response the panel offers a retry. If an earlier
+snapshot is still visible, check its age before acting on it.</p>
 <h3 id="share-a-redacted-diagnostic-report">Share a redacted diagnostic report<a class="headerlink" href="#share-a-redacted-diagnostic-report" title="Permanent link">&para;</a></h3>
 <p>In the standalone console or Airflow task tab, open <strong>Details</strong>, then choose
 <strong>Preview redacted report</strong> under <strong>Diagnostics</strong>. Review the JSON and choose
@@ -6079,7 +6107,7 @@ spark-on-k8s<span class="w"> </span>doctor<span class="w"> </span>--namespace<sp
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:27:53 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:59:04 UTC">December 30, 2026</span>
   </span>
 
     

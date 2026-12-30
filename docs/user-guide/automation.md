@@ -161,16 +161,26 @@ run = client.submit_run(
     app_waiter="no_wait",
 )
 print(run.to_dict())
-client.app_manager.wait_for_app(
-    namespace=run.namespace, pod_name=run.driver_pod, timeout=900,
-)
-status = client.app_manager.app_status(
-    namespace=run.namespace, pod_name=run.driver_pod,
-)
+status = client.run_status(run, timeout=5)
+print(status.value)
 ```
 
-Python callers explicitly inspect the final status; the SDK does not convert it
-into a process exit code. Both submission methods update `last_submitted_run`
+`run_status` reads one Pod by name and checks its namespace, name, UID,
+application ID and driver role before reporting its phase. It needs only
+`get` access to that Pod. The Kubernetes request timeout defaults to 10 seconds.
+The result is a `SparkAppStatus` of `Pending`, `Running`, `Succeeded`, `Failed`
+or `Unknown`. A missing or unrecognized phase on a verified driver yields
+`Unknown`.
+
+A handle without a UID or a replacement Pod with the same name raises
+`ValueError`. Kubernetes errors such as 404 (missing) and 403 (denied) and
+transport timeouts propagate to the caller. None establishes a final outcome.
+
+To wait by Pod name, use `client.app_manager.wait_for_app(namespace=run.namespace,
+pod_name=run.driver_pod, timeout=900)`. That lookup uses the name alone.
+Use `run_status(run)` for each observation when the name might be reused.
+
+Both submission methods update `last_submitted_run`
 and the existing `last_submitted_app_id`. A later attempt clears these properties
 before validation, so a failed submission cannot return a previous run's identity.
 Keep the returned handle when submitting multiple runs with one client. These

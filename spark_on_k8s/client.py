@@ -19,6 +19,7 @@ from spark_on_k8s.utils.configuration import Configuration
 from spark_on_k8s.utils.driver_pod_template import load_driver_pod_template, merge_driver_pod_template
 from spark_on_k8s.utils.logging_mixin import LoggingMixin
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, validate_max_runtime
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus, get_app_status
 from spark_on_k8s.utils.types import NOTSET, ArgNotSet
 
 if TYPE_CHECKING:
@@ -137,6 +138,44 @@ class SparkOnK8S(LoggingMixin):
         if self.last_submitted_run is None:
             raise RuntimeError("Submission completed without a run identity")
         return self.last_submitted_run
+
+    def run_status(self, run: RunHandle, *, timeout: float = 10) -> SparkAppStatus:
+        """Read the recorded driver's current phase without waiting or modifying the run.
+
+        Args:
+            run: A handle with the original driver UID from the selected cluster.
+            timeout: Positive, finite Kubernetes request timeout in seconds.
+
+        Raises:
+            ValueError: If the handle or timeout is invalid or the driver identity differs.
+            ApiException: If the Pod is missing (404) or Kubernetes rejects the read.
+        """
+        from spark_on_k8s.diagnostics import validate_target
+
+        validate_target(run.namespace, run.driver_pod)
+        validate_target(run.namespace, run.app_id, label=True)
+        if not isinstance(run.driver_uid, str) or not run.driver_uid.strip():
+            raise ValueError("Run status requires a handle with a driver UID")
+        if type(timeout) not in {int, float} or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be positive and finite")
+
+        with self.k8s_client_manager.client() as client:
+            pod = k8s.CoreV1Api(client).read_namespaced_pod(
+                name=run.driver_pod, namespace=run.namespace, _request_timeout=timeout
+            )
+        # Verify and observe the same snapshot. A second lookup could return a replacement.
+        metadata = pod.metadata if pod is not None else None
+        if (
+            metadata is None
+            or metadata.namespace != run.namespace
+            or metadata.name != run.driver_pod
+            or metadata.uid != run.driver_uid
+            or not metadata.labels
+            or metadata.labels.get("spark-app-id") != run.app_id
+            or metadata.labels.get("spark-role") != "driver"
+        ):
+            raise ValueError("The recorded driver identity does not match the current pod")
+        return get_app_status(pod) if pod.status is not None else SparkAppStatus.Unknown
 
     def create_connect_server(self, config: ConnectServerConfig) -> ConnectServerHandle:
         """Create a private Spark Connect server; return identity before checking readiness."""

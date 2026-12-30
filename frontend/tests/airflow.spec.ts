@@ -116,6 +116,43 @@ for (const [label, base] of [
   });
 }
 
+test("warns about a partial submission only on the affected attempt", async ({
+  page,
+}) => {
+  await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (
+        !url.pathname.endsWith("/capabilities") ||
+        url.searchParams.get("try_number") !== "2"
+      )
+        return false;
+      await route.fulfill({
+        json: { ...capabilities, partial_submission: true },
+      });
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html");
+  const warning = page.getByText("Submission failed after driver creation.");
+  await expect(warning).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Daily revenue report", exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.airflowFixture.render({
+      dagId: "daily_sales",
+      runId: "scheduled__2026-11-07T09:00:00+00:00",
+      taskId: "aggregate",
+      taskInstance: { try_number: 3 },
+    }),
+  );
+  await expect(warning).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Daily revenue report", exact: true }),
+  ).toBeVisible();
+});
+
 test("native bundle shares host React and binds every request to the task under an Airflow prefix", async ({
   page,
 }) => {
@@ -910,6 +947,184 @@ test("dashboard retries, filters task history and pages with a precise cursor", 
   await expect(page.getByText("Daily revenue report")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect.poll(() => params.at(-1)).toEqual({});
+});
+
+test("dashboard filters Spark status and partial identifiers locally, independently of Airflow", async ({
+  page,
+}) => {
+  const items = [
+    { ...attempt, task_id: "batch.finalize", state: "success" },
+    {
+      ...attempt,
+      id: "2",
+      dag_id: "regional_sales",
+      task_id: "ingest",
+      state: "failed",
+    },
+    { ...attempt, id: "3", dag_id: "archive", state: "success" },
+    { ...attempt, id: "4", dag_id: "lookup_error", state: "failed" },
+  ];
+  const apps = new Map([
+    [
+      "daily_sales",
+      application({
+        status: "Failed",
+        app_id: "spark-5c49",
+        driver_pod: "daily-1-driver",
+      }),
+    ],
+    ["regional_sales", application({ name: "Regional report" })],
+    [
+      "archive",
+      application({ source: "history", status: "Unknown", name: "saved-app" }),
+    ],
+  ]);
+  const requests = await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        await route.fulfill({ json: { items, has_more: true } });
+      } else if (url.pathname.endsWith("/application")) {
+        const app = apps.get(url.searchParams.get("dag_id")!);
+        if (app) await route.fulfill({ json: app });
+        else await route.fulfill({ status: 404, json: { detail: "Missing" } });
+      } else return false;
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  const filters = page.getByRole("group", {
+    name: "Spark status on this page",
+  });
+  const rows = page.getByRole("listitem");
+  const search = page.getByRole("searchbox", { name: "Search this page" });
+  await expect(page.getByRole("status")).toHaveText("Showing 4 of 4");
+  await expect(
+    filters.getByRole("button", { name: "Unknown 1" }),
+  ).toBeVisible();
+  await filters.getByRole("button", { name: "Unavailable 1" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("lookup_error");
+  await filters.getByRole("button", { name: "Unknown 1" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("saved-app");
+  const failed = filters.getByRole("button", { name: "Failed 1" });
+  await failed.press("Enter");
+  await expect(failed).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("daily_sales");
+  await expect(rows).toContainText("success");
+  await search.fill("ingeST");
+  await expect(page.getByText("No matches on this page.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Older" })).toBeEnabled();
+  await filters.getByRole("button", { name: "All 1" }).click();
+  await expect(rows).toContainText("regional_sales");
+  for (const fragment of [
+    "  DAILY_Sal  ",
+    "5C49",
+    "revenue",
+    "daily-1-driver",
+    "finalize",
+  ]) {
+    await search.fill(fragment);
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("daily_sales");
+  }
+  await search.fill("2026-11-07");
+  await expect(rows).toHaveCount(4);
+  await failed.click();
+  await expect(rows).toHaveCount(1);
+  // One metadata page and the four original snapshots. Local filters never load extra data.
+  expect(requests).toHaveLength(5);
+  await rows.getByRole("button", { name: /Open daily_sales/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Spark applications" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Spark applications" }).click();
+  await expect(search).toHaveValue("2026-11-07");
+  await expect(failed).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Reset page filters" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(4);
+});
+
+test("dashboard keeps in-flight lookups separate from unknown and unavailable results", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await api(page, {
+    handle: async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/dashboard")) {
+        await route.fulfill({ json: { items: [attempt], has_more: false } });
+        return true;
+      }
+      await gate;
+      return false;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(page.getByRole("status")).toContainText("Checking 1");
+  await expect(page.getByRole("button", { name: "Unknown 0" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Unavailable 0" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Running 0" }).click();
+  await expect(
+    page.getByText("Checking remaining drivers for matches…"),
+  ).toBeVisible();
+  release();
+  await expect(page.getByRole("button", { name: "Running 1" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("listitem")).toContainText(
+    "Daily revenue report",
+  );
+  await expect(page.getByRole("status")).toHaveText("Showing 1 of 1");
+});
+
+test("stalled driver reads free dashboard workers for later attempts", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    // Expire only the three initial driver requests, after the dashboard list.
+    let reads = 0;
+    AbortSignal.timeout = (ms) => {
+      if (ms !== 20_000) return timeout(ms);
+      reads++;
+      return timeout(reads >= 2 && reads <= 4 ? 100 : ms);
+    };
+  });
+  const items = Array.from({ length: 4 }, (_, i) => ({
+    ...attempt,
+    id: String(i),
+    task_id: `job-${i}`,
+  }));
+  await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        await route.fulfill({ json: { items, has_more: false } });
+        return true;
+      }
+      // Leave the first three routes unresolved until the browser aborts them.
+      return url.searchParams.get("task_id") !== "job-3";
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(
+    page.getByRole("button", { name: "Unavailable 3" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Running 1" })).toBeVisible();
+  await expect(page.getByRole("listitem").last()).toContainText(
+    "Daily revenue report",
+  );
 });
 
 test("dashboard limits concurrent snapshots and cancels outstanding work on navigation", async ({

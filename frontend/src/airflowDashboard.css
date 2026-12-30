@@ -82,3 +82,78 @@
     flex-wrap: wrap;
   }
 }
+
+.task-dashboard .task-page-filters {
+  border-top: 1px solid var(--line);
+  padding-block: 16px;
+  font-size: 13px;
+}
+.task-dashboard .task-page-tools,
+.task-dashboard .task-statuses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.task-dashboard .task-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--control-line);
+  padding-inline: 10px;
+  border-radius: 6px;
+  min-width: 0;
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+.task-dashboard .task-search input {
+  border: 0;
+  padding: 6px 0;
+  min-height: 35px;
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+  background: transparent;
+}
+.task-dashboard .task-search input::placeholder {
+  color: var(--muted);
+}
+.task-dashboard .task-statuses {
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.task-dashboard .task-statuses > span {
+  margin-right: 6px;
+}
+.task-dashboard .task-statuses button span {
+  font-variant-numeric: tabular-nums;
+  background: var(--subtle);
+  min-width: 19px;
+  padding-inline: 4px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.task-dashboard .task-statuses button[aria-pressed="true"] span {
+  background: var(--accent-text);
+  color: var(--surface);
+}
+.task-dashboard .task-no-match {
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+}
+@container (max-width: 560px) {
+  .task-dashboard .task-search {
+    flex-basis: 100%;
+    max-width: none;
+    order: 1;
+  }
+  .task-dashboard .task-statuses > span {
+    flex-basis: 100%;
+  }
+}

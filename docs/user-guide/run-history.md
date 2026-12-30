@@ -121,6 +121,15 @@ The record stays available if that check fails.
 A run first recorded before the start date is excluded even if it was still running that day.
 **Reset filters** clears the search, dates, status and observation filters within the current namespace.
 
+To compare two snapshots, choose **Pin** on one run and **Compare** on another.
+For example, pin a successful run, filter for failures, and select a later run to
+check for a change in Spark version or driver image. **Differences only** hides
+matching fields. The two pod UIDs identify the runs even when their names match.
+The pinned snapshot stays in the page while you search or load more results.
+**Clear pin**, **Refresh** or switching namespaces clears it. Comparison uses
+recorded metadata only. The first and last observations depend on polling and
+cannot establish how long the job ran.
+
 The server filters retained metadata before pagination. A text search can scan the matching
 namespace and date range, so narrow the dates for large histories. No Kubernetes request is needed.
 

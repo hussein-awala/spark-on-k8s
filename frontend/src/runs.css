@@ -48,6 +48,90 @@
   gap: 8px;
 }
 
+.spark-console .runs-pin-cell {
+  width: 1%;
+}
+
+.spark-console .runs-pin-cell button {
+  min-width: 74px;
+}
+
+.spark-console .runs-pinned,
+.spark-console .runs-differences {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.spark-console .runs-pinned {
+  padding: 12px 22px;
+  overflow-wrap: anywhere;
+  background: var(--accent-soft);
+  border-top: 1px solid var(--line);
+}
+
+.spark-console .runs-pinned strong,
+.spark-console .runs-differences strong {
+  color: var(--accent-text);
+}
+
+.spark-console .console-dialog.runs-comparison {
+  width: min(790px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.spark-console .runs-differences {
+  margin: 18px 0 10px;
+}
+
+.spark-console .runs-differences label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.spark-console .runs-comparison table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-collapse: collapse;
+}
+
+.spark-console .runs-comparison :is(th, td) {
+  border-block: 1px solid var(--line);
+  padding: 10px 12px;
+  vertical-align: top;
+}
+
+.spark-console .runs-comparison thead {
+  background: var(--subtle);
+}
+
+.spark-console .runs-comparison thead :is(span, small) {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.spark-console .runs-comparison th:first-child {
+  width: 25%;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.spark-console .runs-comparison .runs-different th {
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
 @media (max-width: 1150px) {
   .spark-console .runs-search {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -62,6 +146,20 @@
 @media (max-width: 700px) {
   .spark-console .runs-search {
     padding: 0 15px 15px;
+  }
+
+  .spark-console .runs-pinned,
+  .spark-console .console-dialog.runs-comparison {
+    padding: 14px;
+  }
+
+  .spark-console .runs-comparison :is(th, td) {
+    padding: 8px 6px;
+  }
+
+  .spark-console .runs-comparison th:first-child {
+    width: 30%;
+    font-size: 11px;
   }
 }
 

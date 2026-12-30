@@ -17,6 +17,152 @@ const run = (overrides = {}) => ({
 });
 const fixture = "/tests/fixture.html?view=runs&runs=true";
 
+test("an expired history request allows a fresh retry", async ({ page }) => {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => timeout(ms === 20_000 ? 500 : ms);
+  });
+  let calls = 0;
+  await page.route(/\/runs\/v1\?/, async (route) => {
+    if (++calls === 1) return;
+    await route.fulfill({
+      json: { schema_version: 1, items: [run()], next_cursor: null },
+    });
+  });
+  await page.goto(fixture);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(
+    page.getByRole("button", { name: "Daily aggregation", exact: true }),
+  ).toBeVisible();
+  expect(calls).toBe(2);
+});
+
+test("compares pinned identities across filters and pages without a live lookup", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route(/\/runs\/v1\?/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query.toString());
+    const next = query.has("cursor");
+    const failed = query.get("status") === "Failed";
+    return route.fulfill({
+      json: {
+        schema_version: 1,
+        items: [
+          run({
+            namespace: query.get("namespace"),
+            uid: next ? "later" : failed ? "between" : "original",
+            status: failed ? "Failed" : "Succeeded",
+            image: failed ? "spark:4.3.1" : "spark:4.3.0",
+            spark_version: failed ? "4.3.1" : "4.3.0",
+            disappeared_at: failed ? null : "2026-11-07T09:00:30Z",
+          }),
+        ],
+        next_cursor: failed && !next ? "older" : null,
+      },
+    });
+  });
+  await page.goto(fixture);
+  await page
+    .getByRole("button", {
+      name: "Pin Daily aggregation (original)",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Unpin Daily aggregation (original)" }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Last status" })
+    .selectOption("Failed");
+  await page.getByRole("button", { name: "Load more" }).click();
+  const compare = page.getByRole("button", {
+    name: "Compare Daily aggregation (later)",
+  });
+  await compare.click();
+  const dialog = page.getByRole("dialog", { name: "Compare recorded runs" });
+  await expect(dialog.getByRole("columnheader").nth(1)).toContainText(
+    "original",
+  );
+  await expect(dialog.getByRole("columnheader").nth(2)).toContainText("later");
+  await expect(dialog.getByRole("row", { name: /Last status/ })).toContainText(
+    "SucceededFailed",
+  );
+  await expect(dialog.getByRole("row", { name: /Image/ })).toContainText(
+    "spark:4.3.0spark:4.3.1",
+  );
+  await expect(
+    dialog.getByRole("row", { name: /Pod observation/ }),
+  ).toContainText("Seen in latest collection");
+  await expect(dialog.getByRole("row", { name: /First seen/ })).toBeVisible();
+  await dialog.getByLabel("Differences only").check();
+  await expect(dialog.getByText("5 of 10 fields differ")).toBeVisible();
+  await expect(dialog.getByRole("row", { name: /First seen/ })).toHaveCount(0);
+  await expect(dialog.getByRole("rowheader")).toHaveCount(5);
+  await expect(dialog.getByRole("link")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(compare).toBeFocused();
+  expect(requests).toHaveLength(3);
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByRole("button", { name: "Clear pin" })).toHaveCount(0);
+  await page
+    .getByRole("button", {
+      name: "Pin Daily aggregation (between)",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("textbox", { name: "Namespace" }).fill("batch");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(
+    page.getByRole("button", {
+      name: "Pin Daily aggregation (between)",
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Clear pin" })).toHaveCount(0);
+});
+
+test("keeps long recorded identities and missing values readable on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route(/\/runs\/v1\?/, (route) =>
+    route.fulfill({
+      json: {
+        schema_version: 1,
+        items: [
+          run({ image: "image-" + "a".repeat(160), created_at: null }),
+          run({
+            uid: "other-" + "x".repeat(80),
+            image: null,
+            created_at: null,
+            last_seen: "2026-11-07T09:00:00.000123Z",
+          }),
+        ],
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.goto(fixture);
+  await page.getByRole("button", { name: /^Pin .*uid-first/ }).click();
+  await page.getByRole("button", { name: /^Compare .*other/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("row", { name: /Image/ }).getByRole("cell").nth(1),
+  ).toHaveText("—");
+  await expect(dialog.getByText("2 of 10 fields differ")).toBeVisible();
+  await expect(
+    dialog.getByText("2026-11-07 09:00:00.000123 UTC"),
+  ).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Clear pin" }).click();
+  await expect(page.getByRole("button", { name: /^Pin / })).toHaveCount(2);
+});
+
 test("records remain separate after names are reused and never offer live actions", async ({
   page,
 }) => {

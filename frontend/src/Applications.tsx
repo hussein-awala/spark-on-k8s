@@ -702,6 +702,16 @@ export function Applications({
           </button>
         </div>
       )}
+      {config.embedded && config.partialSubmission && (
+        <div className="notice notice-warning" role="status">
+          <Icon name="alert" />
+          <span>
+            <strong>Submission failed after driver creation.</strong> The driver
+            may still be running. Check the task log, driver status and
+            application output before retrying.
+          </span>
+        </div>
+      )}
       {historyError && (
         <div className="notice notice-warning" role="status">
           <Icon name="alert" />

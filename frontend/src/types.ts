@@ -27,6 +27,7 @@ export interface ConsoleConfig {
   /** Namespaces the server allows; null or absent when any namespace may be entered. */
   namespaces?: string[] | null;
   contextLabel?: string;
+  partialSubmission?: boolean;
   /**
    * Stop automatic refresh once every loaded live application has succeeded or
    * failed. For views of one task's application; a namespace view can gain new

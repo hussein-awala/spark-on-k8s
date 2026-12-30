@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="2e6e25aa330dfbd40084198175480ee526683531">
+    <meta name="documentation-source" content="f47f866c4c6deeaa132e811b6f4f10e5724425b7">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2e6e25aa330dfbd40084198175480ee526683531"><code>2e6e25aa330d</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/f47f866c4c6deeaa132e811b6f4f10e5724425b7"><code>f47f866c4c6d</code></a>.
   
 
           </div>
@@ -1246,10 +1246,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#confirm-driver-deletion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirm driver deletion
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limit-how-long-a-driver-can-run" class="md-nav__link">
     <span class="md-ellipsis">
       
         Limit how long a driver can run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#list-drivers-by-phase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        List drivers by phase
       
     </span>
   </a>
@@ -4711,6 +4733,8 @@
       
         
       
+        
+      
     
     
     
@@ -4967,6 +4991,34 @@
     
   
     logging_mixin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/utils/receipts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    receipts
   
 
     
@@ -6024,10 +6076,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#confirm-driver-deletion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirm driver deletion
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limit-how-long-a-driver-can-run" class="md-nav__link">
     <span class="md-ellipsis">
       
         Limit how long a driver can run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#list-drivers-by-phase" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        List drivers by phase
       
     </span>
   </a>
@@ -6264,7 +6338,7 @@ immutable <code>RunHandle</code> with <code>namespace</code>, <code>app_id</code
     <span class="n">app_name</span><span class="o">=</span><span class="s2">"daily-report"</span><span class="p">,</span>
     <span class="n">app_waiter</span><span class="o">=</span><span class="s2">"no_wait"</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">run</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
+<span class="n">run</span><span class="o">.</span><span class="n">save_receipt</span><span class="p">(</span><span class="s2">"run.json"</span><span class="p">)</span>
 <span class="n">status</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">run_status</span><span class="p">(</span><span class="n">run</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">status</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
 </code></pre></div>
@@ -6277,13 +6351,19 @@ or <code>Unknown</code>. A missing or unrecognized phase on a verified driver yi
 <p>A handle without a UID or a replacement Pod with the same name raises
 <code>ValueError</code>. Kubernetes errors such as 404 (missing) and 403 (denied) and
 transport timeouts propagate to the caller. None establishes a final outcome.</p>
-<p>Keep the handle to wait, fetch a log tail or investigate a failure. You can
-restore the fields saved by <code>run.to_dict()</code> on another client connected to
-the same cluster.</p>
+<p>To wait, fetch a log tail or investigate a failure in another process, load
+the receipt and connect to the same cluster. The SDK reads and writes the
+same <a href="#observe-a-saved-run">version 1 receipt</a> as the CLI. You can also load a
+receipt downloaded from the console.</p>
+<p><code>save_receipt</code> requires a driver UID and an existing parent directory. It
+publishes a private file atomically and raises <code>FileExistsError</code> if the path
+already exists. Both methods accept a string or <code>pathlib.Path</code>. Loading is
+local and rejects duplicate JSON keys and files larger than 64 KiB. For an
+in-memory identity, use <code>RunHandle(**run.to_dict())</code>.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.utils.run</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunHandle</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.utils.spark_app_status</span><span class="w"> </span><span class="kn">import</span> <span class="n">SparkAppStatus</span>
 
-<span class="n">saved</span> <span class="o">=</span> <span class="n">RunHandle</span><span class="p">(</span><span class="o">**</span><span class="n">run</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
+<span class="n">saved</span> <span class="o">=</span> <span class="n">RunHandle</span><span class="o">.</span><span class="n">from_receipt</span><span class="p">(</span><span class="s2">"run.json"</span><span class="p">)</span>
 <span class="n">outcome</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">wait_run</span><span class="p">(</span><span class="n">saved</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">900</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
 <span class="k">if</span> <span class="n">outcome</span> <span class="ow">is</span> <span class="n">SparkAppStatus</span><span class="o">.</span><span class="n">Failed</span><span class="p">:</span>
     <span class="n">report</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">diagnose_run</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span>
@@ -6334,6 +6414,12 @@ and <code>receipt_error</code> describes the storage failure. A receipt cannot r
 unknown submission response or make data writes
 idempotent. If local publication fails after submission, the command fails and
 its final JSON still contains the known run. Investigate that run before retrying.</p>
+<p>The <a href="../remote-submission/">remote submit command</a> also accepts
+<code>--receipt-file</code>. It checks the destination before sending the job. A
+<code>receipt_write_error</code> after acceptance exits 1 and preserves the confirmed run
+in the JSON result. If the server cannot supply a usable UID, check existing
+runs before retrying. Normal remote submission without a receipt still works
+with older servers.</p>
 <h2 id="observe-a-saved-run">Observe a saved run<a class="headerlink" href="#observe-a-saved-run" title="Permanent link">&para;</a></h2>
 <p>Use the version 1 receipt from submission or a matching console download. The
 <code>run</code> commands read the namespace from the receipt, so no <code>--namespace</code> or
@@ -6347,7 +6433,9 @@ spark-on-k8s<span class="w"> </span>run<span class="w"> </span><span class="nb">
 </code></pre></div>
 <p>Each command checks the recorded Pod name, namespace, UID, application ID
 and driver role through the <a href="#python-run-handles">Python run handle</a>.
-A replacement Pod fails the check (exit 1). A missing Pod returns exit 4.
+A replacement Pod fails the check (exit 1). A missing Pod returns exit 4
+for these four commands. Only <a href="#confirm-driver-deletion"><code>run wait-deleted</code></a>
+treats a confirmed missing Pod as success.
 Timeout (exit 5) or interruption (exit 130) leaves the driver untouched.
 None of these conditions identifies a final workload outcome. These commands
 use their own <code>--timeout</code> in positive, finite seconds, independently of
@@ -6372,6 +6460,11 @@ use their own <code>--timeout</code> in positive, finite seconds, independently 
 <td>Poll every 2 seconds until <code>Succeeded</code> (exit 0) or <code>Failed</code> (exit 3). Set a positive, finite <code>--poll-interval</code> in seconds to change the cadence.</td>
 </tr>
 <tr>
+<td><code>run wait-deleted</code></td>
+<td>60 seconds</td>
+<td>Poll every second until the named driver is absent. Any replacement fails the identity check.</td>
+</tr>
+<tr>
 <td><code>run logs</code></td>
 <td>10 seconds</td>
 <td>A one-time snapshot of 1–1,000 lines (default 100), with a 1 MiB cap. The UID must still match after the log read.</td>
@@ -6384,7 +6477,7 @@ use their own <code>--timeout</code> in positive, finite seconds, independently 
 </tbody>
 </table>
 <p>In JSON mode each command returns the common fields, the saved identity in
-<code>run</code>, and an <code>operation</code> of <code>run_status</code>, <code>run_wait</code>, <code>run_logs</code> or
+<code>run</code>, and an <code>operation</code> of <code>run_status</code>, <code>run_wait</code>, <code>run_wait_deleted</code>, <code>run_logs</code> or
 <code>run_diagnose</code>. Status and wait add <code>status</code>, diagnosis adds <code>diagnosis</code>,
 and logs add the requested <code>tail_lines</code>. A failed read leaves the phase
 or diagnosis null. A malformed receipt returns exit 1 with <code>run: null</code>
@@ -6422,8 +6515,33 @@ the identity checks. No timeout automatically invokes cancellation.
 An unreadable or invalid receipt is a runtime failure (exit 1): the JSON result has
 <code>run: null</code>, an empty <code>namespace</code> and an <code>operation_error</code>. A receipt path that does
 not exist is a CLI usage error (exit 2) without a JSON document.</p>
+<h2 id="confirm-driver-deletion">Confirm driver deletion<a class="headerlink" href="#confirm-driver-deletion" title="Permanent link">&para;</a></h2>
+<p>Request cancellation and confirm driver absence in separate steps. You can
+also run the second step on its own after a timeout or interruption.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span>cancel<span class="w"> </span>--receipt<span class="w"> </span>run.json<span class="w"> </span>--timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>--output<span class="w"> </span>json
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span>wait-deleted<span class="w"> </span>run.json<span class="w"> </span>--timeout<span class="w"> </span><span class="m">60</span><span class="w"> </span>--poll-interval<span class="w"> </span><span class="m">1</span><span class="w"> </span>--output<span class="w"> </span>json
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">client</span><span class="o">.</span><span class="n">cancel_run</span><span class="p">(</span><span class="n">run</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+<span class="n">client</span><span class="o">.</span><span class="n">wait_run_deleted</span><span class="p">(</span><span class="n">run</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+<p>For cancellation, the optional timeout shares one budget across the driver
+lookup and the UID-guarded deletion request. Omitting it keeps the original
+behavior with no client deadline. A timeout (exit 5) or interruption (exit
+130) can occur after Kubernetes receives the request. The client does not
+resubmit it. Check the original receipt before deciding whether to retry.</p>
+<p><code>run wait-deleted</code> and <code>wait_run_deleted</code> use only Pod <code>get</code> access. They
+check the namespace, name, UID, application label and driver role on every
+successful read, including terminal or terminating Pods. Only a Kubernetes
+404 for that Pod within the deadline confirms absence. The CLI then exits
+0 with <code>operation: "run_wait_deleted"</code> and <code>status: "absent"</code>. Python
+returns <code>None</code>. This confirms neither executor cleanup nor workload success.</p>
+<p>The wait defaults to 60 seconds with a 1-second poll interval. Each read
+uses at most 10 seconds of the remaining budget. All durations must be
+positive, finite seconds. Replacement Pods, denied reads and server errors
+fail immediately (exit 1). Expiry raises <code>TimeoutError</code> (exit 5). On
+failure, JSON <code>status</code> stays null and the wait never requests cancellation.</p>
 <h2 id="limit-how-long-a-driver-can-run">Limit how long a driver can run<a class="headerlink" href="#limit-how-long-a-driver-can-run" title="Permanent link">&para;</a></h2>
-<p><code>--timeout</code> and <code>wait_timeout</code> only limit observation. To stop an application that
+<p>For a submitting client, <code>--timeout</code> and <code>wait_timeout</code> only limit observation. To stop an application that
 runs too long, including one whose submitting process, CI runner or Airflow worker
 was killed, set a maximum driver lifetime in whole seconds:</p>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span>submit<span class="w"> </span>--namespace<span class="w"> </span>spark<span class="w"> </span><span class="se">\</span>
@@ -6456,6 +6574,22 @@ deleted, after which Kubernetes garbage collection removes them. Delete the run 
 <code>app cancel --receipt</code> or <code>app delete</code>, or use <code>apps prune</code> below. With a <a href="../driver_pod_templates/">driver pod template</a>,
 <code>max_runtime</code> replaces the template's <code>activeDeadlineSeconds</code>; when unset, a template
 value is kept.</p>
+<h2 id="list-drivers-by-phase">List drivers by phase<a class="headerlink" href="#list-drivers-by-phase" title="Permanent link">&para;</a></h2>
+<p><code>apps list --status</code> filters by the observed driver phase. It accepts
+<code>Pending</code>, <code>Running</code>, <code>Succeeded</code>, <code>Failed</code> or <code>Unknown</code>, ignoring case.
+Drivers without a reported phase count as <code>Unknown</code>. By default, text output
+still prints one application ID per line. Use <code>--details</code> to distinguish
+drivers that share an application ID.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>apps<span class="w"> </span>list<span class="w"> </span>-n<span class="w"> </span>spark<span class="w"> </span>--status<span class="w"> </span>Running
+spark-on-k8s<span class="w"> </span>apps<span class="w"> </span>list<span class="w"> </span>-n<span class="w"> </span>spark<span class="w"> </span>--status<span class="w"> </span>Failed<span class="w"> </span>--details<span class="w"> </span>--output<span class="w"> </span>json
+</code></pre></div>
+<p>With <code>--details</code>, each JSON item also includes <code>driver_pod</code>, <code>driver_uid</code>,
+<code>phase</code> and the pod-level <code>reason</code> (null when unreported). These fields come
+from the same list response. A successful query for failed drivers exits zero.</p>
+<p>Both <code>apps list</code> and <code>apps prune</code> request up to 200 driver pods per Kubernetes
+page. A failed or expired page, repeated continuation token, resource version
+change or namespace mismatch aborts the selection. No partial list is printed
+and <code>apps prune --delete</code> sends no deletion requests until selection completes.</p>
 <h2 id="prune-finished-or-orphaned-drivers">Prune finished or orphaned drivers<a class="headerlink" href="#prune-finished-or-orphaned-drivers" title="Permanent link">&para;</a></h2>
 <p><code>apps prune</code> finds drivers submitted by spark-on-k8s in one namespace. It only
 reports them unless you add <code>--delete</code>:</p>
@@ -6516,7 +6650,7 @@ an <code>operation_error</code>; an interruption exits 130 and reports the reque
 <td>Offline link generation</td>
 </tr>
 <tr>
-<td>run status, wait, logs, diagnose</td>
+<td>run status, wait, wait-deleted, logs, diagnose</td>
 <td><code>--output json</code></td>
 <td>Versioned result with the saved identity when available</td>
 <td>Only <code>run wait</code> reports the workload outcome via its exit code</td>
@@ -6578,8 +6712,8 @@ an <code>operation_error</code>; an interruption exits 130 and reports the reque
 <tr>
 <td>remote plan/submit</td>
 <td>JSON by default</td>
-<td>Versioned result</td>
-<td>Request admitted or accepted, not workload completion</td>
+<td>Versioned result, with the run on receipt write failure</td>
+<td>Plan admitted or submission accepted. Check workload completion separately.</td>
 </tr>
 <tr>
 <td>legacy kill/delete/log commands</td>
@@ -6647,7 +6781,7 @@ is not supported. Persist the returned immutable run handle per operation.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:16:14 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:44:08 UTC">December 30, 2026</span>
   </span>
 
     

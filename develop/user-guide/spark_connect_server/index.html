@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="2e6e25aa330dfbd40084198175480ee526683531">
+    <meta name="documentation-source" content="f47f866c4c6deeaa132e811b6f4f10e5724425b7">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2e6e25aa330dfbd40084198175480ee526683531"><code>2e6e25aa330d</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/f47f866c4c6deeaa132e811b6f4f10e5724425b7"><code>f47f866c4c6d</code></a>.
   
 
           </div>
@@ -4712,6 +4712,8 @@
       
         
       
+        
+      
     
     
     
@@ -4968,6 +4970,34 @@
     
   
     logging_mixin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/utils/receipts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    receipts
   
 
     
@@ -6212,7 +6242,7 @@ on session entry requires a client that supports <code>session(expected_app_id=.
     <span class="p">)</span>
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">server</span><span class="o">.</span><span class="n">endpoint</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">server</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>  <span class="c1"># Persist this identity before waiting.</span>
+<span class="n">server</span><span class="o">.</span><span class="n">save_receipt</span><span class="p">(</span><span class="s2">"connect-server.json"</span><span class="p">)</span>  <span class="c1"># Save before waiting.</span>
 
 <span class="c1"># After establishing a tunnel to server.service_name:</span>
 <span class="n">profile</span> <span class="o">=</span> <span class="n">ConnectProfile</span><span class="p">(</span><span class="n">endpoint</span><span class="o">=</span><span class="s2">"sc://127.0.0.1:15002"</span><span class="p">,</span> <span class="n">tls</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -6220,10 +6250,21 @@ on session entry requires a client that supports <code>session(expected_app_id=.
 <span class="k">with</span> <span class="n">profile</span><span class="o">.</span><span class="n">session</span><span class="p">(</span><span class="n">expected_app_id</span><span class="o">=</span><span class="n">server</span><span class="o">.</span><span class="n">run</span><span class="o">.</span><span class="n">app_id</span><span class="p">)</span> <span class="k">as</span> <span class="n">spark</span><span class="p">:</span>
     <span class="k">assert</span> <span class="n">spark</span><span class="o">.</span><span class="n">range</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">()</span> <span class="o">==</span> <span class="mi">10</span>
 </code></pre></div>
-<p><code>ConnectServerHandle.from_dict()</code> restores a saved identity. For the CLI receipt,
-pass its inner <code>server</code> mapping: the file envelope is
-<code>{"schema_version": 1, "server": {...}}</code>. Resource options use
-the same <code>PodResources</code> and <code>ExecutorInstances</code> types as application submission.
+<p>The CLI and SDK share the version 1 file format
+<code>{"schema_version": 1, "server": {...}}</code>. To check a server later, load the
+receipt and use a client configured for the same cluster.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.connect_server</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConnectServerHandle</span>
+
+<span class="n">saved</span> <span class="o">=</span> <span class="n">ConnectServerHandle</span><span class="o">.</span><span class="n">from_receipt</span><span class="p">(</span><span class="s2">"connect-server.json"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">client</span><span class="o">.</span><span class="n">connect_server_status</span><span class="p">(</span><span class="n">saved</span><span class="p">))</span>
+</code></pre></div>
+<p>Both methods accept a string or <code>pathlib.Path</code>. Saving publishes a private
+file atomically in an existing directory and raises <code>FileExistsError</code> if the
+path already exists. Loading validates the driver and both Service identities
+locally and rejects duplicate JSON keys and files larger than 64 KiB.
+<code>ConnectServerHandle.from_dict()</code> accepts the inner <code>server</code> mapping.</p>
+<p>Resource options use the same <code>PodResources</code> and <code>ExecutorInstances</code> types as
+application submission.
 Additional Spark settings and packages are explicit; settings that would change
 the managed master, identity, driver networking, Connect port or resource contract
 are rejected before creating resources. The explicit exception
@@ -6536,13 +6577,33 @@ labels. It does not verify receipts, Services or query readiness, and it never
 deletes anything. Labels are not proof of ownership: anyone able to create pods in
 the namespace can apply them. The helper records no creator identity, so choose a
 recognizable <code>--name</code> (<code>name</code> in the list) when creating a server.</p>
+<p>To find running servers named for notebooks or check which drivers have at most
+15 minutes left, filter the full namespace listing locally.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>connect<span class="w"> </span>server<span class="w"> </span>list<span class="w"> </span>--namespace<span class="w"> </span>spark<span class="w"> </span>--search<span class="w"> </span>notebook<span class="w"> </span>--status<span class="w"> </span>running
+spark-on-k8s<span class="w"> </span>connect<span class="w"> </span>server<span class="w"> </span>list<span class="w"> </span>--namespace<span class="w"> </span>spark<span class="w"> </span>--expiring-within<span class="w"> </span><span class="m">900</span><span class="w"> </span>--sort<span class="w"> </span>deadline
+</code></pre></div>
+<p><code>--search</code> matches part of a name or application ID, ignoring case. Combine it
+with <code>--status</code> to narrow the results. The filter accepts the server states below
+and the <a href="../connect-console/">console</a> phases <code>pending</code> (starting), <code>failed</code> and
+<code>succeeded</code> (two kinds of terminated). A deleting driver only matches <code>deleting</code>.</p>
+<p><code>--sort deadline</code> shows the earliest estimated deadlines first. Ties keep the
+default oldest-first order. Drivers without a known deadline and those already
+terminated or deleting sort last and never match <code>--expiring-within SECONDS</code>.
+The window includes both endpoints. Use <code>--expiring-within 0</code> to find drivers
+that reached the estimate and check their actual phase before acting.</p>
+<p>Filtered listings show how many servers matched out of the full listing. A
+successful filtered JSON result adds <code>matched_count</code> and <code>total_count</code>.
+<code>--expiring-within</code> also adds <code>expiring_count</code>, the count in the window before
+applying search and status filters. A successful search with no matches returns
+an empty list.</p>
 <p>With <code>--output json</code>, the <a href="../automation/">versioned document</a> has
 <code>"operation": "connect_server_list"</code>, the namespace and <code>items</code> (<code>null</code> on error). Each item
 contains <code>app_id</code>, <code>name</code>, <code>namespace</code>, <code>driver_pod</code>, <code>driver_uid</code>, <code>status</code>
 (<code>starting</code>, <code>running</code>, <code>terminated</code>, <code>deleting</code> or <code>unknown</code>), <code>driver_phase</code>,
 <code>spark_version</code> (from the optional <code>spark-version</code> label, usually <code>null</code>), the driver
-<code>image</code>, <code>created_at</code> and <code>age_seconds</code>. Exit codes match the other server commands.
-The SDK equivalent <code>client.list_connect_servers("spark")</code> returns the same items.
+<code>image</code>, <code>created_at</code>, <code>age_seconds</code>, <code>max_runtime</code> and <code>remaining_seconds</code>.
+Exit codes match the other server commands. The SDK equivalent
+<code>client.list_connect_servers("spark")</code> returns the full oldest-first listing.
 Both clients follow Kubernetes pages in one namespace under a single timeout.
 An expired cursor, a timeout or a failed page fails the whole listing. Retry the
 list command to start a fresh snapshot.</p>
@@ -6586,7 +6647,7 @@ and <a href="https://spark.apache.org/docs/4.3.0/running-on-kubernetes.html#clie
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:16:14 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:44:08 UTC">December 30, 2026</span>
   </span>
 
     

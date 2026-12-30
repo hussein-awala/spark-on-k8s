@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="2e6e25aa330dfbd40084198175480ee526683531">
+    <meta name="documentation-source" content="f47f866c4c6deeaa132e811b6f4f10e5724425b7">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2e6e25aa330dfbd40084198175480ee526683531"><code>2e6e25aa330d</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/f47f866c4c6deeaa132e811b6f4f10e5724425b7"><code>f47f866c4c6d</code></a>.
   
 
           </div>
@@ -1486,6 +1486,34 @@
     <span class="md-ellipsis">
       
         Submit from the CLI
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Submit from the CLI">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-a-remote-receipt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep a remote receipt
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#submit-from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submit from Python
       
     </span>
   </a>
@@ -4684,6 +4712,8 @@
       
         
       
+        
+      
     
     
     
@@ -4940,6 +4970,34 @@
     
   
     logging_mixin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/utils/receipts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    receipts
   
 
     
@@ -5989,6 +6047,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Submit from the CLI">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-a-remote-receipt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep a remote receipt
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#submit-from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submit from Python
+      
+    </span>
+  </a>
+  
 </li>
       
         <li class="md-nav__item">
@@ -6275,7 +6361,8 @@ either key before making a request.</p>
 <div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">SPARK_ON_K8S_API_URL</span><span class="o">=</span>https://spark.example.com/team
 <span class="nb">export</span><span class="w"> </span><span class="nv">SPARK_ON_K8S_API_TOKEN_FILE</span><span class="o">=</span>/run/secrets/spark-api-token
 spark-on-k8s<span class="w"> </span>remote<span class="w"> </span>plan<span class="w"> </span>report.yaml
-spark-on-k8s<span class="w"> </span>remote<span class="w"> </span>submit<span class="w"> </span>report.yaml<span class="w"> </span>--timeout<span class="w"> </span><span class="m">30</span>
+spark-on-k8s<span class="w"> </span>remote<span class="w"> </span>submit<span class="w"> </span>report.yaml<span class="w"> </span>--timeout<span class="w"> </span><span class="m">30</span><span class="w"> </span>--receipt-file<span class="w"> </span>run.json
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span>link<span class="w"> </span>run.json
 </code></pre></div>
 <p><code>--api-url</code> and <code>--token-file</code> override those variables. <code>SPARK_ON_K8S_API_TOKEN</code> is an alternative
 to a token file; prefer the file in shared environments. Tokens are never accepted as a command
@@ -6307,6 +6394,52 @@ remote/API/transport failure, 2 for invalid local input, 4 for a missing/disable
 <p>For exit code 5, check <code>error.code</code>. The API returns <code>request_timeout</code> (HTTP 408)
 when the upload misses its deadline, before it starts a job. A client-side
 <code>timeout</code> can occur after submission. Check existing runs before submitting again.</p>
+<h3 id="keep-a-remote-receipt">Keep a remote receipt<a class="headerlink" href="#keep-a-remote-receipt" title="Permanent link">&para;</a></h3>
+<p>The optional <code>--receipt-file</code> flag on <code>remote submit</code> saves the four run identity
+fields in a <a href="../automation/#save-identity-before-waiting">version 1 receipt</a>.
+The file contains no API token, job arguments or deployment URL. Use a new path
+for each submission. The CLI checks the destination before sending the job and
+never replaces a file. Standard output stays the same on success.</p>
+<ul>
+<li>An existing path or inaccessible directory fails before submission with exit 2.</li>
+<li>If the API accepts the job and the file cannot be saved, exit 1 with
+  <code>receipt_write_error</code> still includes <code>run</code> in the JSON result. With
+  <code>--output text</code>, save the last JSON line on stderr as the receipt.
+  An interruption during publication also retains the identity and exits 130.
+  <strong>Do not resubmit.</strong> Check the destination first.</li>
+<li>If an older server omits the driver UID, the CLI exits 1 with
+  <code>invalid_response</code> and writes no receipt. Inspect the existing run.
+  For future submissions to that server, omit the flag.</li>
+</ul>
+<p>Use <code>run link</code> with the same API URL to print a link to the
+<a href="../getting_started/#follow-one-run">verified driver view</a>.
+Generating the URL is offline. Opening it needs console access. Commands such
+as <code>run status</code> and <code>run wait</code> require Kubernetes access to the original cluster.</p>
+<h2 id="submit-from-python">Submit from Python<a class="headerlink" href="#submit-from-python" title="Permanent link">&para;</a></h2>
+<p>Use <code>RemoteClient.submit_run</code> with a JSON-compatible SparkJob dictionary to
+submit once and get a <a href="../automation/#link-a-receipt-to-the-console">RunHandle</a>.
+For example, use the same environment variables as the CLI and an approved
+<code>report.json</code> job. Choose either this example or the CLI submission above,
+since running both submits the job twice.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.remote</span><span class="w"> </span><span class="kn">import</span> <span class="n">RemoteClient</span>
+
+<span class="n">url</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"SPARK_ON_K8S_API_URL"</span><span class="p">]</span>
+<span class="n">token</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"SPARK_ON_K8S_API_TOKEN_FILE"</span><span class="p">])</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"ascii"</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+<span class="n">job</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"report.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">RemoteClient</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">token</span><span class="p">)</span>
+<span class="n">run</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">submit_run</span><span class="p">(</span><span class="n">job</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">run</span><span class="o">.</span><span class="n">console_url</span><span class="p">(</span><span class="n">url</span><span class="p">))</span>
+</code></pre></div>
+<p>The handle keeps only the driver identity. The client checks the response
+against the requested namespace and requires a usable driver UID. It does
+not contact Kubernetes or wait for completion. If a response cannot establish
+the identity, <code>RemoteError</code> reports <code>invalid_response</code>. Inspect the cluster
+before retrying. For servers that omit UIDs, use <code>client.request("submit", job)</code>
+to receive the API result directly on the original request.</p>
 <h2 id="http-contract-and-retry-safety">HTTP contract and retry safety<a class="headerlink" href="#http-contract-and-retry-safety" title="Permanent link">&para;</a></h2>
 <p>Send the <code>SparkJob</code> document directly as JSON to <code>POST /jobs/v1/plan</code> or <code>POST /jobs/v1/submit</code>,
 with the bearer header. Both use the same admission rules. Plans return HTTP 200 with
@@ -6320,9 +6453,9 @@ cancel a server operation or stop a Spark job.</p>
 occur after some or all resources were created. Inspect existing runs before retrying to avoid
 duplicates; partial resources may require operator cleanup. The CLI also reports
 <code>invalid_response</code> with this warning when a submission receives a success or 5xx status whose
-body is not a valid result. This includes a receipt with a namespace different
-from the job's requested namespace (default <code>default</code>). The server or a gateway
-may have accepted the job.
+body is not a valid result. This includes duplicate JSON keys or a receipt whose
+namespace differs from the requested namespace (default <code>default</code>). The server or
+a gateway may have accepted the job.
 <code>Idempotency-Key</code> is explicitly rejected until a durable, shared idempotency implementation is
 available. In-memory deduplication would not be reliable across API workers or replicas.</p>
 <p>Authentication failures return 401, admission denials 403, disabled routes 404, unsupported
@@ -6413,7 +6546,7 @@ at startup and refuse to start if they are invalid.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:45:57 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:44:08 UTC">December 30, 2026</span>
   </span>
 
     

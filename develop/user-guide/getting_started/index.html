@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="7d2140e7af0007768bba6b3a6b149b709ace27d6">
+    <meta name="documentation-source" content="2e6e25aa330dfbd40084198175480ee526683531">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/7d2140e7af0007768bba6b3a6b149b709ace27d6"><code>7d2140e7af00</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2e6e25aa330dfbd40084198175480ee526683531"><code>2e6e25aa330d</code></a>.
   
 
           </div>
@@ -6179,9 +6179,17 @@ spark-on-k8s<span class="w"> </span>api<span class="w"> </span>start<span class=
 </code></pre></div>
 <p>The console follows your browser’s light or dark color scheme. Choose a namespace,
 then select <strong>Running</strong>, <strong>Pending</strong> or <strong>Failed</strong> to filter the list. Select the
-same count again to show all statuses without clearing your search. Use <strong>Default
-order</strong> to switch between the original order, application name and creation time.
-Entries without the selected value appear last in either direction.</p>
+same count again to show all statuses without clearing your search.</p>
+<p>Search by name, application ID, driver pod, driver UID, image, Kubernetes node
+or Spark version. Choose a field to narrow a match. For example, select
+<strong>Node</strong> and enter a worker name to find the drivers scheduled there.
+Search matches part of a value and ignores case.</p>
+<p>Use the sort menu to order by name, creation time or runtime. <strong>Longest
+runtime</strong> and <strong>Shortest runtime</strong> compare elapsed time for running drivers
+with the recorded duration of finished drivers. Missing or invalid times
+sort last. Elapsed times advance on screen. The order updates when the
+application data changes or you reselect the sort after switching away.
+Choose <strong>Default order</strong> to restore the original sequence.</p>
 <p>Counts, filters and sorting apply to loaded applications. Use <strong>Load more</strong> to
 include another page. Background refresh keeps your filters and sort order.
 Check the last successful fetch time and polling state before acting on a driver.
@@ -6237,8 +6245,17 @@ updates changed blocks as output arrives. Search covers the entire reading view.
 discarded. Choose <strong>Freeze reading view</strong> to keep those lines available for
 search and <strong>Copy visible</strong> as the live buffer changes. <strong>Download live buffer</strong>
 exports all currently buffered lines, even during a search or a freeze. The
-excerpt preview lets you review and edit bounded text before sharing it.
-Connection failures appear separately from log text, and a history-server outage
+excerpt preview lets you review and edit bounded text before sharing it.</p>
+<p>By default, search shows only lines that contain your text, ignoring case.
+Select <strong>Show 2 lines before and after</strong> to include surrounding output. Where
+ranges overlap, each line appears once. <strong>Copy visible</strong> and <strong>Prepare excerpt</strong>
+include those extra lines. <strong>Download live buffer</strong> still uses all buffered lines.</p>
+<p>In the search field, press Enter to jump to the next matching line or Shift +
+Enter to go back. The arrow buttons do the same, wrapping at either end.
+The highlighted line keeps its original number. Jumping in live output pauses
+auto-scroll while new lines continue arriving. Use <strong>Freeze reading view</strong> to
+keep a match available while older lines leave the live buffer.</p>
+<p>Connection failures appear separately from log text, and a history-server outage
 leaves live applications available. JavaScript and CSS are packaged with the Python
 distribution; no CDN is needed.</p>
 <p>Open <code>http://127.0.0.1:8080/webserver/apps?namespace=spark</code> and use <strong>Open Spark UI</strong>
@@ -6618,7 +6635,7 @@ as <code>10s</code> are invalid because the setting is parsed as an integer.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:37:34 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:28:26 UTC">December 30, 2026</span>
   </span>
 
     

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="7d2140e7af0007768bba6b3a6b149b709ace27d6">
+    <meta name="documentation-source" content="2e6e25aa330dfbd40084198175480ee526683531">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/7d2140e7af0007768bba6b3a6b149b709ace27d6"><code>7d2140e7af00</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2e6e25aa330dfbd40084198175480ee526683531"><code>2e6e25aa330d</code></a>.
   
 
           </div>
@@ -1590,6 +1590,17 @@
     <span class="md-ellipsis">
       
         Find a failed executor
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-outliers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find outliers
       
     </span>
   </a>
@@ -5871,6 +5882,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#find-outliers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find outliers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#compare-usage-with-requests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5947,6 +5969,26 @@ the driver name and UID. <strong>Partial snapshot</strong> means listing failed,
 pods exceeded the limit, or some identities could not be verified. Deleted pods
 cannot be recovered from this view. Refresh the application list if the driver
 has been replaced.</p>
+<h2 id="find-outliers">Find outliers<a class="headerlink" href="#find-outliers" title="Permanent link">&para;</a></h2>
+<p>Use <strong>Pod filter</strong> to narrow the search. Counts cover the full snapshot.
+The search box and selected filter both apply to the cards. Filtering and
+sorting require no extra reads and leave the request and cost estimates unchanged.</p>
+<ul>
+<li><strong>Memory ≥ 90% of limit</strong> and <strong>CPU over request</strong> match when any measured
+  container meets the threshold. Only positive limits and requests qualify.</li>
+<li><strong>Memory kills</strong> includes previous attempts. <strong>Restarted</strong> requires a
+  positive restart count. Use <strong>Failed</strong> for the current pod phase.</li>
+<li><strong>Awaiting a node</strong> shows pending pods with no assigned node. Check
+  Diagnostics to see whether scheduling is blocked.</li>
+<li><strong>Missing usage</strong> shows running pods with a missing CPU or memory sample
+  for at least one regular container. A measured zero counts as available.</li>
+</ul>
+<p>Use <strong>Sort pods</strong> to put the highest values first. Memory pressure compares
+each measured container with its own positive memory limit and shows the
+highest percentage and container name per pod. CPU usage sums cores across
+regular containers, including sidecars. A missing CPU sample makes the pod
+total unavailable. Restarts use the reported count, including init containers.
+Unavailable values follow measured zeros. Ties keep their snapshot order.</p>
 <h2 id="compare-usage-with-requests">Compare usage with requests<a class="headerlink" href="#compare-usage-with-requests" title="Permanent link">&para;</a></h2>
 <p>Cards show CPU in cores and memory in MiB for each regular container, including
 sidecars. The bars compare usage with requests. For example, 1.5 cores used
@@ -6019,7 +6061,7 @@ Clock skew, unavailable metrics or denied reads can also leave usage blank.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:00:10 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:28:26 UTC">December 30, 2026</span>
   </span>
 
     

@@ -315,7 +315,7 @@ def run_execution(api, client, args, namespace):
         assert ready["client_version"] == ready["spark_version"] == args.spark_version
         assert ready["warnings"] == []
         save(args.artifacts / "sdk-resources.json", identities(api, handle))
-        with profile.session() as first:
+        with profile.session(expected_app_id=handle.run.app_id) as first:
             assert first.version == args.spark_version
             assert first.conf.get("spark.app.id") == handle.run.app_id
             dataframe_sum = first.range(0, 10000, 1, 4).groupBy().sum("id").first()[0]

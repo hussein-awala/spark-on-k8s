@@ -5,6 +5,7 @@ import type {
   ConsoleTransport,
   Diagnosis,
   RunHistoryConfig,
+  RunIdentity,
   RunPage,
 } from "./types";
 
@@ -78,6 +79,23 @@ export function appHistoryPath(
     config.basePath,
     `/webserver/ui-history/history/${encodeURIComponent(app.app_id)}`,
   );
+}
+
+export function runPath(config: ConsoleConfig, run: RunIdentity): string {
+  const { namespace, app_id, driver_pod, driver_uid } = run;
+  const query = new URLSearchParams({
+    namespace,
+    app_id,
+    driver_pod,
+    driver_uid,
+  });
+  return consolePath(config.basePath, `/webserver/run?${query}`);
+}
+
+export function driverHeaders(
+  driverUid?: string | null,
+): Record<string, string> {
+  return driverUid == null ? {} : { "X-Spark-Driver-Uid": driverUid };
 }
 
 export function errorMessage(error: unknown): string {
@@ -191,23 +209,31 @@ export function createConsoleTransport(
       const data = (await response.json()) as { items: ConsoleApplication[] };
       return data.items;
     },
-    async killApp(namespace, appId): Promise<void> {
+    async killApp(namespace, appId, driverUid): Promise<void> {
       await checkResponse(
         await fetch(
           url(
             `/app/${encodeURIComponent(namespace)}/${encodeURIComponent(appId)}`,
           ),
-          { method: "PATCH", credentials: "same-origin" },
+          {
+            method: "PATCH",
+            headers: driverHeaders(driverUid),
+            credentials: "same-origin",
+          },
         ),
       );
     },
-    async deleteApp(namespace, appId): Promise<void> {
+    async deleteApp(namespace, appId, driverUid): Promise<void> {
       await checkResponse(
         await fetch(
           url(
             `/app/${encodeURIComponent(namespace)}/${encodeURIComponent(appId)}`,
           ),
-          { method: "DELETE", credentials: "same-origin" },
+          {
+            method: "DELETE",
+            headers: driverHeaders(driverUid),
+            credentials: "same-origin",
+          },
         ),
       );
     },

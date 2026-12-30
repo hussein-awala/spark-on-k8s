@@ -21,7 +21,7 @@ def test_delete_app_forwards_force(query, force):
 
     assert response.status_code == 200
     manager_class.return_value.delete_app.assert_awaited_once_with(
-        namespace="test-namespace", app_id="test-app", force=force
+        namespace="test-namespace", app_id="test-app", force=force, expected_driver_uid=None
     )
 
 
@@ -33,7 +33,9 @@ def test_kill_app_forwards_the_target_and_returns_success():
         response = TestClient(app).patch("/app/analytics/app-1")
     assert response.status_code == 200
     assert response.content == b""
-    manager_class.return_value.kill_app.assert_awaited_once_with(namespace="analytics", app_id="app-1")
+    manager_class.return_value.kill_app.assert_awaited_once_with(
+        namespace="analytics", app_id="app-1", expected_driver_uid=None
+    )
 
 
 @pytest.mark.parametrize(
@@ -146,3 +148,84 @@ def test_throttled_driver_exec_upgrade_is_reported_once(monkeypatch):
         'spark_on_k8s_api_audit_events_total{event="app.kill",outcome="rejected",code="too_many_requests"} 1'
         in audit.metric_lines()
     )
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    "values",
+    [[""], [" "], ["old driver"], ["x" * 129], ["one,two"], ["one", "two"], ["same", "same"]],
+)
+def test_malformed_driver_uid_rejected_before_cluster_access(method, values):
+    from spark_on_k8s.api.utils import install_error_handlers
+
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(router)
+    with mock.patch("spark_on_k8s.api.app.AsyncSparkAppManager") as manager:
+        response = TestClient(app).request(
+            method,
+            "/app/analytics/report",
+            headers=[("X-Spark-Driver-Uid", value) for value in values],
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    manager.assert_not_called()
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+@pytest.mark.parametrize("observed_uid", ["confirmed-uid", "replacement-uid", None])
+def test_app_action_checks_confirmed_uid_before_mutation(monkeypatch, method, observed_uid):
+    from types import SimpleNamespace
+
+    import aiohttp
+    from spark_on_k8s.api import KubernetesClientSingleton
+    from spark_on_k8s.api.utils import install_error_handlers
+    from spark_on_k8s.utils import async_app_manager
+
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(router)
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(name="report-driver", uid=observed_uid),
+        status=SimpleNamespace(phase="Running"),
+        spec=SimpleNamespace(containers=[SimpleNamespace(name="driver")]),
+    )
+    api = mock.AsyncMock()
+    api.list_namespaced_pod.return_value = SimpleNamespace(items=[pod])
+    api.connect_get_namespaced_pod_exec.return_value.__aenter__.return_value.__aiter__.return_value = [
+        SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=b'\x03{"status":"Success"}')
+    ]
+    monkeypatch.setattr(KubernetesClientSingleton, "client_manager", mock.MagicMock())
+    monkeypatch.setattr(async_app_manager.k8s_async, "CoreV1Api", mock.Mock(return_value=api))
+    websocket = mock.MagicMock()
+    monkeypatch.setattr(async_app_manager, "WsApiClient", websocket)
+    response = TestClient(app).request(
+        method,
+        "/app/analytics/report?force=true",
+        headers={"X-Spark-Driver-Uid": "confirmed-uid"},
+    )
+
+    api.list_namespaced_pod.assert_awaited_once_with(
+        namespace="analytics", label_selector="spark-app-id=report,spark-role=driver"
+    )
+    if observed_uid != "confirmed-uid":
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "application_state"
+        assert "replacement-uid" not in response.text
+        websocket.assert_not_called()
+        api.connect_get_namespaced_pod_exec.assert_not_awaited()
+        api.delete_namespaced_pod.assert_not_awaited()
+    elif method == "PATCH":
+        assert response.status_code == 200
+        api.connect_get_namespaced_pod_exec.assert_awaited_once()
+        assert api.connect_get_namespaced_pod_exec.await_args.args == ("report-driver", "analytics")
+        api.delete_namespaced_pod.assert_not_awaited()
+    else:
+        assert response.status_code == 200
+        api.connect_get_namespaced_pod_exec.assert_not_awaited()
+        api.delete_namespaced_pod.assert_awaited_once()
+        kwargs = api.delete_namespaced_pod.await_args.kwargs
+        assert kwargs["name"] == "report-driver"
+        assert kwargs["body"].preconditions.uid == "confirmed-uid"
+        assert kwargs["body"].grace_period_seconds == 0

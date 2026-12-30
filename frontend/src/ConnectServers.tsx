@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusBadge } from "./Applications";
 import { checkResponse, consolePath, errorMessage } from "./client";
 import { Dialog } from "./Dialog";
@@ -30,6 +30,41 @@ interface Observation {
 }
 
 const apiPath = "/webserver/api/connect";
+const warningSeconds = 15 * 60;
+const phases = [
+  "Running",
+  "Pending",
+  "Failed",
+  "Succeeded",
+  "Deleting",
+  "Unknown",
+];
+
+function phase(server: Server) {
+  return server.status === "deleting"
+    ? "Deleting"
+    : server.driver_phase || "Unknown";
+}
+
+// Each page has a different observation time. Sort by estimated deadline,
+// never by the raw seconds remaining at the time of each request.
+function deadline(server: Server, observed: number) {
+  if (
+    server.status === "terminated" ||
+    server.status === "deleting" ||
+    server.max_runtime == null ||
+    server.remaining_seconds == null
+  )
+    return Infinity;
+  return observed + server.remaining_seconds * 1000;
+}
+
+type ListedServer = Server & { observed: number; deadline: number };
+
+function secondsLeft(server: ListedServer, now: number) {
+  const elapsedUntil = Math.max(server.observed, now);
+  return Math.max(0, Math.ceil((server.deadline - elapsedUntil) / 1000));
+}
 
 function duration(seconds: number) {
   if (seconds < 60) return `${seconds}s`;
@@ -40,16 +75,16 @@ function duration(seconds: number) {
     : `${hours}h ${Math.floor(seconds / 60) % 60}m`;
 }
 
-function Lifetime({ server, elapsed }: { server: Server; elapsed: number }) {
-  const { max_runtime: limit, remaining_seconds: remaining, status } = server;
+function Lifetime({ server, now }: { server: ListedServer; now: number }) {
+  const { max_runtime: limit, status } = server;
   if (limit == null) return <span className="muted">No runtime limit</span>;
   if (status === "terminated" || status === "deleting")
     return <span>{duration(limit)} limit</span>;
-  if (remaining == null)
+  if (!Number.isFinite(server.deadline))
     return <span>{duration(limit)} limit · Deadline unknown</span>;
-  const left = Math.max(0, remaining - elapsed);
+  const left = secondsLeft(server, now);
   return (
-    <div className={left <= 900 ? "connect-warning" : ""}>
+    <div className={left <= warningSeconds ? "connect-warning" : ""}>
       <strong>{left ? `${duration(left)} left` : "Deadline reached"}</strong> ·{" "}
       {duration(limit)} limit
       <progress aria-label="Runtime used" max={limit} value={limit - left} />
@@ -78,7 +113,11 @@ export function ConnectServers(props: Props) {
 function ServerList({ config, onNamespaceChange }: Props) {
   const { namespace } = config;
   const [scope, setScope] = useState(namespace);
-  const [servers, setServers] = useState<(Server & { observed: number })[]>([]);
+  const [servers, setServers] = useState<ListedServer[]>([]);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [expiring, setExpiring] = useState(false);
+  const [order, setOrder] = useState("default");
   const [cursor, setCursor] = useState<string | null>(null);
   const [canDelete, setCanDelete] = useState(false);
   const [selected, setSelected] = useState<Server | null>(null);
@@ -129,7 +168,11 @@ function ServerList({ config, onNamespaceChange }: Props) {
         )
           throw new Error("Invalid server list for this namespace.");
         const observed = Date.now();
-        const rows = page.items.map((server) => ({ ...server, observed }));
+        const rows = page.items.map((server) => ({
+          ...server,
+          observed,
+          deadline: deadline(server, observed),
+        }));
         setServers((previous) => (next ? [...previous, ...rows] : rows));
         setCursor(page.next_cursor);
         setCanDelete(page.allow_delete === true && config.allowDelete);
@@ -151,6 +194,26 @@ function ServerList({ config, onNamespaceChange }: Props) {
       window.clearInterval(timer);
     };
   }, [load]);
+
+  const ordered = useMemo(
+    () =>
+      order === "deadline"
+        ? [...servers].sort((a, b) => a.deadline - b.deadline)
+        : servers,
+    [servers, order],
+  );
+  const query = search.trim().toLowerCase();
+  const due = ordered.filter(
+    (server) => secondsLeft(server, now) <= warningSeconds,
+  );
+  const matches = (expiring ? due : ordered).filter(
+    (server) =>
+      (status === "all" || phase(server) === status) &&
+      (!query ||
+        server.app_id.toLowerCase().includes(query) ||
+        server.name?.toLowerCase().includes(query)),
+  );
+  const filtered = !!query || status !== "all" || expiring;
 
   return (
     <>
@@ -176,7 +239,7 @@ function ServerList({ config, onNamespaceChange }: Props) {
           <Icon name="refresh" className={loading ? "spinning" : ""} /> Refresh
         </button>
       </header>
-      <div className="scope-bar">
+      <div className="scope-bar connect-scope">
         {config.namespaceEditable === false ? (
           <span className="namespace-label">
             Namespace <strong>{namespace}</strong>
@@ -225,9 +288,13 @@ function ServerList({ config, onNamespaceChange }: Props) {
             )}
           </form>
         )}
-        <span className="refresh-settings">
-          {servers.length} loaded {cursor ? "· More available" : ""}
-        </span>
+        <button
+          className={`button button-small ${expiring ? "button-active" : "button-secondary"}`}
+          aria-pressed={expiring}
+          onClick={() => setExpiring(!expiring)}
+        >
+          <Icon name="clock" /> 15 min left or less · {due.length} loaded
+        </button>
       </div>
       {notice && (
         <p role="status" className="notice notice-info">
@@ -249,7 +316,66 @@ function ServerList({ config, onNamespaceChange }: Props) {
           className="applications-card connect-list"
           aria-label="Connect servers"
         >
-          {servers.map((server) => {
+          <div className="table-toolbar application-controls">
+            <div className="section-title">
+              <h2>Servers</h2>
+              <span className="count-pill" role="status">
+                {filtered && `${matches.length} of `}
+                {servers.length} loaded{cursor ? " · More available" : ""}
+              </span>
+            </div>
+            <div className="table-filters">
+              <label className="search-field">
+                <Icon name="search" />
+                <span className="sr-only">Search loaded Connect servers</span>
+                <input
+                  type="search"
+                  placeholder="Name or application ID…"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <label className="status-select">
+                <span className="sr-only">Filter by driver status</span>
+                <select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  {phases.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="status-select">
+                <span className="sr-only">Sort loaded Connect servers</span>
+                <select
+                  value={order}
+                  onChange={(event) => setOrder(event.target.value)}
+                >
+                  <option value="default">Default order</option>
+                  <option value="deadline">Deadline first</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          {!matches.length && (
+            <div className="empty-state">
+              <h3>No matching servers on loaded pages</h3>
+              {cursor && <p>Load more to search additional servers.</p>}
+              <button
+                className="button button-secondary"
+                onClick={() => {
+                  setSearch("");
+                  setStatus("all");
+                  setExpiring(false);
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+          {matches.map((server) => {
             const elapsed = Math.max(
               0,
               Math.floor((now - server.observed) / 1000),
@@ -261,13 +387,7 @@ function ServerList({ config, onNamespaceChange }: Props) {
                   <span className="mono">{server.app_id}</span>
                 </div>
                 <div>
-                  <StatusBadge
-                    status={
-                      server.status === "deleting"
-                        ? "Deleting"
-                        : server.driver_phase || "Unknown"
-                    }
-                  />
+                  <StatusBadge status={phase(server)} />
                   <span className="muted">
                     {server.spark_version && `Spark ${server.spark_version} · `}
                     {server.age_seconds == null
@@ -275,7 +395,7 @@ function ServerList({ config, onNamespaceChange }: Props) {
                       : `Age ${duration(server.age_seconds + elapsed)}`}
                   </span>
                 </div>
-                <Lifetime server={server} elapsed={elapsed} />
+                <Lifetime server={server} now={now} />
                 <button
                   className="button button-secondary button-small"
                   disabled={loading}

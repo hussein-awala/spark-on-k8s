@@ -1,3 +1,10 @@
+.spark-console .connect-scope {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.spark-console .connect-list .table-toolbar {
+  border-bottom: 1px solid var(--line);
+}
 .spark-console .connect-row {
   display: grid;
   align-items: center;

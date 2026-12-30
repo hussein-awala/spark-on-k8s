@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { consolePath, errorMessage } from "./client";
+import { consolePath, errorMessage, runPath } from "./client";
 import { Dialog } from "./Dialog";
 import { Icon } from "./icons";
 import { downloadText } from "./LogExcerpt";
@@ -231,9 +231,26 @@ function JobForm({ config }: { config: ConsoleConfig }) {
           </>
         )}
         {trace}
+        {!unknown && !result.driver_uid && (
+          <p>
+            The server did not return a driver UID. A verified receipt is
+            unavailable.
+          </p>
+        )}
         <div className="submit-buttons">
+          {!unknown && result.driver_uid && (
+            <a
+              className={primary}
+              href={runPath(config, {
+                ...result,
+                driver_uid: result.driver_uid,
+              })}
+            >
+              View this run <Icon name="arrow" />
+            </a>
+          )}
           <a
-            className={primary}
+            className={!unknown && result.driver_uid ? secondary : primary}
             href={consolePath(
               config.basePath,
               `/webserver/apps?namespace=${encodeURIComponent(draft.namespace)}`,
@@ -241,12 +258,13 @@ function JobForm({ config }: { config: ConsoleConfig }) {
           >
             View applications <Icon name="arrow" />
           </a>
-          {!unknown && (
+          {!unknown && result.driver_uid && (
             <button
               className={secondary}
               onClick={() =>
                 downloadText(
-                  JSON.stringify(result, null, 2) + "\n",
+                  JSON.stringify({ schema_version: 1, run: result }, null, 2) +
+                    "\n",
                   `${result.app_id}.json`,
                 )
               }

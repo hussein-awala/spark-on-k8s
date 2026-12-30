@@ -461,6 +461,21 @@ terminates TLS, Airflow must see the public scheme and host (for example
 `https` origin does not match and the tab's log stream and actions are refused. The
 Spark API's own permissions still apply.
 
+For **Stop** and **Delete**, the tab sends the displayed driver pod's UID in
+`X-Spark-Driver-Uid` when available. Airflow checks it against a fresh,
+task-owned driver lookup. If the UID changed or cannot be matched, Airflow
+refuses the action with HTTP 409. Refresh the tab and check the new driver
+before deciding whether to proceed. Airflow sends the verified UID from the
+lookup to the Spark API, which checks the selected driver again. Kubernetes
+enforces the UID during deletion. Its exec operation for **Stop** has no
+atomic UID check, so a replacement between lookup and exec remains possible.
+
+Upgrade the Spark API first, then the Airflow API server's plugin, then reload
+open tabs. Configure proxies on both hops to preserve `X-Spark-Driver-Uid`.
+Older components can omit or ignore the header. If neither the tab nor the
+Spark service supplies a UID, the existing task and ownership checks still
+apply, but cannot distinguish a replacement with identical names and labels.
+
 After the driver pod is deleted, the tab shows only the saved task-local
 application ID with unknown status. It offers an external history link only when
 the Spark API reports a configured History Server. It disables live

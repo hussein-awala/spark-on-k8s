@@ -7,6 +7,7 @@ import {
   ConsoleRequestError,
   errorMessage,
   mergeApplications,
+  runPath,
 } from "./client";
 import { useApplicationWatch, type WatchSnapshot } from "./useApplicationWatch";
 import { Duration } from "./Duration";
@@ -472,8 +473,9 @@ export function Applications({
     try {
       const { app, action } = confirmation;
       if (action === "kill")
-        await transport.killApp(app.namespace!, app.app_id);
-      else await transport.deleteApp(app.namespace!, app.app_id);
+        await transport.killApp(app.namespace!, app.app_id, app.driver_uid);
+      else
+        await transport.deleteApp(app.namespace!, app.app_id, app.driver_uid);
       setFeedback(
         action === "kill"
           ? `Stop requested for ${app.name || app.app_id}.`
@@ -483,7 +485,13 @@ export function Applications({
       if (action === "delete") setSelectedId(null);
       void loadApps();
     } catch (failure) {
-      setActionError(errorMessage(failure));
+      if (
+        failure instanceof ConsoleRequestError &&
+        [404, 409].includes(failure.status)
+      ) {
+        setSnapshotCurrent(false);
+        setLoadError({ message: errorMessage(failure) });
+      } else setActionError(errorMessage(failure));
     } finally {
       setActionBusy(false);
     }
@@ -992,42 +1000,26 @@ export function Applications({
               Snapshot refresh failed. Previous application data is still shown.
             </p>
           )}
-          <dl className="detail-grid">
-            {[
-              ["Application ID", selected.app_id],
-              [
-                "Namespace",
-                selected.namespace || "Unknown · archived application",
-              ],
-              ["Created", dateLabel(selected.created_at)],
-              ["Driver pod", selected.driver_pod],
-              ["Image", selected.image],
-              ["Spark version", selected.spark_version],
-              ["Node", selected.node_name],
-              [
-                "Started",
-                selected.started_at &&
-                  new Date(selected.started_at).toLocaleString(),
-              ],
-              [
-                "Finished",
-                selected.finished_at &&
-                  new Date(selected.finished_at).toLocaleString(),
-              ],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value || "—"}</dd>
-              </div>
-            ))}
-            <div>
-              <dt>Duration</dt>
-              <dd>
-                <Duration app={selected} />
-              </dd>
-            </div>
-          </dl>
+          <DriverDetails selected={selected} />
           <div className="detail-links">
+            {!config.embedded &&
+              selected.source === "kubernetes" &&
+              selected.driver_logs &&
+              selected.driver_uid &&
+              selected.driver_pod &&
+              selected.namespace && (
+                <a
+                  className="text-link"
+                  href={runPath(config, {
+                    namespace: selected.namespace,
+                    app_id: selected.app_id,
+                    driver_pod: selected.driver_pod,
+                    driver_uid: selected.driver_uid,
+                  })}
+                >
+                  View this run <Icon name="arrow" />
+                </a>
+              )}
             <AppLinks
               app={selected}
               config={config}
@@ -1148,5 +1140,41 @@ export function Applications({
         </Dialog>
       )}
     </div>
+  );
+}
+
+export function DriverDetails({ selected }: { selected: ConsoleApplication }) {
+  return (
+    <dl className="detail-grid">
+      {[
+        ["Application ID", selected.app_id],
+        ["Namespace", selected.namespace || "Unknown · archived application"],
+        ["Created", dateLabel(selected.created_at)],
+        ["Driver pod", selected.driver_pod],
+        ["Image", selected.image],
+        ["Spark version", selected.spark_version],
+        ["Node", selected.node_name],
+        [
+          "Started",
+          selected.started_at && new Date(selected.started_at).toLocaleString(),
+        ],
+        [
+          "Finished",
+          selected.finished_at &&
+            new Date(selected.finished_at).toLocaleString(),
+        ],
+      ].map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value || "—"}</dd>
+        </div>
+      ))}
+      <div>
+        <dt>Duration</dt>
+        <dd>
+          <Duration app={selected} />
+        </dd>
+      </div>
+    </dl>
   );
 }

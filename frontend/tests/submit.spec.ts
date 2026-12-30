@@ -97,7 +97,16 @@ test("plans before submission, requires a new plan after edits and sends identic
   await expect(page.getByRole("status")).toContainText("job-1");
   expect(plans).toHaveLength(2);
   expect(submitted).toEqual([plans[1]]);
-  expect(JSON.parse(await download(page, "Download receipt"))).toEqual(receipt);
+  expect(JSON.parse(await download(page, "Download receipt"))).toEqual({
+    schema_version: 1,
+    run: receipt,
+  });
+  await expect(
+    page.getByRole("link", { name: "View this run" }),
+  ).toHaveAttribute(
+    "href",
+    "/nested/spark/webserver/run?namespace=analytics&app_id=report-01&driver_pod=report-01-driver&driver_uid=123",
+  );
   await expect(
     page.getByRole("link", { name: "View applications" }),
   ).toHaveAttribute("href", "/nested/spark/webserver/apps?namespace=analytics");
@@ -252,4 +261,41 @@ test("submission controls are unavailable in embedded or disabled consoles", asy
     await expect(page.getByRole("link", { name: "Submit job" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Plan job" })).toHaveCount(0);
   }
+});
+
+test("submission without a driver UID cannot produce an unusable receipt or run link", async ({
+  page,
+}) => {
+  await page.route(base + "plan", (route) => route.fulfill({ json: plan }));
+  await page.route(base + "submit", (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        schema_version: 1,
+        operation: "submit",
+        run: { ...receipt, driver_uid: undefined },
+        error: null,
+        status: null,
+      },
+    }),
+  );
+  await page.goto(fixture);
+  await fill(page);
+  await page.getByRole("button", { name: "Plan job" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Submit job" })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "did not return a driver UID",
+  );
+  await expect(
+    page.getByRole("button", { name: "Download receipt" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "View this run" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("link", { name: "View applications" }),
+  ).toBeVisible();
 });

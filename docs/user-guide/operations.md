@@ -39,6 +39,25 @@ Do not replay data writes, delete shared PVCs or repair streaming checkpoints
 based only on a pod failure. Keep images, job definitions and external data
 recovery procedures independently versioned.
 
+## Stop or delete the driver you inspected
+
+When calling `PATCH` (stop) or `DELETE` on `/app/{namespace}/{app_id}`, send
+`X-Spark-Driver-Uid` with the driver UID from your original submission receipt
+or the live snapshot you reviewed. This protects against a replacement driver
+reusing the same application ID between review and action. The header is
+optional for existing API clients. Without it, the API selects the current
+driver by application ID. Configure gateways to preserve the header.
+
+Send the UID once as 1–128 printable ASCII characters without spaces or commas.
+Malformed or repeated values return HTTP 400. A mismatch or a missing UID on
+the selected driver returns HTTP 409 without requesting the action. Refresh
+and inspect the current driver before deciding whether to act again.
+
+Deletion passes the selected UID to Kubernetes as a precondition, even with
+`force=true`. Stop checks the UID before opening the exec connection. Kubernetes
+exec addresses a pod by name, so it cannot exclude a same-name replacement
+between the check and the signal.
+
 ## Bound and clean up abandoned runs
 
 A killed client, CI runner or worker cannot stop what it submitted. For runs with a

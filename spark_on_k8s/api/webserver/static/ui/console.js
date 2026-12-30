@@ -32,7 +32,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 		T: null,
 		S: null
 	}, T = Object.prototype.hasOwnProperty;
-	function ee(e, n, r) {
+	function E(e, n, r) {
 		var i = r.ref;
 		return {
 			$$typeof: t,
@@ -42,11 +42,11 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			props: r
 		};
 	}
-	function te(e) {
+	function ee(e) {
 		return typeof e == "object" && !!e && e.$$typeof === t;
 	}
-	var E = /\/+/g;
-	function ne(e, t) {
+	var D = /\/+/g;
+	function te(e, t) {
 		return typeof e == "object" && e && e.key != null ? function(e) {
 			var t = {
 				"=": "=0",
@@ -57,7 +57,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			});
 		}("" + e.key) : t.toString(36);
 	}
-	function re(e) {
+	function O(e) {
 		switch (e.status) {
 			case "fulfilled": return e.value;
 			case "rejected": throw e.reason;
@@ -72,7 +72,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 		}
 		throw e;
 	}
-	function D(e, r, i, a, o) {
+	function k(e, r, i, a, o) {
 		var s = typeof e;
 		(s === "undefined" || s === "boolean") && (e = null);
 		var c = !1;
@@ -88,34 +88,34 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 				case n:
 					c = !0;
 					break;
-				case d: return c = e._init, D(c(e._payload), r, i, a, o);
+				case d: return c = e._init, k(c(e._payload), r, i, a, o);
 			}
 		}
-		if (c) return o = o(e), c = a === "" ? "." + ne(e, 0) : a, S(o) ? (i = "", c != null && (i = c.replace(E, "$&/") + "/"), D(o, r, i, "", function(e) {
+		if (c) return o = o(e), c = a === "" ? "." + te(e, 0) : a, S(o) ? (i = "", c != null && (i = c.replace(D, "$&/") + "/"), k(o, r, i, "", function(e) {
 			return e;
-		})) : o != null && (te(o) && (o = function(e, t) {
-			return ee(e.type, t, e.props);
-		}(o, i + (o.key == null || e && e.key === o.key ? "" : ("" + o.key).replace(E, "$&/") + "/") + c)), r.push(o)), 1;
+		})) : o != null && (ee(o) && (o = function(e, t) {
+			return E(e.type, t, e.props);
+		}(o, i + (o.key == null || e && e.key === o.key ? "" : ("" + o.key).replace(D, "$&/") + "/") + c)), r.push(o)), 1;
 		c = 0;
 		var l = a === "" ? "." : a + ":";
-		if (S(e)) for (var u = 0; u < e.length; u++) a = e[u], s = l + ne(a, u), c += D(a, r, i, s, o);
+		if (S(e)) for (var u = 0; u < e.length; u++) a = e[u], s = l + te(a, u), c += k(a, r, i, s, o);
 		else if (typeof (u = function(e) {
 			return typeof e != "object" || !e ? null : typeof (e = m && e[m] || e["@@iterator"]) == "function" ? e : null;
-		}(e)) == "function") for (e = u.call(e), u = 0; !(a = e.next()).done;) a = a.value, s = l + ne(a, u++), c += D(a, r, i, s, o);
+		}(e)) == "function") for (e = u.call(e), u = 0; !(a = e.next()).done;) a = a.value, s = l + te(a, u++), c += k(a, r, i, s, o);
 		else if (s === "object") {
-			if (typeof e.then == "function") return D(re(e), r, i, a, o);
+			if (typeof e.then == "function") return k(O(e), r, i, a, o);
 			throw r = String(e), Error("Objects are not valid as a React child (found: " + (r === "[object Object]" ? "object with keys {" + Object.keys(e).join(", ") + "}" : r) + "). If you meant to render a collection of children, use an array instead.");
 		}
 		return c;
 	}
-	function O(e, t, n) {
+	function A(e, t, n) {
 		if (e == null) return e;
 		var r = [], i = 0;
-		return D(e, r, "", "", function(e) {
+		return k(e, r, "", "", function(e) {
 			return t.call(n, e, i++);
 		}), r;
 	}
-	function ie(e) {
+	function ne(e) {
 		if (e._status === -1) {
 			var t = (0, e._result)();
 			t.then(function(n) {
@@ -127,7 +127,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 		if (e._status === 1) return e._result.default;
 		throw e._result;
 	}
-	var k = typeof reportError == "function" ? reportError : function(e) {
+	var j = typeof reportError == "function" ? reportError : function(e) {
 		if (typeof window == "object" && typeof window.ErrorEvent == "function") {
 			var t = new window.ErrorEvent("error", {
 				bubbles: !0,
@@ -142,54 +142,54 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 		}
 		console.error(e);
 	};
-	function A(e) {
+	function re(e) {
 		var t = w.T, n = {};
 		n.types = t === null ? null : t.types, w.T = n;
 		try {
 			var r = e(), i = w.S;
-			i !== null && i(n, r), typeof r == "object" && r && typeof r.then == "function" && r.then(C, k);
+			i !== null && i(n, r), typeof r == "object" && r && typeof r.then == "function" && r.then(C, j);
 		} catch (e) {
-			k(e);
+			j(e);
 		} finally {
 			t !== null && n.types !== null && (t.types = n.types), w.T = t;
 		}
 	}
-	function ae(e) {
+	function ie(e) {
 		var t = w.T;
 		if (t !== null) {
 			var n = t.types;
 			n === null ? t.types = [e] : n.indexOf(e) === -1 && n.push(e);
-		} else A(ae.bind(null, e));
+		} else re(ie.bind(null, e));
 	}
-	var j = {
-		map: O,
+	var ae = {
+		map: A,
 		forEach: function(e, t, n) {
-			O(e, function() {
+			A(e, function() {
 				t.apply(this, arguments);
 			}, n);
 		},
 		count: function(e) {
 			var t = 0;
-			return O(e, function() {
+			return A(e, function() {
 				t++;
 			}), t;
 		},
 		toArray: function(e) {
-			return O(e, function(e) {
+			return A(e, function(e) {
 				return e;
 			}) || [];
 		},
 		only: function(e) {
-			if (!te(e)) throw Error("React.Children.only expected to receive a single React element child.");
+			if (!ee(e)) throw Error("React.Children.only expected to receive a single React element child.");
 			return e;
 		}
 	};
-	e.Activity = f, e.Children = j, e.Component = v, e.Fragment = r, e.Profiler = a, e.PureComponent = b, e.StrictMode = i, e.Suspense = l, e.ViewTransition = p, e.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE = w, e.__COMPILER_RUNTIME = {
+	e.Activity = f, e.Children = ae, e.Component = v, e.Fragment = r, e.Profiler = a, e.PureComponent = b, e.StrictMode = i, e.Suspense = l, e.ViewTransition = p, e.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE = w, e.__COMPILER_RUNTIME = {
 		__proto__: null,
 		c: function(e) {
 			return w.H.useMemoCache(e);
 		}
-	}, e.addTransitionType = ae, e.cache = function(e) {
+	}, e.addTransitionType = ie, e.cache = function(e) {
 		return function() {
 			return e.apply(null, arguments);
 		};
@@ -205,7 +205,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			for (var o = Array(a), s = 0; s < a; s++) o[s] = arguments[s + 2];
 			r.children = o;
 		}
-		return ee(e.type, i, r);
+		return E(e.type, i, r);
 	}, e.createContext = function(e) {
 		return e = {
 			$$typeof: s,
@@ -228,7 +228,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			i.children = s;
 		}
 		if (e && e.defaultProps) for (r in o = e.defaultProps) i[r] === void 0 && (i[r] = o[r]);
-		return ee(e, a, i);
+		return E(e, a, i);
 	}, e.createRef = function() {
 		return { current: null };
 	}, e.forwardRef = function(e) {
@@ -236,14 +236,14 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			$$typeof: c,
 			render: e
 		};
-	}, e.isValidElement = te, e.lazy = function(e) {
+	}, e.isValidElement = ee, e.lazy = function(e) {
 		return {
 			$$typeof: d,
 			_payload: {
 				_status: -1,
 				_result: e
 			},
-			_init: ie
+			_init: ne
 		};
 	}, e.memo = function(e, t) {
 		return {
@@ -251,7 +251,7 @@ var e = (e, t) => () => (t || (e((t = { exports: {} }).exports, t, t.exports), e
 			type: e,
 			compare: t === void 0 ? null : t
 		};
-	}, e.startTransition = A, e.unstable_useCacheRefresh = function() {
+	}, e.startTransition = re, e.unstable_useCacheRefresh = function() {
 		return w.H.useCacheRefresh();
 	}, e.use = function(e) {
 		return w.H.use(e);
@@ -310,16 +310,28 @@ function a(e, t) {
 	let o = e ? i(e, !0) : [], s = i(r, !1), c = r === "/" && o.length ? "/" : "";
 	return `/${[...o, ...s].join("/")}${c}${a}`;
 }
-function o(e) {
+function o(e, t) {
+	let { namespace: n, app_id: r, driver_pod: i, driver_uid: o } = t, s = new URLSearchParams({
+		namespace: n,
+		app_id: r,
+		driver_pod: i,
+		driver_uid: o
+	});
+	return a(e.basePath, `/webserver/run?${s}`);
+}
+function s(e) {
+	return e == null ? {} : { "X-Spark-Driver-Uid": e };
+}
+function c(e) {
 	return e instanceof Error ? e.message : "Something went wrong. Please try again.";
 }
-var s = class extends Error {
+var l = class extends Error {
 	status;
 	constructor(e, t) {
 		super(e), this.status = t;
 	}
 };
-async function c(e) {
+async function u(e) {
 	if (e.ok) return e;
 	let t = `The request failed (${e.status}). Please try again.`, n = await e.text();
 	try {
@@ -328,29 +340,29 @@ async function c(e) {
 	} catch {
 		n && !n.trimStart().startsWith("<") && (t = n.slice(0, 500));
 	}
-	throw new s(t, e.status);
+	throw new l(t, e.status);
 }
-function l(e) {
+function d(e) {
 	let t = (t) => a(e.basePath, t);
 	return {
 		async runsConfig(e) {
-			return (await c(await fetch(t("/runs/v1/config"), {
+			return (await u(await fetch(t("/runs/v1/config"), {
 				signal: e,
 				credentials: "same-origin"
 			}))).json();
 		},
-		async listRuns({ namespace: e, status: n, presence: r, q: i, from: a, to: o, limit: s, cursor: l, signal: u }) {
+		async listRuns({ namespace: e, status: n, presence: r, q: i, from: a, to: o, limit: s, cursor: c, signal: l }) {
 			let d = new URLSearchParams({
 				namespace: e,
 				limit: String(s)
 			});
-			return n && d.set("status", n), r && d.set("presence", r), i && d.set("q", i), a && d.set("from", a), o && d.set("to", o), l && d.set("cursor", l), (await c(await fetch(t(`/runs/v1?${d}`), {
-				signal: u,
+			return n && d.set("status", n), r && d.set("presence", r), i && d.set("q", i), a && d.set("from", a), o && d.set("to", o), c && d.set("cursor", c), (await u(await fetch(t(`/runs/v1?${d}`), {
+				signal: l,
 				credentials: "same-origin"
 			}))).json();
 		},
 		async diagnoseApp(e, n) {
-			return u(await c(await fetch(t(`/webserver/api/apps/${encodeURIComponent(e.namespace ?? "")}/pods/${encodeURIComponent(e.driver_pod ?? "")}/diagnostics`), {
+			return f(await u(await fetch(t(`/webserver/api/apps/${encodeURIComponent(e.namespace ?? "")}/pods/${encodeURIComponent(e.driver_pod ?? "")}/diagnostics`), {
 				signal: n,
 				credentials: "same-origin"
 			})), e);
@@ -360,26 +372,28 @@ function l(e) {
 				namespace: e,
 				limit: String(n)
 			});
-			return r && a.set("continue_from", r), (await c(await fetch(t(`/webserver/api/apps?${a}`), {
+			return r && a.set("continue_from", r), (await u(await fetch(t(`/webserver/api/apps?${a}`), {
 				signal: i,
 				credentials: "same-origin"
 			}))).json();
 		},
 		async listHistory({ signal: e }) {
-			return (await (await c(await fetch(t("/webserver/api/history"), {
+			return (await (await u(await fetch(t("/webserver/api/history"), {
 				signal: e,
 				credentials: "same-origin"
 			}))).json()).items;
 		},
-		async killApp(e, n) {
-			await c(await fetch(t(`/app/${encodeURIComponent(e)}/${encodeURIComponent(n)}`), {
+		async killApp(e, n, r) {
+			await u(await fetch(t(`/app/${encodeURIComponent(e)}/${encodeURIComponent(n)}`), {
 				method: "PATCH",
+				headers: s(r),
 				credentials: "same-origin"
 			}));
 		},
-		async deleteApp(e, n) {
-			await c(await fetch(t(`/app/${encodeURIComponent(e)}/${encodeURIComponent(n)}`), {
+		async deleteApp(e, n, r) {
+			await u(await fetch(t(`/app/${encodeURIComponent(e)}/${encodeURIComponent(n)}`), {
 				method: "DELETE",
+				headers: s(r),
 				credentials: "same-origin"
 			}));
 		},
@@ -389,12 +403,12 @@ function l(e) {
 		}
 	};
 }
-async function u(e, t) {
+async function f(e, t) {
 	let { application: n, diagnosis: r } = await e.json(), i = !t.driver_logs && t.app_id === t.driver_pod;
 	if (n?.source !== "kubernetes" || t.driver_uid && n.driver_uid !== t.driver_uid || n.created_at !== t.created_at || n.app_id !== t.app_id || n.driver_logs !== t.driver_logs || n.namespace !== t.namespace || n.driver_pod !== t.driver_pod || !r?.app_id || !i && r.app_id !== t.app_id || r.namespace !== t.namespace || r.driver_pod !== t.driver_pod) throw Error("Diagnostics belong to a different driver. Refresh the application snapshot and try again.");
 	return r;
 }
-function d(e, t) {
+function p(e, t) {
 	let n = new Map(e.map((e) => [e.app_id, e]));
 	for (let e of t) {
 		let t = n.get(e.app_id);
@@ -411,11 +425,113 @@ function d(e, t) {
 	}
 	return [...n.values()];
 }
-function f(e) {
+function m(e) {
 	return e.source === "kubernetes" && e.driver_logs && !!e.namespace;
 }
+// src/useApplicationWatch.ts
+function h(e, t) {
+	let n = new Map(e.map((e) => [e.app_id, e])), r = new Set(e.map((e) => e.driver_uid));
+	return n.size !== e.length || r.size !== e.length || e.some((e) => !e.driver_uid || e.namespace !== t) ? null : {
+		rows: n,
+		apply(i) {
+			let { type: a, app: o } = JSON.parse(i);
+			if (o.source !== "kubernetes" || o.namespace !== t || !o.driver_uid || !o.driver_pod || !o.app_id || typeof o.status != "string" || typeof o.driver_logs != "boolean") return !1;
+			let s = n.get(o.app_id);
+			if (a === "ADDED") {
+				if (s || r.has(o.driver_uid) || n.size >= e.length + 50) return !1;
+				r.add(o.driver_uid);
+			} else {
+				if (s?.driver_uid !== o.driver_uid || s.driver_pod !== o.driver_pod) return !1;
+				if (a === "DELETED") return r.delete(o.driver_uid), n.delete(o.app_id);
+				if (a !== "MODIFIED") return !1;
+			}
+			return n.set(o.app_id, o), !0;
+		}
+	};
+}
+function g({ config: e, snapshot: t, enabled: n, paused: i, reload: o, invalidate: s, publish: c }) {
+	let { basePath: l, namespace: u } = e, d = r.useRef(!1), f = r.useRef(0), p = r.useRef(null), [m, g] = r.useState(!document.hidden), [_, v] = r.useState(null), y = e.watchEnabled && !e.embedded && n;
+	r.useEffect(() => {
+		if (!y) return;
+		let e = () => g(!document.hidden);
+		return e(), document.addEventListener("visibilitychange", e), () => document.removeEventListener("visibilitychange", e);
+	}, [y]);
+	let b = r.useRef({
+		paused: i,
+		invalidate: s,
+		publish: c
+	});
+	return r.useLayoutEffect(() => {
+		b.current = {
+			paused: i,
+			invalidate: s,
+			publish: c
+		};
+	}), r.useEffect(() => {
+		_ && !i && m && (v(null), _.aborted || o());
+	}, [
+		_,
+		i,
+		m,
+		o
+	]), r.useEffect(() => {
+		if (!y || !t || t.signal.aborted || !window.EventSource || Date.now() < f.current) return;
+		let { signal: e, items: n, version: r } = t;
+		function i() {
+			b.current.invalidate(), v(e);
+		}
+		if (!m || p.current === e) {
+			i();
+			return;
+		}
+		let o = h(n, u);
+		if (!o) return;
+		p.current = e;
+		let s = new URLSearchParams({
+			namespace: u,
+			resource_version: r
+		}), c = Date.now(), g;
+		try {
+			g = new EventSource(a(l, `/webserver/api/apps/watch?${s}`));
+		} catch {
+			f.current = Date.now() + 6e4;
+			return;
+		}
+		d.current = !0;
+		let _ = !1, x;
+		function S() {
+			_ = !0, d.current = !1, g.close(), window.clearTimeout(x), window.clearTimeout(w);
+		}
+		function C(t) {
+			_ || e.aborted || (S(), (t || Date.now() - c < 5e3) && (f.current = Date.now() + 6e4), i());
+		}
+		let w = window.setTimeout(() => C(!0), 7e4);
+		g.onerror = () => C(!0), g.addEventListener("fallback", () => C(!0)), g.addEventListener("reset", () => C(!1));
+		function T() {
+			return _ || e.aborted ? !0 : b.current.paused ? (S(), i(), !0) : !1;
+		}
+		return g.onmessage = ({ data: e }) => {
+			if (!T()) {
+				try {
+					if (!o.apply(e)) return C(!0);
+				} catch {
+					return C(!0);
+				}
+				x ??= window.setTimeout(() => {
+					x = void 0, T() || b.current.publish([...o.rows.values()]);
+				}, 100);
+			}
+		}, S;
+	}, [
+		y,
+		m,
+		t,
+		u,
+		l
+	]), d;
+}
 // node_modules/react/cjs/react-jsx-runtime.production.js
-var p = /* @__PURE__ */ e(((e) => {
+var _ = /* @__PURE__ */ e(((e) => {
 	var t = Symbol.for("react.transitional.element");
 	function n(e, n, r) {
 		var i = null;
@@ -430,278 +546,57 @@ var p = /* @__PURE__ */ e(((e) => {
 		};
 	}
 	e.Fragment = Symbol.for("react.fragment"), e.jsx = n, e.jsxs = n;
-})), m = (/* @__PURE__ */ e(((e, t) => {
-	t.exports = p();
-})))(), h = new Intl.NumberFormat(void 0, { maximumSignificantDigits: 4 });
-function g(e, t, n = 1) {
-	let r = 0, i = 0;
-	for (let { requests: a, attempt_hours: o } of e) {
-		let e = a[t];
-		e !== null && o !== null && (r += e * o / n, i++);
-	}
-	return {
-		amount: i ? r : null,
-		complete: i === e.length,
-		label: i ? `${h.format(r)} (${i}/${e.length})` : "Unavailable"
+})), v = (/* @__PURE__ */ e(((e, t) => {
+	t.exports = _();
+})))(), y = /* @__PURE__ */ new Set(), b, x = Date.now();
+function S() {
+	x = Date.now();
+	for (let e of y) e();
+}
+function C() {
+	window.clearInterval(b), document.hidden || (S(), b = window.setInterval(S, 1e3));
+}
+function w(e) {
+	return y.add(e), y.size === 1 && (document.addEventListener("visibilitychange", C), C()), () => {
+		y.delete(e), y.size || (window.clearInterval(b), document.removeEventListener("visibilitychange", C));
 	};
 }
-function _(e) {
-	let t = e.trim();
-	return t ? t.length <= 24 && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN : null;
+function T() {
+	return r.useSyncExternalStore(w, () => x);
 }
-function v({ cpu: e, memory: t, partial: n }) {
-	let [i, a] = r.useState(""), [o, s] = r.useState(""), c = _(i), l = _(o), u = c != null && e.amount != null ? c * e.amount : null, d = l != null && t.amount != null ? l * t.amount : null, f = n || !e.complete || !t.complete || u == null || d == null;
-	return /* @__PURE__ */ m.jsxs("details", {
-		className: "resource-cost",
-		children: [
-			/* @__PURE__ */ m.jsx("summary", { children: "Estimate cost" }),
-			/* @__PURE__ */ m.jsx("p", { children: "Use the same currency or unit for both rates. Blank rates are excluded. Rates stay in this panel until you refresh or close it." }),
-			/* @__PURE__ */ m.jsxs("div", {
-				className: "resource-grid",
-				children: [/* @__PURE__ */ m.jsxs("label", { children: ["Rate per CPU core-hour", /* @__PURE__ */ m.jsx("input", {
-					inputMode: "decimal",
-					autoComplete: "off",
-					"aria-invalid": Number.isNaN(c),
-					value: i,
-					onChange: (e) => a(e.target.value)
-				})] }), /* @__PURE__ */ m.jsxs("label", { children: ["Rate per GiB-hour", /* @__PURE__ */ m.jsx("input", {
-					inputMode: "decimal",
-					autoComplete: "off",
-					"aria-invalid": Number.isNaN(l),
-					value: o,
-					onChange: (e) => s(e.target.value)
-				})] })]
-			}),
-			Number.isNaN(c) || Number.isNaN(l) ? /* @__PURE__ */ m.jsx("p", {
-				role: "alert",
-				children: "Use nonnegative rates with a decimal point, up to 24 characters."
-			}) : (c != null || l != null) && /* @__PURE__ */ m.jsx("output", { children: u == null && d == null ? "Cost unavailable for the selected rates." : /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsxs("strong", { children: [
-				f ? "Partial cost estimate" : "Estimated cost",
-				" ·",
-				" ",
-				h.format((u ?? 0) + (d ?? 0))
-			] }), /* @__PURE__ */ m.jsxs("span", { children: [
-				"CPU ",
-				u == null ? "excluded" : h.format(u),
-				" · Memory",
-				" ",
-				d == null ? "excluded" : h.format(d)
-			] })] }) })
-		]
-	});
+function E(e, t) {
+	let n = Math.floor((t - e) / 1e3);
+	if (!Number.isFinite(n) || n < 0) return "—";
+	let r = Math.floor(n / 3600), i = Math.floor(n / 60) % 60, a = n % 60;
+	return `${r ? r + "h " : ""}${r || i ? i + "m " : ""}${a}s`;
 }
-function y({ pods: e, incomplete: t }) {
-	let n = e.flatMap((e) => e.containers), r = g(n, "cpu_cores"), i = g(n, "memory_mib", 1024), a = e.some((e) => e.reasons.some((e) => e.includes("OOMKilled"))), o = n.some(({ usage: e, limits: t }) => e?.memory_mib != null && !!t.memory_mib && e.memory_mib >= t.memory_mib * .9), s = n.some(({ usage: e, requests: t }) => e?.cpu_cores != null && !!t.cpu_cores && e.cpu_cores > t.cpu_cores), c = n.some(({ usage: e, requests: t }) => e?.cpu_cores != null && !!t.cpu_cores && e.cpu_cores < t.cpu_cores * .25);
-	return /* @__PURE__ */ m.jsxs("div", {
-		className: "resource-summary",
-		children: [
-			/* @__PURE__ */ m.jsxs("strong", { children: [
-				"Estimated requests · Driver + ",
-				e.length - 1,
-				" ",
-				e.length === 2 ? "executor" : "executors"
-			] }),
-			/* @__PURE__ */ m.jsxs("div", {
-				className: "resource-grid",
-				children: [/* @__PURE__ */ m.jsxs("div", { children: ["CPU core-hours", /* @__PURE__ */ m.jsx("strong", { children: r.label })] }), /* @__PURE__ */ m.jsxs("div", { children: ["GiB-hours", /* @__PURE__ */ m.jsx("strong", { children: i.label })] })]
-			}),
-			/* @__PURE__ */ m.jsx("p", {
-				className: "muted",
-				children: "Containers counted / inspected. Latest attempts only. Deleted pods and earlier attempts are excluded."
-			}),
-			/* @__PURE__ */ m.jsx(v, {
-				cpu: r,
-				memory: i,
-				partial: t || e.some((e) => e.restarts !== 0)
-			}),
-			a ? /* @__PURE__ */ m.jsx("p", { children: "Memory kill recorded. Check container limits, heap and Spark memory overhead before resizing." }) : o && /* @__PURE__ */ m.jsx("p", { children: "Memory reached 90% of a limit. Check peak usage and Spark memory overhead." }),
-			s && /* @__PURE__ */ m.jsx("p", { children: "CPU exceeds a request. Check for sustained demand and throttling during busy stages." }),
-			c && /* @__PURE__ */ m.jsx("p", { children: "CPU is below 25% of a request. Check task parallelism and skew across busy stages before reducing cores." }),
-			/* @__PURE__ */ m.jsx("p", {
-				className: "muted",
-				children: "Compare several representative samples before changing requests. Missing or stale metrics appear as —."
-			})
-		]
-	});
+function ee({ start: e }) {
+	return /* @__PURE__ */ v.jsx(v.Fragment, { children: E(e, T()) });
 }
-function b({ container: e, metric: t }) {
-	let n = e.usage?.[t], r = e.requests[t], i = e.limits[t], a = n != null && r ? n / r * 100 : null;
-	return /* @__PURE__ */ m.jsxs("div", { children: [
-		/* @__PURE__ */ m.jsx("span", { children: t === "cpu_cores" ? "CPU cores" : "Memory MiB" }),
-		/* @__PURE__ */ m.jsxs("strong", { children: [
-			n == null ? "—" : h.format(n),
-			" /",
-			" ",
-			r == null ? "—" : h.format(r)
-		] }),
-		/* @__PURE__ */ m.jsx("div", {
-			className: "resource-track",
-			"aria-hidden": "true",
-			children: a !== null && /* @__PURE__ */ m.jsx("span", {
-				className: a > 100 ? "over-request" : "",
-				style: { width: `${Math.min(a, 100)}%` }
-			})
+function D({ app: e }) {
+	let t = Date.parse(e.started_at ?? "");
+	return Number.isFinite(t) ? e.finished_at ? /* @__PURE__ */ v.jsx(v.Fragment, { children: E(t, Date.parse(e.finished_at)) }) : e.status === "Running" ? /* @__PURE__ */ v.jsx(ee, { start: t }) : /* @__PURE__ */ v.jsx(v.Fragment, { children: "—" }) : /* @__PURE__ */ v.jsx(v.Fragment, { children: "—" });
+}
+// src/SnapshotAge.tsx
+function te({ fetchedAt: e, label: t }) {
+	let n = T();
+	if (!e) return /* @__PURE__ */ v.jsxs("span", { children: [t, ": no successful fetch yet."] });
+	let r = Math.max(0, Math.floor((n - e.getTime()) / 1e3));
+	return /* @__PURE__ */ v.jsxs("span", { children: [
+		t,
+		" fetched",
+		" ",
+		/* @__PURE__ */ v.jsxs("time", {
+			dateTime: e.toISOString(),
+			title: e.toLocaleString(),
+			"aria-label": `${e.toLocaleString()} (${r}s ago)`,
+			children: [r, "s ago"]
 		}),
-		/* @__PURE__ */ m.jsxs("span", {
-			className: "muted",
-			children: [
-				a == null ? "" : `${h.format(a)}% · `,
-				"Limit",
-				" ",
-				i == null ? "—" : h.format(i)
-			]
-		})
+		"."
 	] });
-}
-function x({ pod: e }) {
-	return /* @__PURE__ */ m.jsxs("article", {
-		className: "resource-pod",
-		children: [
-			/* @__PURE__ */ m.jsxs("h4", { children: [
-				e.role === "driver" ? "Driver" : "Executor",
-				" · ",
-				e.name
-			] }),
-			/* @__PURE__ */ m.jsxs("p", { children: [
-				e.phase,
-				" · ",
-				e.node ?? "No node assigned",
-				" · Restarts",
-				" ",
-				e.restarts ?? "—"
-			] }),
-			e.reasons.map((e, t) => /* @__PURE__ */ m.jsx("p", {
-				className: "resource-reason",
-				children: e
-			}, t)),
-			/* @__PURE__ */ m.jsx("p", {
-				className: "muted",
-				children: e.sampled_at ? `Sample ${new Date(e.sampled_at).toLocaleString()} · ${e.window_seconds}s window` : "Usage unavailable"
-			}),
-			e.containers.map((e) => /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsxs("div", {
-				className: "muted",
-				children: [e.name, " · Usage / request"]
-			}), /* @__PURE__ */ m.jsxs("div", {
-				className: "resource-grid",
-				children: [/* @__PURE__ */ m.jsx(b, {
-					container: e,
-					metric: "cpu_cores"
-				}), /* @__PURE__ */ m.jsx(b, {
-					container: e,
-					metric: "memory_mib"
-				})]
-			})] }, e.name))
-		]
-	});
-}
-function S({ pods: e }) {
-	let [t, n] = r.useState(""), i = t.trim().toLowerCase(), a = e.filter((e) => [
-		e.name,
-		e.role,
-		e.node,
-		e.phase,
-		...e.reasons
-	].some((e) => e?.toLowerCase().includes(i)));
-	return /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-		e.length > 1 && /* @__PURE__ */ m.jsx("input", {
-			type: "search",
-			"aria-label": "Filter pod details",
-			placeholder: "Pod, role, node, phase or reason",
-			value: t,
-			onChange: (e) => n(e.target.value)
-		}),
-		i && /* @__PURE__ */ m.jsxs("p", {
-			className: "muted",
-			role: "status",
-			children: [
-				a.length,
-				" of ",
-				e.length,
-				" pods match. Estimates include all inspected pods."
-			]
-		}),
-		a.map((e) => /* @__PURE__ */ m.jsx(x, { pod: e }, e.uid))
-	] });
-}
-function C({ url: e, app: t }) {
-	let [n, i] = r.useState(0), [a, s] = r.useState(null), [l, u] = r.useState(null), { namespace: d, driver_pod: f, driver_uid: p } = t;
-	r.useEffect(() => {
-		if (!n) return;
-		let t = new AbortController(), r = window.setTimeout(() => {
-			t.abort(), u("Resource snapshot timed out. Please try again.");
-		}, 2e4);
-		return async function() {
-			let n = await (await c(await fetch(e, {
-				signal: t.signal,
-				credentials: "same-origin",
-				cache: "no-store"
-			}))).json(), r = n?.pods?.[0];
-			if (n?.namespace !== d || r?.role !== "driver" || r.uid !== p || r.name !== f) throw Error("Driver identity changed. Refresh the application snapshot.");
-			t.signal.aborted || s(n);
-		}().catch((e) => {
-			t.signal.aborted || u(o(e));
-		}).finally(() => window.clearTimeout(r)), () => {
-			window.clearTimeout(r), t.abort();
-		};
-	}, [
-		n,
-		e,
-		d,
-		f,
-		p
-	]);
-	let h = !!n && !a && !l;
-	function g(e) {
-		s(null), u(null), i(e);
-	}
-	return /* @__PURE__ */ m.jsxs("section", {
-		className: "resource-panel",
-		"aria-label": "Resources and executors",
-		children: [
-			/* @__PURE__ */ m.jsxs("div", {
-				className: "resource-actions",
-				children: [/* @__PURE__ */ m.jsx("button", {
-					className: "button button-secondary",
-					"aria-expanded": !!n,
-					onClick: () => g(+!n),
-					children: n ? "Hide resources" : "Resources and executors"
-				}), !!n && /* @__PURE__ */ m.jsx("button", {
-					className: "button button-secondary",
-					"aria-disabled": h,
-					onClick: () => !h && g(n + 1),
-					children: l ? "Retry resources" : "Refresh resources"
-				})]
-			}),
-			h && /* @__PURE__ */ m.jsx("p", {
-				role: "status",
-				children: "Reading pod requests and usage…"
-			}),
-			l && /* @__PURE__ */ m.jsx("p", {
-				className: "notice notice-error",
-				role: "alert",
-				children: l
-			}),
-			a && /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-				/* @__PURE__ */ m.jsxs("p", {
-					className: "muted",
-					children: ["Snapshot · ", new Date(a.observed_at).toLocaleString()]
-				}),
-				a.incomplete && /* @__PURE__ */ m.jsx("p", {
-					className: "notice",
-					role: "status",
-					children: "Partial snapshot. Some executors could not be verified, read or included within the 20-pod executor limit."
-				}),
-				/* @__PURE__ */ m.jsx(y, {
-					pods: a.pods,
-					incomplete: a.incomplete
-				}),
-				/* @__PURE__ */ m.jsx(S, { pods: a.pods })
-			] })
-		]
-	});
 }
 // src/icons.tsx
-var w = {
+var O = {
 	grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
 	search: "M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
 	refresh: "M20 7v5h-5 M4 17v-5h5 M5.5 7a7 7 0 0 1 11.6-2L20 8 M4 16l2.9 3A7 7 0 0 0 18.5 17",
@@ -722,8 +617,8 @@ var w = {
 	layers: "M12 3L2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5",
 	terminal: "M4 5h16v14H4z M7 9l3 3-3 3 M13 15h4"
 };
-function T({ name: e, className: t, style: n }) {
-	return /* @__PURE__ */ m.jsx("svg", {
+function k({ name: e, className: t, style: n }) {
+	return /* @__PURE__ */ v.jsx("svg", {
 		"aria-hidden": "true",
 		className: t,
 		style: n,
@@ -735,31 +630,31 @@ function T({ name: e, className: t, style: n }) {
 		strokeWidth: "1.7",
 		strokeLinecap: "round",
 		strokeLinejoin: "round",
-		children: /* @__PURE__ */ m.jsx("path", { d: w[e] })
+		children: /* @__PURE__ */ v.jsx("path", { d: O[e] })
 	});
 }
-function ee() {
-	return /* @__PURE__ */ m.jsx("svg", {
+function A() {
+	return /* @__PURE__ */ v.jsx("svg", {
 		"aria-hidden": "true",
 		width: "30",
 		height: "32",
 		viewBox: "0 0 30 32",
 		fill: "none",
-		children: /* @__PURE__ */ m.jsx("path", {
+		children: /* @__PURE__ */ v.jsx("path", {
 			d: "m17 1-3 11H3l9 7-4 12 19-17H16l5-13h-4Z",
 			fill: "currentColor"
 		})
 	});
 }
 // src/Dialog.tsx
-function te({ title: e, onClose: t, children: n, className: i = "" }) {
+function ne({ title: e, onClose: t, children: n, className: i = "" }) {
 	let a = r.useRef(null), o = r.useId();
 	return r.useEffect(() => {
 		let e = a.current, t = document.activeElement;
 		return e?.showModal(), () => {
 			e?.close(), t instanceof HTMLElement && t.isConnected && t.focus();
 		};
-	}, []), /* @__PURE__ */ m.jsxs("dialog", {
+	}, []), /* @__PURE__ */ v.jsxs("dialog", {
 		ref: a,
 		className: `console-dialog ${i}`,
 		"aria-labelledby": o,
@@ -771,31 +666,31 @@ function te({ title: e, onClose: t, children: n, className: i = "" }) {
 				a.current && !a.current.open && a.current.showModal();
 			});
 		},
-		children: [/* @__PURE__ */ m.jsxs("div", {
+		children: [/* @__PURE__ */ v.jsxs("div", {
 			className: "dialog-heading",
-			children: [/* @__PURE__ */ m.jsx("h2", {
+			children: [/* @__PURE__ */ v.jsx("h2", {
 				id: o,
 				children: e
-			}), /* @__PURE__ */ m.jsx("button", {
+			}), /* @__PURE__ */ v.jsx("button", {
 				className: "icon-button",
 				type: "button",
 				"aria-label": "Close dialog",
 				onClick: t,
-				children: /* @__PURE__ */ m.jsx(T, { name: "close" })
+				children: /* @__PURE__ */ v.jsx(k, { name: "close" })
 			})]
 		}), n]
 	});
 }
 // src/LogExcerpt.tsx
-var E = 1e3, ne = 1e5;
-function re(e, t) {
+var j = 1e3, re = 1e5;
+function ie(e, t) {
 	let n = URL.createObjectURL(new Blob([e], { type: "text/plain;charset=utf-8" })), r = document.createElement("a");
 	r.href = n, r.download = t, r.click(), setTimeout(() => URL.revokeObjectURL(n), 0);
 }
-function D({ text: e, onClose: t }) {
-	let n = e.split("\n").slice(0, E).join("\n").slice(0, ne), [i, a] = r.useState(n), [o, s] = r.useState(""), [c, l] = r.useState("");
+function ae({ text: e, onClose: t }) {
+	let n = e.split("\n").slice(0, j).join("\n").slice(0, re), [i, a] = r.useState(n), [o, s] = r.useState(""), [c, l] = r.useState("");
 	function u(e) {
-		a(e.split("\n").slice(0, E).join("\n").slice(0, ne)), l("");
+		a(e.split("\n").slice(0, j).join("\n").slice(0, re)), l("");
 	}
 	async function d() {
 		try {
@@ -804,12 +699,12 @@ function D({ text: e, onClose: t }) {
 			l("Copy unavailable. Download the prepared excerpt instead.");
 		}
 	}
-	return /* @__PURE__ */ m.jsxs(te, {
+	return /* @__PURE__ */ v.jsxs(ne, {
 		title: "Prepare log excerpt",
 		onClose: t,
 		children: [
-			/* @__PURE__ */ m.jsx("p", { children: "This frozen preview starts with the visible lines, including your search. Edit it to remove lines before sharing. Processing stays in this browser." }),
-			/* @__PURE__ */ m.jsxs("p", {
+			/* @__PURE__ */ v.jsx("p", { children: "This frozen preview starts with the visible lines, including your search. Edit it to remove lines before sharing. Processing stays in this browser." }),
+			/* @__PURE__ */ v.jsxs("p", {
 				className: "muted",
 				children: [
 					"Limited to the first 1,000 lines and 100,000 characters.",
@@ -817,74 +712,1465 @@ function D({ text: e, onClose: t }) {
 					" Masking is assistance only; review the entire preview for sensitive information."
 				]
 			}),
-			/* @__PURE__ */ m.jsxs("label", {
+			/* @__PURE__ */ v.jsxs("label", {
 				className: "excerpt-label",
-				children: ["Excerpt preview", /* @__PURE__ */ m.jsx("textarea", {
+				children: ["Excerpt preview", /* @__PURE__ */ v.jsx("textarea", {
 					"aria-label": "Excerpt preview",
 					rows: 12,
-					maxLength: ne,
+					maxLength: re,
 					value: i,
 					onChange: (e) => u(e.target.value)
 				})]
 			}),
-			/* @__PURE__ */ m.jsxs("label", {
+			/* @__PURE__ */ v.jsxs("label", {
 				className: "excerpt-label",
-				children: ["Exact value to mask", /* @__PURE__ */ m.jsx("input", {
+				children: ["Exact value to mask", /* @__PURE__ */ v.jsx("input", {
 					value: o,
 					onChange: (e) => s(e.target.value),
 					autoComplete: "off"
 				})]
 			}),
-			/* @__PURE__ */ m.jsxs("div", {
+			/* @__PURE__ */ v.jsxs("div", {
 				className: "dialog-actions",
-				children: [/* @__PURE__ */ m.jsx("button", {
+				children: [/* @__PURE__ */ v.jsx("button", {
 					className: "button button-secondary",
 					disabled: !o,
 					onClick: () => {
 						u(i.split(o).join("[MASKED]")), s("");
 					},
 					children: "Mask exact value"
-				}), /* @__PURE__ */ m.jsx("button", {
+				}), /* @__PURE__ */ v.jsx("button", {
 					className: "button button-secondary",
 					onClick: () => u(i.replace(/(\b(?:password|token|secret|api[_-]?key)\s*[=:]\s*)([^\s,;]+)/gi, "$1[MASKED]").replace(/(\bBearer\s+)[A-Za-z0-9._~+\/-]+/gi, "$1[MASKED]")),
 					children: "Mask common credentials"
 				})]
 			}),
-			c && /* @__PURE__ */ m.jsx("p", {
+			c && /* @__PURE__ */ v.jsx("p", {
 				role: "status",
 				children: c
 			}),
-			/* @__PURE__ */ m.jsxs("div", {
+			/* @__PURE__ */ v.jsxs("div", {
 				className: "dialog-actions",
-				children: [/* @__PURE__ */ m.jsx("button", {
+				children: [/* @__PURE__ */ v.jsx("button", {
 					className: "button button-secondary",
 					disabled: !i,
 					onClick: () => void d(),
 					children: "Copy prepared excerpt"
-				}), /* @__PURE__ */ m.jsx("button", {
+				}), /* @__PURE__ */ v.jsx("button", {
 					className: "button button-secondary",
 					disabled: !i,
-					onClick: () => re(i, "spark-log-excerpt.txt"),
+					onClick: () => ie(i, "spark-log-excerpt.txt"),
 					children: "Download prepared excerpt"
 				})]
 			})
 		]
 	});
 }
+// src/diagnosticReport.ts
+var oe = /* @__PURE__ */ new Set([
+	"cause_unknown",
+	"collection_incomplete",
+	"container_failed",
+	"crash_loop",
+	"deadline_exceeded",
+	"image_pull_failed",
+	"insufficient_resources",
+	"oom_killed",
+	"permission_denied",
+	"pvc_missing",
+	"taint_mismatch",
+	"unschedulable"
+]), se = /* @__PURE__ */ new Set([
+	"info",
+	"warning",
+	"error"
+]);
+function ce(e) {
+	return Number.isSafeInteger(e) && e >= 0 ? e : null;
+}
+function le(e) {
+	let t = /* @__PURE__ */ new Map();
+	for (let n of e.findings) {
+		let e = oe.has(n.code) ? n.code : "unknown", r = se.has(n.severity) ? n.severity : "unknown", i = `${e}/${r}`, a = t.get(i);
+		a ? a.count++ : t.set(i, {
+			code: e,
+			severity: r,
+			count: 1
+		});
+	}
+	return JSON.stringify({
+		incomplete: e.incomplete !== !1,
+		inspected_pods: ce(e.inspected_pods),
+		inspected_events: ce(e.inspected_events),
+		findings: Array.from(t.values())
+	}, null, 2);
+}
+// src/Diagnostics.tsx
+function ue({ app: e, transport: t }) {
+	let [n, i] = r.useState(null), [a, o] = r.useState(null), [s, l] = r.useState(null), [u, d] = r.useState(0), [f, p] = r.useState(null), [m, h] = r.useState(!1), g = r.useRef(""), _ = e.source === "kubernetes" && !!e.driver_pod && !!e.namespace && !!t.diagnoseApp;
+	return r.useLayoutEffect(() => {
+		let n = new AbortController();
+		o(null);
+		let r = `${e.namespace}/${e.app_id}/${e.driver_pod}/${e.driver_uid}/${e.created_at}/${e.driver_logs}/${e.source}`;
+		return g.current !== r && (i(null), p(null), g.current = r), l(null), h(_), _ && t.diagnoseApp(e, n.signal).then((e) => {
+			n.signal.aborted || (i(e), p(/* @__PURE__ */ new Date()), h(!1));
+		}, (e) => {
+			n.signal.aborted || (l(c(e)), h(!1));
+		}), () => n.abort();
+	}, [
+		e.app_id,
+		e.created_at,
+		e.driver_logs,
+		e.driver_pod,
+		e.driver_uid,
+		e.namespace,
+		e.source,
+		_,
+		t,
+		u
+	]), _ ? /* @__PURE__ */ v.jsxs("section", {
+		className: "diagnostics",
+		"aria-label": "Application diagnostics",
+		children: [
+			/* @__PURE__ */ v.jsx("h3", { children: "Diagnostics" }),
+			/* @__PURE__ */ v.jsx("p", {
+				className: "muted",
+				children: /* @__PURE__ */ v.jsx(te, {
+					fetchedAt: f,
+					label: "Diagnostic snapshot"
+				})
+			}),
+			n && /* @__PURE__ */ v.jsxs("div", {
+				className: "app-links",
+				children: [/* @__PURE__ */ v.jsx("button", {
+					className: "button button-secondary",
+					"aria-disabled": m,
+					onClick: () => {
+						m || d((e) => e + 1);
+					},
+					children: "Refresh diagnostics"
+				}), /* @__PURE__ */ v.jsx("button", {
+					className: "button button-secondary",
+					disabled: m,
+					"aria-expanded": a !== null,
+					onClick: () => o(a ? null : le(n)),
+					children: a ? "Hide preview" : "Preview redacted report"
+				})]
+			}),
+			!n && !s && /* @__PURE__ */ v.jsx("p", {
+				role: "status",
+				children: "Checking pod states and events…"
+			}),
+			s && /* @__PURE__ */ v.jsxs("div", {
+				className: "notice notice-error",
+				role: "alert",
+				children: [
+					/* @__PURE__ */ v.jsx("p", { children: s }),
+					n && /* @__PURE__ */ v.jsx("p", { children: "Previous diagnostic snapshot is still shown." }),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "button button-secondary",
+						onClick: () => d((e) => e + 1),
+						children: "Retry diagnostics"
+					})
+				]
+			}),
+			n && /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+				/* @__PURE__ */ v.jsxs("p", {
+					className: "muted",
+					children: [
+						n.inspected_pods,
+						" pods · ",
+						n.inspected_events,
+						" events inspected"
+					]
+				}),
+				n.incomplete && /* @__PURE__ */ v.jsx("p", {
+					className: "notice",
+					role: "status",
+					children: "Some evidence was unavailable or exceeded collection limits."
+				}),
+				a && /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+					/* @__PURE__ */ v.jsxs("label", {
+						className: "excerpt-label",
+						children: ["Redacted diagnostic JSON", /* @__PURE__ */ v.jsx("textarea", {
+							rows: 10,
+							value: a,
+							readOnly: !0
+						})]
+					}),
+					/* @__PURE__ */ v.jsx("p", {
+						className: "muted",
+						children: "Review before sharing. This file includes only counts, collection completeness, finding codes and severities. Names, identifiers and event text stay out of the file."
+					}),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "button button-secondary",
+						onClick: () => ie(a, "spark-diagnostics-redacted.json"),
+						children: "Download redacted report"
+					})
+				] }),
+				n.findings.length === 0 && /* @__PURE__ */ v.jsx("p", { children: "No specific problems observed in this snapshot." }),
+				n.findings.map((e, t) => /* @__PURE__ */ v.jsxs("article", {
+					className: "diagnostic-finding",
+					children: [
+						/* @__PURE__ */ v.jsx("h4", { children: e.summary }),
+						/* @__PURE__ */ v.jsxs("p", {
+							className: "muted",
+							children: [
+								e.severity,
+								" · ",
+								e.resource,
+								e.container && ` / ${e.container}`
+							]
+						}),
+						/* @__PURE__ */ v.jsx("p", { children: e.evidence }),
+						/* @__PURE__ */ v.jsxs("p", { children: [
+							/* @__PURE__ */ v.jsx("strong", { children: "Next step:" }),
+							" ",
+							e.remediation
+						] })
+					]
+				}, `${e.code}-${e.resource}-${e.container ?? ""}-${t}`))
+			] })
+		]
+	}) : null;
+}
+// src/Applications.tsx
+var de = 50, fe = [
+	"Running",
+	"Pending",
+	"Succeeded",
+	"Failed",
+	"Unknown"
+], pe = ["Succeeded", "Failed"], me = new Intl.Collator(void 0, {
+	numeric: !0,
+	sensitivity: "base"
+});
+function he(e, t) {
+	if (t === "default") return e;
+	if (t === "name-asc" || t === "name-desc") {
+		let n = t === "name-asc" ? 1 : -1;
+		return [...e].sort((e, t) => !e.name || !t.name ? Number(!e.name) - Number(!t.name) : n * me.compare(e.name, t.name));
+	}
+	let n = t === "newest" ? -1 : 1;
+	return e.map((e) => ({
+		app: e,
+		time: Date.parse(e.created_at ?? "")
+	})).sort((e, t) => Number.isNaN(e.time) || Number.isNaN(t.time) ? Number(Number.isNaN(e.time)) - Number(Number.isNaN(t.time)) : n * (e.time - t.time)).map(({ app: e }) => e);
+}
+function M({ status: e }) {
+	let t = fe.includes(e) ? e.toLowerCase() : "unknown";
+	return /* @__PURE__ */ v.jsxs("span", {
+		className: `status-badge status-${t}`,
+		children: [/* @__PURE__ */ v.jsx("span", { className: "status-dot" }), e || "Unknown"]
+	});
+}
+function N(e) {
+	if (!e) return "—";
+	let t = new Date(e);
+	return Number.isNaN(t.getTime()) ? "—" : t.toLocaleString(void 0, {
+		month: "short",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit"
+	});
+}
+function ge({ app: e, config: t, transport: n, onOpenLogs: r }) {
+	let i = n.sparkUiUrl ? n.sparkUiUrl(e) : function(e, t) {
+		return a(e.basePath, `/webserver/ui/${encodeURIComponent(t.namespace ?? "")}/${encodeURIComponent(t.app_id)}`);
+	}(t, e), o = n.historyUrl ? n.historyUrl(e) : function(e, t) {
+		return a(e.basePath, `/webserver/ui-history/history/${encodeURIComponent(t.app_id)}`);
+	}(t, e), s = `${e.name || e.app_id} (${e.app_id})`;
+	return /* @__PURE__ */ v.jsxs("div", {
+		className: "app-links",
+		children: [
+			e.driver_logs && e.namespace && (t.embedded ? /* @__PURE__ */ v.jsxs("button", {
+				className: "text-link",
+				"aria-label": `Logs for ${s}`,
+				"data-app-logs": e.app_id,
+				onClick: () => r(e),
+				children: [/* @__PURE__ */ v.jsx(k, { name: "logs" }), "Logs"]
+			}) : /* @__PURE__ */ v.jsxs("a", {
+				className: "text-link",
+				"aria-label": `Logs for ${s}`,
+				href: function(e, t) {
+					return a(e.basePath, `/webserver/logs/${encodeURIComponent(t.namespace ?? "")}/${encodeURIComponent(t.app_id)}?tail=1000`);
+				}(t, e),
+				children: [/* @__PURE__ */ v.jsx(k, { name: "logs" }), "Logs"]
+			})),
+			e.spark_ui_proxy && e.namespace && e.status === "Running" && i && /* @__PURE__ */ v.jsxs("a", {
+				className: "text-link",
+				"aria-label": `Spark UI for ${s}`,
+				href: i,
+				target: "_blank",
+				rel: "noopener noreferrer",
+				children: ["Spark UI", /* @__PURE__ */ v.jsx(k, { name: "external" })]
+			}),
+			e.spark_history_proxy && o && /* @__PURE__ */ v.jsxs("a", {
+				className: "text-link",
+				"aria-label": `History for ${s}`,
+				href: o,
+				target: "_blank",
+				rel: "noopener noreferrer",
+				children: ["History", /* @__PURE__ */ v.jsx(k, { name: "external" })]
+			}),
+			!e.driver_logs && !e.spark_ui_proxy && !e.spark_history_proxy && /* @__PURE__ */ v.jsx("span", {
+				className: "muted",
+				children: "No links available"
+			})
+		]
+	});
+}
+function _e({ Resources: e, restoreLogsFor: t, onFocusRestored: n, config: i, transport: a, namespaceEditable: s, onOpenLogs: u, onNamespaceChange: d }) {
+	let f = r.useRef(null), h = i.namespace, [_, y] = r.useState(i.namespace), [b, x] = r.useState([]), [S, C] = r.useState([]), [w, T] = r.useState(null), [E, ee] = r.useState(!0), [O, A] = r.useState(!1), [j, re] = r.useState(null), [ie, ae] = r.useState(!1), [oe, se] = r.useState(!1), [ce, le] = r.useState(i.historyEnabled), [me, _e] = r.useState(null), ye = me?.cursor ? null : me?.message, [be, P] = r.useState(null), [xe, Se] = r.useState(""), [Ce, we] = r.useState("all"), [Te, Ee] = r.useState("default"), [et, tt] = r.useState(Math.max(0, i.refreshInterval)), [nt, rt] = r.useState(null), [it, at] = r.useState(null), [ot, st] = r.useState(null), [F, ct] = r.useState(null), [lt, ut] = r.useState(!1), [dt, ft] = r.useState(null), [pt, mt] = r.useState(null), ht = r.useRef(null), gt = r.useRef(null), _t = r.useRef(0), vt = r.useRef(!1), yt = r.useRef(!1), bt = r.useCallback(async (e) => {
+		let t = !!e;
+		ht.current?.abort(), re(null);
+		let n = new AbortController();
+		ht.current = n, vt.current = !0, t || ae(!1), t ? se(!0) : A(!0), _e(null);
+		try {
+			let r = [], i = e, o = t ? de : Math.max(de, _t.current), s = /* @__PURE__ */ new Set(), c = null, l = null;
+			do {
+				let e = await a.listApps({
+					namespace: h,
+					limit: de,
+					cursor: i,
+					signal: n.signal
+				});
+				if (i ? l !== e.resource_version && (l = null) : l = e.resource_version ?? null, r.push(...e.items), c = e.next_cursor, t || !c || r.length >= o) break;
+				if (s.has(c)) throw Error("The server returned a repeated page. Please refresh and try again.");
+				s.add(c), i = c;
+			} while (!n.signal.aborted);
+			if (n.signal.aborted) return;
+			t || ae(!0), !t && !c && l && re({
+				items: r,
+				version: l,
+				signal: n.signal
+			}), x((e) => {
+				let n = [...new Map((t ? [...e, ...r] : r).map((e) => [e.app_id, e])).values()];
+				return _t.current = n.length, n;
+			}), T(c), rt(/* @__PURE__ */ new Date());
+		} catch (t) {
+			if (!n.signal.aborted) {
+				let n = t instanceof l && [400, 410].includes(t.status);
+				n && T(null), _e({
+					message: c(t),
+					cursor: n ? void 0 : e
+				});
+			}
+		} finally {
+			ht.current === n && !n.signal.aborted && (vt.current = !1, ee(!1), A(!1), se(!1));
+		}
+	}, [h, a]), xt = r.useCallback(async () => {
+		if (gt.current?.abort(), !i.historyEnabled) {
+			C([]), le(!1);
+			return;
+		}
+		let e = new AbortController();
+		gt.current = e, yt.current = !0, le(!0), P(null);
+		try {
+			let t = await a.listHistory({ signal: e.signal });
+			e.signal.aborted || (C(t), at(/* @__PURE__ */ new Date()));
+		} catch (t) {
+			e.signal.aborted || P(c(t));
+		} finally {
+			gt.current === e && (yt.current = !1), e.signal.aborted || le(!1);
+		}
+	}, [i.historyEnabled, a]);
+	r.useEffect(() => {
+		y(i.namespace);
+	}, [i.namespace]), r.useEffect(() => (_t.current = 0, x([]), T(null), st(null), rt(null), ee(!0), bt(), () => ht.current?.abort()), [bt]), r.useEffect(() => (xt(), () => gt.current?.abort()), [xt]);
+	let St = !!i.stopRefreshWhenFinished && b.length > 0 && b.every((e) => pe.includes(e.status)), Ct = g({
+		config: i,
+		snapshot: j,
+		enabled: et > 0 && !St,
+		paused: !!(ot || F),
+		reload: bt,
+		invalidate() {
+			re(null), ae(!1), (ot || F) && _e({ message: "The live snapshot is out of date." });
+		},
+		publish(e) {
+			_t.current = e.length, x(e), rt(/* @__PURE__ */ new Date());
+		}
+	});
+	r.useEffect(() => {
+		if (!et || ot || F || St) return;
+		let e = window.setInterval(() => {
+			!document.hidden && !vt.current && (Ct.current || bt(), yt.current || xt());
+		}, et * 1e3);
+		return () => window.clearInterval(e);
+	}, [
+		et,
+		bt,
+		xt,
+		ot,
+		F,
+		St,
+		Ct
+	]), r.useEffect(() => {
+		if (!t || E) return;
+		let e = Array.from(f.current?.querySelectorAll("[data-app-logs]") ?? []).find((e) => e.dataset.appLogs === t);
+		e ? e.focus() : (f.current?.querySelector("h1")?.focus(), mt("The previous application's Logs control is unavailable. Applications are shown.")), n?.();
+	}, [
+		t,
+		E,
+		n
+	]);
+	let wt = r.useMemo(() => p(b, S), [b, S]), Tt = r.useMemo(() => he(wt, Te), [wt, Te]), Et = r.useMemo(() => {
+		let e = xe.trim().toLowerCase();
+		return Tt.filter((t) => (Ce === "all" || t.status === Ce) && (!e || [
+			t.app_id,
+			t.name,
+			t.driver_pod,
+			t.image
+		].some((t) => t?.toLowerCase().includes(e))));
+	}, [
+		Tt,
+		xe,
+		Ce
+	]), I = wt.find((e) => e.app_id === ot);
+	r.useEffect(() => {
+		I || !ot || E || O || ce || (st(null), f.current?.querySelector("h1")?.focus(), mt("The selected application is no longer listed. Its details were closed."));
+	}, [
+		ot,
+		I,
+		E,
+		O,
+		ce
+	]);
+	let en = r.useMemo(() => {
+		let e = /* @__PURE__ */ new Map();
+		for (let { status: t } of wt) e.set(t, (e.get(t) ?? 0) + 1);
+		return e;
+	}, [wt]), tn = [.../* @__PURE__ */ new Set([
+		0,
+		5,
+		10,
+		30,
+		60,
+		et
+	])].sort((e, t) => e - t), nn = F && I && m(I) && I.app_id === F.app.app_id && I.namespace === F.app.namespace && I.namespace === h && I.driver_uid === F.app.driver_uid && I.driver_pod === F.app.driver_pod && I.created_at === F.app.created_at && (F.action === "kill" ? i.allowKill && I.status === "Running" : i.allowDelete), rn = nn && ie && !O && !oe;
+	async function an() {
+		if (F?.app.namespace && rn && !lt) {
+			ut(!0), ft(null);
+			try {
+				let { app: e, action: t } = F;
+				t === "kill" ? await a.killApp(e.namespace, e.app_id, e.driver_uid) : await a.deleteApp(e.namespace, e.app_id, e.driver_uid), mt(t === "kill" ? `Stop requested for ${e.name || e.app_id}.` : `Deletion requested for ${e.name || e.app_id}.`), ct(null), t === "delete" && st(null), bt();
+			} catch (e) {
+				e instanceof l && [404, 409].includes(e.status) ? (ae(!1), _e({ message: c(e) })) : ft(c(e));
+			} finally {
+				ut(!1);
+			}
+		}
+	}
+	function on(e, t) {
+		ft(null), ct({
+			app: e,
+			action: t,
+			fetchedAt: e.source === "history" ? it : nt
+		});
+	}
+	return /* @__PURE__ */ v.jsxs("div", {
+		ref: f,
+		children: [
+			/* @__PURE__ */ v.jsxs("header", {
+				className: "page-heading",
+				children: [/* @__PURE__ */ v.jsxs("div", { children: [
+					/* @__PURE__ */ v.jsx("div", {
+						className: "eyebrow",
+						children: i.contextLabel || "SPARK ON KUBERNETES"
+					}),
+					/* @__PURE__ */ v.jsxs("h1", {
+						tabIndex: -1,
+						children: ["Applications", /* @__PURE__ */ v.jsx("span", {
+							className: "heading-dot",
+							children: "."
+						})]
+					}),
+					/* @__PURE__ */ v.jsx("p", {
+						className: "page-description",
+						children: "Inspect application status, open Spark UIs, and manage driver logs."
+					})
+				] }), /* @__PURE__ */ v.jsxs("button", {
+					type: "button",
+					className: "button button-secondary refresh-button",
+					disabled: O || oe,
+					onClick: () => {
+						bt(), xt();
+					},
+					children: [/* @__PURE__ */ v.jsx(k, {
+						name: "refresh",
+						className: O ? "spinning" : ""
+					}), O && !E ? "Refreshing…" : "Refresh"]
+				})]
+			}),
+			/* @__PURE__ */ v.jsxs("div", {
+				className: "scope-bar",
+				children: [s && i.namespaces?.length ? /* @__PURE__ */ v.jsxs("div", {
+					className: "namespace-form",
+					children: [/* @__PURE__ */ v.jsxs("label", {
+						htmlFor: "console-namespace",
+						children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Namespace"]
+					}), /* @__PURE__ */ v.jsx("select", {
+						id: "console-namespace",
+						value: h,
+						onChange: (e) => d(e.target.value),
+						children: i.namespaces.map((e) => /* @__PURE__ */ v.jsx("option", {
+							value: e,
+							children: e
+						}, e))
+					})]
+				}) : s ? /* @__PURE__ */ v.jsxs("form", {
+					className: "namespace-form",
+					onSubmit: (e) => {
+						e.preventDefault(), _.trim() && d(_.trim());
+					},
+					children: [
+						/* @__PURE__ */ v.jsxs("label", {
+							htmlFor: "console-namespace",
+							children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Namespace"]
+						}),
+						/* @__PURE__ */ v.jsx("input", {
+							id: "console-namespace",
+							value: _,
+							onChange: (e) => y(e.target.value),
+							required: !0,
+							maxLength: 63,
+							pattern: "[a-z0-9](([a-z0-9]|-)*[a-z0-9])?",
+							title: "Use lowercase letters, numbers, and hyphens; start and end with a letter or number.",
+							autoComplete: "off",
+							spellCheck: !1
+						}),
+						/* @__PURE__ */ v.jsxs("button", {
+							className: "button button-small button-secondary",
+							type: "submit",
+							disabled: !_.trim() || _.trim() === h,
+							children: ["Apply", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+						})
+					]
+				}) : /* @__PURE__ */ v.jsxs("span", {
+					className: "namespace-label",
+					children: [
+						/* @__PURE__ */ v.jsx(k, { name: "layers" }),
+						"Namespace ",
+						/* @__PURE__ */ v.jsx("strong", { children: h })
+					]
+				}), /* @__PURE__ */ v.jsx("div", {
+					className: "refresh-settings",
+					children: St ? /* @__PURE__ */ v.jsx("span", { children: "Auto-refresh ended" }) : /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsx("label", {
+						htmlFor: "console-refresh",
+						children: "Auto-refresh"
+					}), /* @__PURE__ */ v.jsx("select", {
+						id: "console-refresh",
+						value: et,
+						onChange: (e) => tt(Number(e.target.value)),
+						children: tn.map((e) => /* @__PURE__ */ v.jsx("option", {
+							value: e,
+							children: e ? `Every ${e}s` : "Off"
+						}, e))
+					})] })
+				})]
+			}),
+			/* @__PURE__ */ v.jsx("section", {
+				className: "stats-grid",
+				"aria-label": "Loaded application counts",
+				children: [
+					["all", `Across loaded pages${i.historyEnabled ? " and history" : ""}`],
+					["Running", "Currently processing"],
+					["Pending", "Waiting to start"],
+					["Failed", "May need your attention"]
+				].map(([e, t]) => /* @__PURE__ */ v.jsxs("button", {
+					className: "stat-card",
+					"aria-pressed": Ce === e,
+					title: e === "all" || Ce === e ? "Show all statuses" : `Filter by status: ${e}`,
+					onClick: () => we(Ce === e ? "all" : e),
+					children: [
+						/* @__PURE__ */ v.jsxs("span", {
+							className: "stat-label",
+							children: [e === "all" ? "Loaded applications" : e, e === "all" ? /* @__PURE__ */ v.jsx(k, { name: "layers" }) : /* @__PURE__ */ v.jsx("span", { className: `stat-marker marker-${e.toLowerCase()}` })]
+						}),
+						/* @__PURE__ */ v.jsx("strong", { children: E ? "—" : e === "all" ? wt.length : en.get(e) ?? 0 }),
+						/* @__PURE__ */ v.jsx("span", {
+							className: "stat-note",
+							children: t
+						})
+					]
+				}, e))
+			}),
+			St && /* @__PURE__ */ v.jsxs("div", {
+				className: "notice notice-info",
+				role: "status",
+				children: [/* @__PURE__ */ v.jsx(k, { name: "clock" }), /* @__PURE__ */ v.jsxs("span", { children: [/* @__PURE__ */ v.jsx("strong", { children: "Live refresh ended." }), " The application has finished, so this view no longer updates automatically. Use Refresh to check its latest state."] })]
+			}),
+			pt && /* @__PURE__ */ v.jsxs("div", {
+				className: "notice notice-success",
+				role: "status",
+				children: [
+					/* @__PURE__ */ v.jsx(k, { name: "check" }),
+					/* @__PURE__ */ v.jsx("span", { children: pt }),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "icon-button",
+						"aria-label": "Dismiss notification",
+						onClick: () => mt(null),
+						children: /* @__PURE__ */ v.jsx(k, { name: "close" })
+					})
+				]
+			}),
+			me && /* @__PURE__ */ v.jsxs("div", {
+				className: "notice notice-error",
+				role: "alert",
+				children: [
+					/* @__PURE__ */ v.jsx(k, { name: "alert" }),
+					/* @__PURE__ */ v.jsxs("span", { children: [
+						/* @__PURE__ */ v.jsx("strong", { children: me.cursor ? "The next page could not be loaded." : "Applications could not be refreshed." }),
+						" ",
+						me.message
+					] }),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "text-link",
+						onClick: () => void bt(me.cursor),
+						children: "Try again"
+					})
+				]
+			}),
+			be && /* @__PURE__ */ v.jsxs("div", {
+				className: "notice notice-warning",
+				role: "status",
+				children: [
+					/* @__PURE__ */ v.jsx(k, { name: "alert" }),
+					/* @__PURE__ */ v.jsxs("span", { children: [
+						/* @__PURE__ */ v.jsx("strong", { children: "History is unavailable." }),
+						" Live applications are still shown. ",
+						be
+					] }),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "text-link",
+						onClick: () => void xt(),
+						children: "Retry history"
+					})
+				]
+			}),
+			/* @__PURE__ */ v.jsxs("section", {
+				className: "applications-card",
+				"aria-label": "Applications",
+				children: [
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "table-toolbar application-controls",
+						children: [/* @__PURE__ */ v.jsxs("div", {
+							className: "section-title",
+							children: [/* @__PURE__ */ v.jsx("h2", { children: "Workloads" }), /* @__PURE__ */ v.jsxs("span", {
+								className: "count-pill",
+								children: [wt.length, " loaded"]
+							})]
+						}), /* @__PURE__ */ v.jsxs("div", {
+							className: "table-filters",
+							children: [
+								/* @__PURE__ */ v.jsxs("label", {
+									className: "search-field",
+									children: [
+										/* @__PURE__ */ v.jsx(k, { name: "search" }),
+										/* @__PURE__ */ v.jsx("span", {
+											className: "sr-only",
+											children: "Search loaded applications"
+										}),
+										/* @__PURE__ */ v.jsx("input", {
+											type: "search",
+											placeholder: "Search applications…",
+											value: xe,
+											onChange: (e) => Se(e.target.value)
+										})
+									]
+								}),
+								/* @__PURE__ */ v.jsxs("label", {
+									className: "status-select",
+									children: [/* @__PURE__ */ v.jsx("span", {
+										className: "sr-only",
+										children: "Filter by status"
+									}), /* @__PURE__ */ v.jsxs("select", {
+										value: Ce,
+										onChange: (e) => we(e.target.value),
+										children: [/* @__PURE__ */ v.jsx("option", {
+											value: "all",
+											children: "All statuses"
+										}), fe.map((e) => /* @__PURE__ */ v.jsx("option", {
+											value: e,
+											children: e
+										}, e))]
+									})]
+								}),
+								/* @__PURE__ */ v.jsxs("label", {
+									className: "status-select",
+									children: [/* @__PURE__ */ v.jsx("span", {
+										className: "sr-only",
+										children: "Sort loaded applications"
+									}), /* @__PURE__ */ v.jsxs("select", {
+										value: Te,
+										onChange: (e) => Ee(e.target.value),
+										children: [
+											/* @__PURE__ */ v.jsx("option", {
+												value: "default",
+												children: "Default order"
+											}),
+											/* @__PURE__ */ v.jsx("option", {
+												value: "name-asc",
+												children: "Name A–Z"
+											}),
+											/* @__PURE__ */ v.jsx("option", {
+												value: "name-desc",
+												children: "Name Z–A"
+											}),
+											/* @__PURE__ */ v.jsx("option", {
+												value: "newest",
+												children: "Newest first"
+											}),
+											/* @__PURE__ */ v.jsx("option", {
+												value: "oldest",
+												children: "Oldest first"
+											})
+										]
+									})]
+								})
+							]
+						})]
+					}),
+					E ? /* @__PURE__ */ v.jsxs("div", {
+						className: "empty-state",
+						role: "status",
+						children: [
+							/* @__PURE__ */ v.jsx("span", { className: "loading-ring" }),
+							/* @__PURE__ */ v.jsx("h3", { children: "Loading applications" }),
+							/* @__PURE__ */ v.jsxs("p", { children: [
+								"Checking the workloads in ",
+								h,
+								"."
+							] })
+						]
+					}) : Et.length === 0 ? /* @__PURE__ */ v.jsxs("div", {
+						className: "empty-state",
+						children: [
+							/* @__PURE__ */ v.jsx("div", {
+								className: "empty-icon",
+								children: /* @__PURE__ */ v.jsx(k, { name: xe || Ce !== "all" ? "search" : "layers" })
+							}),
+							/* @__PURE__ */ v.jsx("h3", { children: xe || Ce !== "all" ? "No matching applications" : ye ? "Applications are unavailable" : "A little quiet here" }),
+							/* @__PURE__ */ v.jsx("p", { children: xe || Ce !== "all" ? "Try a different search or status. Filters apply to loaded applications." : ye ? "Try refreshing the list when the connection is available." : `No applications have been found in ${h}${i.historyEnabled ? " or the loaded history" : ""}.` }),
+							(xe || Ce !== "all") && /* @__PURE__ */ v.jsx("button", {
+								className: "button button-secondary",
+								onClick: () => {
+									Se(""), we("all");
+								},
+								children: "Clear filters"
+							})
+						]
+					}) : /* @__PURE__ */ v.jsx("div", {
+						className: "table-scroll",
+						children: /* @__PURE__ */ v.jsxs("table", {
+							className: "application-table workload-table",
+							children: [
+								/* @__PURE__ */ v.jsxs("caption", {
+									className: "sr-only",
+									children: [
+										"Loaded Spark applications in ",
+										h,
+										"; archived applications may have no namespace."
+									]
+								}),
+								/* @__PURE__ */ v.jsx("thead", { children: /* @__PURE__ */ v.jsxs("tr", { children: [
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										"aria-sort": Te === "name-asc" ? "ascending" : Te === "name-desc" ? "descending" : void 0,
+										children: "Application"
+									}),
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										children: "Status"
+									}),
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										className: "column-created",
+										"aria-sort": Te === "newest" ? "descending" : Te === "oldest" ? "ascending" : void 0,
+										children: "Created"
+									}),
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										className: "column-driver",
+										children: "Driver"
+									}),
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										children: "Quick links"
+									}),
+									/* @__PURE__ */ v.jsx("th", {
+										scope: "col",
+										children: /* @__PURE__ */ v.jsx("span", {
+											className: "sr-only",
+											children: "Details"
+										})
+									})
+								] }) }),
+								/* @__PURE__ */ v.jsx("tbody", { children: Et.map((e) => /* @__PURE__ */ v.jsxs("tr", { children: [
+									/* @__PURE__ */ v.jsxs("td", { children: [/* @__PURE__ */ v.jsx("button", {
+										className: "application-name",
+										onClick: () => st(e.app_id),
+										children: e.name || e.app_id
+									}), /* @__PURE__ */ v.jsxs("div", {
+										className: "application-meta",
+										children: [/* @__PURE__ */ v.jsx("span", {
+											className: "mono",
+											title: e.app_id,
+											children: e.app_id
+										}), e.source === "history" && /* @__PURE__ */ v.jsx("span", {
+											className: "archive-label",
+											children: i.embedded ? "Driver removed · task reference" : "Archived · namespace unknown"
+										})]
+									})] }),
+									/* @__PURE__ */ v.jsx("td", { children: /* @__PURE__ */ v.jsx(M, { status: e.status }) }),
+									/* @__PURE__ */ v.jsxs("td", {
+										className: "column-created",
+										children: [/* @__PURE__ */ v.jsx("time", {
+											dateTime: e.created_at || void 0,
+											title: e.created_at || void 0,
+											children: N(e.created_at)
+										}), e.started_at && (e.finished_at || e.status === "Running") && /* @__PURE__ */ v.jsxs("span", {
+											className: "muted cell-secondary",
+											children: [
+												/* @__PURE__ */ v.jsx(D, { app: e }),
+												" ",
+												e.finished_at ? "runtime" : "elapsed"
+											]
+										})]
+									}),
+									/* @__PURE__ */ v.jsxs("td", {
+										className: "column-driver",
+										children: [/* @__PURE__ */ v.jsx("span", {
+											className: "driver-label mono",
+											title: e.driver_pod || void 0,
+											children: e.driver_pod || "—"
+										}), /* @__PURE__ */ v.jsx("span", {
+											className: "muted cell-secondary",
+											children: e.spark_version ? `Spark ${e.spark_version}` : e.source === "history" ? i.embedded ? "Task reference" : "History server" : "Kubernetes"
+										})]
+									}),
+									/* @__PURE__ */ v.jsx("td", { children: /* @__PURE__ */ v.jsx(ge, {
+										app: e,
+										config: i,
+										transport: a,
+										onOpenLogs: u
+									}) }),
+									/* @__PURE__ */ v.jsx("td", { children: /* @__PURE__ */ v.jsx("button", {
+										className: "icon-button",
+										"aria-label": `View details for ${e.name || e.app_id}`,
+										onClick: () => st(e.app_id),
+										children: /* @__PURE__ */ v.jsx(k, { name: "arrow" })
+									}) })
+								] }, e.app_id)) })
+							]
+						})
+					}),
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "table-footer",
+						children: [/* @__PURE__ */ v.jsxs("span", { children: [E ? "Loading…" : `Showing ${Et.length} of ${wt.length} loaded applications`, ce && !E ? " · Loading history…" : ""] }), w && /* @__PURE__ */ v.jsxs("button", {
+							className: "button button-secondary button-small",
+							disabled: oe || O,
+							onClick: () => void bt(w),
+							children: [oe ? "Loading…" : "Load more", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ v.jsxs("div", {
+				className: "page-footnote",
+				children: [/* @__PURE__ */ v.jsxs("span", { children: [/* @__PURE__ */ v.jsx(k, { name: "clock" }), /* @__PURE__ */ v.jsx(te, {
+					fetchedAt: nt,
+					label: "Application list"
+				})] }), /* @__PURE__ */ v.jsx("span", { children: "Counts reflect loaded applications, not the entire cluster." })]
+			}),
+			I && !F && /* @__PURE__ */ v.jsxs(ne, {
+				title: I.name || I.app_id,
+				onClose: () => st(null),
+				children: [
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "detail-summary",
+						children: [/* @__PURE__ */ v.jsx(M, { status: I.status }), /* @__PURE__ */ v.jsx("span", {
+							className: "source-label",
+							children: I.source === "history" ? i.embedded ? "Driver removed · task reference" : "Archived application" : "Kubernetes application"
+						})]
+					}),
+					/* @__PURE__ */ v.jsxs("p", {
+						className: "muted",
+						children: [
+							/* @__PURE__ */ v.jsx(te, {
+								fetchedAt: I.source === "history" ? it : nt,
+								label: "Application snapshot"
+							}),
+							" ",
+							St ? "Auto-refresh ended because the application finished." : et > 0 ? "Auto-refresh paused while details are open." : "Auto-refresh is off."
+						]
+					}),
+					/* @__PURE__ */ v.jsx("button", {
+						className: "button button-secondary",
+						"aria-disabled": O || ce,
+						onClick: () => {
+							O || ce || (bt(), xt());
+						},
+						children: "Refresh application snapshot"
+					}),
+					(I.source === "history" ? be : ye) && /* @__PURE__ */ v.jsx("p", {
+						role: "alert",
+						children: "Snapshot refresh failed. Previous application data is still shown."
+					}),
+					/* @__PURE__ */ v.jsx(ve, { selected: I }),
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "detail-links",
+						children: [!i.embedded && I.source === "kubernetes" && I.driver_logs && I.driver_uid && I.driver_pod && I.namespace && /* @__PURE__ */ v.jsxs("a", {
+							className: "text-link",
+							href: o(i, {
+								namespace: I.namespace,
+								app_id: I.app_id,
+								driver_pod: I.driver_pod,
+								driver_uid: I.driver_uid
+							}),
+							children: ["View this run ", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+						}), /* @__PURE__ */ v.jsx(ge, {
+							app: I,
+							config: i,
+							transport: a,
+							onOpenLogs: u
+						})]
+					}),
+					!i.embedded && e && I.source === "kubernetes" && I.driver_uid && /* @__PURE__ */ v.jsx(e, {
+						app: I,
+						config: i
+					}, I.driver_uid),
+					/* @__PURE__ */ v.jsx(ue, {
+						app: I,
+						transport: a
+					}),
+					m(I) && (i.allowKill && I.status === "Running" || i.allowDelete) && /* @__PURE__ */ v.jsxs("div", {
+						className: "dialog-actions destructive-actions",
+						children: [i.allowKill && I.status === "Running" && /* @__PURE__ */ v.jsxs("button", {
+							className: "button button-secondary",
+							onClick: () => on(I, "kill"),
+							children: [/* @__PURE__ */ v.jsx(k, { name: "stop" }), "Stop application"]
+						}), i.allowDelete && /* @__PURE__ */ v.jsxs("button", {
+							className: "button button-danger-outline",
+							onClick: () => on(I, "delete"),
+							children: [/* @__PURE__ */ v.jsx(k, { name: "trash" }), "Delete application"]
+						})]
+					})
+				]
+			}),
+			F && /* @__PURE__ */ v.jsxs(ne, {
+				title: F.action === "kill" ? "Stop this application?" : "Delete this application?",
+				onClose: () => {
+					lt || ct(null);
+				},
+				className: "confirmation-dialog",
+				children: [
+					/* @__PURE__ */ v.jsx("div", {
+						className: "confirmation-icon",
+						children: /* @__PURE__ */ v.jsx(k, { name: F.action === "kill" ? "stop" : "trash" })
+					}),
+					/* @__PURE__ */ v.jsxs("p", { children: [
+						/* @__PURE__ */ v.jsx("strong", { children: F.app.name || F.app.app_id }),
+						" ",
+						"in ",
+						/* @__PURE__ */ v.jsx("strong", { children: F.app.namespace })
+					] }),
+					/* @__PURE__ */ v.jsxs("p", {
+						className: "mono",
+						children: [
+							"Application ID: ",
+							F.app.app_id,
+							" · Driver pod:",
+							" ",
+							F.app.driver_pod || "Unknown"
+						]
+					}),
+					/* @__PURE__ */ v.jsxs("p", {
+						className: "muted",
+						children: [
+							/* @__PURE__ */ v.jsx(te, {
+								fetchedAt: F.fetchedAt,
+								label: "Application snapshot"
+							}),
+							" ",
+							"Auto-refresh paused during confirmation."
+						]
+					}),
+					/* @__PURE__ */ v.jsx("p", {
+						className: "muted",
+						children: F.action === "kill" ? "This stops the running driver. The application will stop processing, and its existing resources remain available for inspection." : "This removes the driver pod and its dependent resources. This action cannot be undone."
+					}),
+					!lt && !nn && /* @__PURE__ */ v.jsx("p", {
+						role: "alert",
+						children: "The driver or available actions changed. Review the current application before trying again."
+					}),
+					!lt && nn && !O && !ie && /* @__PURE__ */ v.jsxs("p", {
+						role: "alert",
+						children: [
+							"Snapshot refresh failed. ",
+							ye,
+							" Cancel and refresh the application snapshot before trying again."
+						]
+					}),
+					dt && /* @__PURE__ */ v.jsx("div", {
+						className: "notice notice-error",
+						role: "alert",
+						children: dt
+					}),
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "dialog-actions",
+						children: [/* @__PURE__ */ v.jsx("button", {
+							className: "button button-secondary",
+							disabled: lt,
+							onClick: () => ct(null),
+							children: "Cancel"
+						}), /* @__PURE__ */ v.jsx("button", {
+							className: "button button-danger",
+							disabled: lt || !rn,
+							onClick: () => void an(),
+							children: lt ? "Working…" : F.action === "kill" ? "Stop application" : "Delete application"
+						})]
+					})
+				]
+			})
+		]
+	});
+}
+function ve({ selected: e }) {
+	return /* @__PURE__ */ v.jsxs("dl", {
+		className: "detail-grid",
+		children: [[
+			["Application ID", e.app_id],
+			["Namespace", e.namespace || "Unknown · archived application"],
+			["Created", N(e.created_at)],
+			["Driver pod", e.driver_pod],
+			["Image", e.image],
+			["Spark version", e.spark_version],
+			["Node", e.node_name],
+			["Started", e.started_at && new Date(e.started_at).toLocaleString()],
+			["Finished", e.finished_at && new Date(e.finished_at).toLocaleString()]
+		].map(([e, t]) => /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: e }), /* @__PURE__ */ v.jsx("dd", { children: t || "—" })] }, e)), /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Duration" }), /* @__PURE__ */ v.jsx("dd", { children: /* @__PURE__ */ v.jsx(D, { app: e }) })] })]
+	});
+}
+// src/Resources.tsx
+var ye = new Intl.NumberFormat(void 0, { maximumSignificantDigits: 4 });
+function be(e, t, n = 1) {
+	let r = 0, i = 0;
+	for (let { requests: a, attempt_hours: o } of e) {
+		let e = a[t];
+		e !== null && o !== null && (r += e * o / n, i++);
+	}
+	return {
+		amount: i ? r : null,
+		complete: i === e.length,
+		label: i ? `${ye.format(r)} (${i}/${e.length})` : "Unavailable"
+	};
+}
+function P(e) {
+	let t = e.trim();
+	return t ? t.length <= 24 && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN : null;
+}
+function xe({ cpu: e, memory: t, partial: n }) {
+	let [i, a] = r.useState(""), [o, s] = r.useState(""), c = P(i), l = P(o), u = c != null && e.amount != null ? c * e.amount : null, d = l != null && t.amount != null ? l * t.amount : null, f = n || !e.complete || !t.complete || u == null || d == null;
+	return /* @__PURE__ */ v.jsxs("details", {
+		className: "resource-cost",
+		children: [
+			/* @__PURE__ */ v.jsx("summary", { children: "Estimate cost" }),
+			/* @__PURE__ */ v.jsx("p", { children: "Use the same currency or unit for both rates. Blank rates are excluded. Rates stay in this panel until you refresh or close it." }),
+			/* @__PURE__ */ v.jsxs("div", {
+				className: "resource-grid",
+				children: [/* @__PURE__ */ v.jsxs("label", { children: ["Rate per CPU core-hour", /* @__PURE__ */ v.jsx("input", {
+					inputMode: "decimal",
+					autoComplete: "off",
+					"aria-invalid": Number.isNaN(c),
+					value: i,
+					onChange: (e) => a(e.target.value)
+				})] }), /* @__PURE__ */ v.jsxs("label", { children: ["Rate per GiB-hour", /* @__PURE__ */ v.jsx("input", {
+					inputMode: "decimal",
+					autoComplete: "off",
+					"aria-invalid": Number.isNaN(l),
+					value: o,
+					onChange: (e) => s(e.target.value)
+				})] })]
+			}),
+			Number.isNaN(c) || Number.isNaN(l) ? /* @__PURE__ */ v.jsx("p", {
+				role: "alert",
+				children: "Use nonnegative rates with a decimal point, up to 24 characters."
+			}) : (c != null || l != null) && /* @__PURE__ */ v.jsx("output", { children: u == null && d == null ? "Cost unavailable for the selected rates." : /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsxs("strong", { children: [
+				f ? "Partial cost estimate" : "Estimated cost",
+				" ·",
+				" ",
+				ye.format((u ?? 0) + (d ?? 0))
+			] }), /* @__PURE__ */ v.jsxs("span", { children: [
+				"CPU ",
+				u == null ? "excluded" : ye.format(u),
+				" · Memory",
+				" ",
+				d == null ? "excluded" : ye.format(d)
+			] })] }) })
+		]
+	});
+}
+function Se({ pods: e, incomplete: t }) {
+	let n = e.flatMap((e) => e.containers), r = be(n, "cpu_cores"), i = be(n, "memory_mib", 1024), a = e.some((e) => e.reasons.some((e) => e.includes("OOMKilled"))), o = n.some(({ usage: e, limits: t }) => e?.memory_mib != null && !!t.memory_mib && e.memory_mib >= t.memory_mib * .9), s = n.some(({ usage: e, requests: t }) => e?.cpu_cores != null && !!t.cpu_cores && e.cpu_cores > t.cpu_cores), c = n.some(({ usage: e, requests: t }) => e?.cpu_cores != null && !!t.cpu_cores && e.cpu_cores < t.cpu_cores * .25);
+	return /* @__PURE__ */ v.jsxs("div", {
+		className: "resource-summary",
+		children: [
+			/* @__PURE__ */ v.jsxs("strong", { children: [
+				"Estimated requests · Driver + ",
+				e.length - 1,
+				" ",
+				e.length === 2 ? "executor" : "executors"
+			] }),
+			/* @__PURE__ */ v.jsxs("div", {
+				className: "resource-grid",
+				children: [/* @__PURE__ */ v.jsxs("div", { children: ["CPU core-hours", /* @__PURE__ */ v.jsx("strong", { children: r.label })] }), /* @__PURE__ */ v.jsxs("div", { children: ["GiB-hours", /* @__PURE__ */ v.jsx("strong", { children: i.label })] })]
+			}),
+			/* @__PURE__ */ v.jsx("p", {
+				className: "muted",
+				children: "Containers counted / inspected. Latest attempts only. Deleted pods and earlier attempts are excluded."
+			}),
+			/* @__PURE__ */ v.jsx(xe, {
+				cpu: r,
+				memory: i,
+				partial: t || e.some((e) => e.restarts !== 0)
+			}),
+			a ? /* @__PURE__ */ v.jsx("p", { children: "Memory kill recorded. Check container limits, heap and Spark memory overhead before resizing." }) : o && /* @__PURE__ */ v.jsx("p", { children: "Memory reached 90% of a limit. Check peak usage and Spark memory overhead." }),
+			s && /* @__PURE__ */ v.jsx("p", { children: "CPU exceeds a request. Check for sustained demand and throttling during busy stages." }),
+			c && /* @__PURE__ */ v.jsx("p", { children: "CPU is below 25% of a request. Check task parallelism and skew across busy stages before reducing cores." }),
+			/* @__PURE__ */ v.jsx("p", {
+				className: "muted",
+				children: "Compare several representative samples before changing requests. Missing or stale metrics appear as —."
+			})
+		]
+	});
+}
+function Ce({ container: e, metric: t }) {
+	let n = e.usage?.[t], r = e.requests[t], i = e.limits[t], a = n != null && r ? n / r * 100 : null;
+	return /* @__PURE__ */ v.jsxs("div", { children: [
+		/* @__PURE__ */ v.jsx("span", { children: t === "cpu_cores" ? "CPU cores" : "Memory MiB" }),
+		/* @__PURE__ */ v.jsxs("strong", { children: [
+			n == null ? "—" : ye.format(n),
+			" /",
+			" ",
+			r == null ? "—" : ye.format(r)
+		] }),
+		/* @__PURE__ */ v.jsx("div", {
+			className: "resource-track",
+			"aria-hidden": "true",
+			children: a !== null && /* @__PURE__ */ v.jsx("span", {
+				className: a > 100 ? "over-request" : "",
+				style: { width: `${Math.min(a, 100)}%` }
+			})
+		}),
+		/* @__PURE__ */ v.jsxs("span", {
+			className: "muted",
+			children: [
+				a == null ? "" : `${ye.format(a)}% · `,
+				"Limit",
+				" ",
+				i == null ? "—" : ye.format(i)
+			]
+		})
+	] });
+}
+function we({ pod: e }) {
+	return /* @__PURE__ */ v.jsxs("article", {
+		className: "resource-pod",
+		children: [
+			/* @__PURE__ */ v.jsxs("h4", { children: [
+				e.role === "driver" ? "Driver" : "Executor",
+				" · ",
+				e.name
+			] }),
+			/* @__PURE__ */ v.jsxs("p", { children: [
+				e.phase,
+				" · ",
+				e.node ?? "No node assigned",
+				" · Restarts",
+				" ",
+				e.restarts ?? "—"
+			] }),
+			e.reasons.map((e, t) => /* @__PURE__ */ v.jsx("p", {
+				className: "resource-reason",
+				children: e
+			}, t)),
+			/* @__PURE__ */ v.jsx("p", {
+				className: "muted",
+				children: e.sampled_at ? `Sample ${new Date(e.sampled_at).toLocaleString()} · ${e.window_seconds}s window` : "Usage unavailable"
+			}),
+			e.containers.map((e) => /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsxs("div", {
+				className: "muted",
+				children: [e.name, " · Usage / request"]
+			}), /* @__PURE__ */ v.jsxs("div", {
+				className: "resource-grid",
+				children: [/* @__PURE__ */ v.jsx(Ce, {
+					container: e,
+					metric: "cpu_cores"
+				}), /* @__PURE__ */ v.jsx(Ce, {
+					container: e,
+					metric: "memory_mib"
+				})]
+			})] }, e.name))
+		]
+	});
+}
+function Te({ pods: e }) {
+	let [t, n] = r.useState(""), i = t.trim().toLowerCase(), a = e.filter((e) => [
+		e.name,
+		e.role,
+		e.node,
+		e.phase,
+		...e.reasons
+	].some((e) => e?.toLowerCase().includes(i)));
+	return /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+		e.length > 1 && /* @__PURE__ */ v.jsx("input", {
+			type: "search",
+			"aria-label": "Filter pod details",
+			placeholder: "Pod, role, node, phase or reason",
+			value: t,
+			onChange: (e) => n(e.target.value)
+		}),
+		i && /* @__PURE__ */ v.jsxs("p", {
+			className: "muted",
+			role: "status",
+			children: [
+				a.length,
+				" of ",
+				e.length,
+				" pods match. Estimates include all inspected pods."
+			]
+		}),
+		a.map((e) => /* @__PURE__ */ v.jsx(we, { pod: e }, e.uid))
+	] });
+}
+function Ee({ url: e, app: t }) {
+	let [n, i] = r.useState(0), [a, o] = r.useState(null), [s, l] = r.useState(null), { namespace: d, driver_pod: f, driver_uid: p } = t;
+	r.useEffect(() => {
+		if (!n) return;
+		let t = new AbortController(), r = window.setTimeout(() => {
+			t.abort(), l("Resource snapshot timed out. Please try again.");
+		}, 2e4);
+		return async function() {
+			let n = await (await u(await fetch(e, {
+				signal: t.signal,
+				credentials: "same-origin",
+				cache: "no-store"
+			}))).json(), r = n?.pods?.[0];
+			if (n?.namespace !== d || r?.role !== "driver" || r.uid !== p || r.name !== f) throw Error("Driver identity changed. Refresh the application snapshot.");
+			t.signal.aborted || o(n);
+		}().catch((e) => {
+			t.signal.aborted || l(c(e));
+		}).finally(() => window.clearTimeout(r)), () => {
+			window.clearTimeout(r), t.abort();
+		};
+	}, [
+		n,
+		e,
+		d,
+		f,
+		p
+	]);
+	let m = !!n && !a && !s;
+	function h(e) {
+		o(null), l(null), i(e);
+	}
+	return /* @__PURE__ */ v.jsxs("section", {
+		className: "resource-panel",
+		"aria-label": "Resources and executors",
+		children: [
+			/* @__PURE__ */ v.jsxs("div", {
+				className: "resource-actions",
+				children: [/* @__PURE__ */ v.jsx("button", {
+					className: "button button-secondary",
+					"aria-expanded": !!n,
+					onClick: () => h(+!n),
+					children: n ? "Hide resources" : "Resources and executors"
+				}), !!n && /* @__PURE__ */ v.jsx("button", {
+					className: "button button-secondary",
+					"aria-disabled": m,
+					onClick: () => !m && h(n + 1),
+					children: s ? "Retry resources" : "Refresh resources"
+				})]
+			}),
+			m && /* @__PURE__ */ v.jsx("p", {
+				role: "status",
+				children: "Reading pod requests and usage…"
+			}),
+			s && /* @__PURE__ */ v.jsx("p", {
+				className: "notice notice-error",
+				role: "alert",
+				children: s
+			}),
+			a && /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+				/* @__PURE__ */ v.jsxs("p", {
+					className: "muted",
+					children: ["Snapshot · ", new Date(a.observed_at).toLocaleString()]
+				}),
+				a.incomplete && /* @__PURE__ */ v.jsx("p", {
+					className: "notice",
+					role: "status",
+					children: "Partial snapshot. Some executors could not be verified, read or included within the 20-pod executor limit."
+				}),
+				/* @__PURE__ */ v.jsx(Se, {
+					pods: a.pods,
+					incomplete: a.incomplete
+				}),
+				/* @__PURE__ */ v.jsx(Te, { pods: a.pods })
+			] })
+		]
+	});
+}
+function et({ config: e, app: t }) {
+	if (e.embedded || t.source !== "kubernetes" || !t.namespace || !t.driver_pod || !t.driver_uid) return null;
+	let n = new URLSearchParams({ driver_uid: t.driver_uid }), r = a(e.basePath, `/webserver/api/apps/${encodeURIComponent(t.namespace)}/pods/${encodeURIComponent(t.driver_pod)}/resources?${n}`);
+	return /* @__PURE__ */ v.jsx(Ee, {
+		url: r,
+		app: t
+	}, r);
+}
+// src/RunView.tsx
+function tt(e, t, n) {
+	let [i, o] = r.useState(), [s, c] = r.useState(""), [d, f] = r.useState(!1), [p, m] = r.useState(0);
+	return r.useEffect(() => {
+		let r, i = new AbortController();
+		async function s() {
+			f(!0);
+			let s = !1;
+			try {
+				let n = await (await u(await fetch(a(e, `/webserver/api/apps/${encodeURIComponent(t.namespace)}/pods/${encodeURIComponent(t.driver_pod)}`), {
+					cache: "no-store",
+					credentials: "same-origin",
+					signal: AbortSignal.any([i.signal, AbortSignal.timeout(15e3)])
+				}))).json();
+				if (i.signal.aborted) return;
+				if (n.source !== "kubernetes" || n.namespace !== t.namespace || n.app_id !== t.app_id || n.driver_pod !== t.driver_pod || !n.driver_uid || n.driver_uid !== t.driver_uid || !n.driver_logs) {
+					o(void 0), c("The live driver does not match this run. No replacement data is shown.");
+					return;
+				}
+				c(""), o({
+					app: n,
+					at: /* @__PURE__ */ new Date()
+				}), s = !["Succeeded", "Failed"].includes(n.status);
+			} catch (e) {
+				if (i.signal.aborted) return;
+				o(void 0), c(e instanceof l && e.status === 404 ? "The driver was not found. Its final status is unknown." : "Unable to verify this driver. Check access and refresh to try again.");
+			} finally {
+				i.signal.aborted || (f(!1), s && n > 0 && (r = window.setTimeout(d, n * 1e3)));
+			}
+		}
+		function d() {
+			document.hidden ? document.addEventListener("visibilitychange", d, {
+				once: !0,
+				signal: i.signal
+			}) : s();
+		}
+		return s(), () => {
+			i.abort(), window.clearTimeout(r);
+		};
+	}, [
+		e,
+		t,
+		n,
+		p
+	]), {
+		snapshot: i,
+		error: s,
+		loading: d,
+		refresh: () => m((e) => e + 1)
+	};
+}
+function nt({ config: e, run: t, transport: n }) {
+	let { snapshot: r, error: i, loading: o, refresh: s } = tt(e.basePath, t, e.refreshInterval), c = r?.app, l = c && ["Succeeded", "Failed"].includes(c.status);
+	return /* @__PURE__ */ v.jsxs("section", {
+		className: "run-view",
+		children: [
+			/* @__PURE__ */ v.jsxs("header", {
+				className: "page-heading",
+				children: [/* @__PURE__ */ v.jsxs("div", { children: [
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "eyebrow",
+						children: [t.namespace, " / DRIVER"]
+					}),
+					/* @__PURE__ */ v.jsx("h1", { children: c?.name || t.app_id }),
+					/* @__PURE__ */ v.jsxs("p", {
+						className: "page-description",
+						children: ["Run identity · ", /* @__PURE__ */ v.jsx("span", {
+							className: "mono",
+							children: t.driver_uid
+						})]
+					})
+				] }), /* @__PURE__ */ v.jsxs("button", {
+					className: "button button-secondary refresh-button",
+					disabled: o,
+					onClick: s,
+					children: [/* @__PURE__ */ v.jsx(k, {
+						name: "refresh",
+						className: o ? "spinning" : ""
+					}), " Refresh"]
+				})]
+			}),
+			i ? /* @__PURE__ */ v.jsx("div", {
+				role: "alert",
+				className: "notice notice-error",
+				children: i
+			}) : c ? /* @__PURE__ */ v.jsxs("div", {
+				className: "run-card",
+				children: [
+					/* @__PURE__ */ v.jsxs("div", {
+						className: "run-state",
+						children: [/* @__PURE__ */ v.jsx(M, { status: c.status }), /* @__PURE__ */ v.jsxs("span", {
+							className: "muted",
+							children: [
+								/* @__PURE__ */ v.jsx(te, {
+									label: "Driver",
+									fetchedAt: r.at
+								}),
+								" ",
+								l ? "Live refresh ended." : e.refreshInterval > 0 ? `Updates every ${e.refreshInterval}s.` : "Auto-refresh is off."
+							]
+						})]
+					}),
+					/* @__PURE__ */ v.jsx(ve, { selected: c }),
+					/* @__PURE__ */ v.jsx(et, {
+						config: e,
+						app: c
+					}),
+					/* @__PURE__ */ v.jsx(ue, {
+						app: c,
+						transport: n
+					}, c.status)
+				]
+			}) : /* @__PURE__ */ v.jsx("p", {
+				role: "status",
+				children: "Verifying driver…"
+			}),
+			/* @__PURE__ */ v.jsxs("a", {
+				className: "text-link",
+				href: a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(t.namespace)}`),
+				children: [
+					/* @__PURE__ */ v.jsx(k, { name: "back" }),
+					" All applications in ",
+					t.namespace
+				]
+			})
+		]
+	});
+}
 // src/submitJob.ts
-var O = 1048576, ie = "spark-on-k8s/v1", k = "SparkJob", A = {
+var rt = 1048576, it = "spark-on-k8s/v1", at = "SparkJob", ot = {
 	cpu: "1",
 	memory: "1024",
 	memory_overhead: "512"
-}, ae = [
+}, st = [
 	"IfNotPresent",
 	"Always",
 	"Never"
 ];
-function j(e, t = "Use a SparkJob JSON template with supported fields.") {
+function F(e, t = "Use a SparkJob JSON template with supported fields.") {
 	if (!e) throw Error(t);
 }
-function oe(e, t) {
+function ct(e, t) {
 	let n = 0, r;
 	try {
 		r = JSON.parse(e, (e, t) => (t && typeof t == "object" && !Array.isArray(t) && (n += Object.keys(t).length), t));
@@ -892,26 +2178,26 @@ function oe(e, t) {
 		throw Error(`${t} must be valid JSON.`);
 	}
 	for (let t of e.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)) t[1] && n--;
-	return j(n === 0, `${t} must have unique keys.`), r;
+	return F(n === 0, `${t} must have unique keys.`), r;
 }
-function se(e, t) {
-	return j(e && typeof e == "object" && !Array.isArray(e)), t && j(Object.keys(e).every((e) => t.includes(e)), "Unsupported template fields. Use the remote CLI for jobs with advanced allocation settings."), e;
+function lt(e, t) {
+	return F(e && typeof e == "object" && !Array.isArray(e)), t && F(Object.keys(e).every((e) => t.includes(e)), "Unsupported template fields. Use the remote CLI for jobs with advanced allocation settings."), e;
 }
-function ce(e, t) {
-	return e === void 0 && t !== void 0 ? t : (j(typeof e == "string" && e.trim() && !/[\r\n]/.test(e)), e);
+function ut(e, t) {
+	return e === void 0 && t !== void 0 ? t : (F(typeof e == "string" && e.trim() && !/[\r\n]/.test(e)), e);
 }
-function le(e, t = 0) {
-	return j(typeof e == "number" && Number.isSafeInteger(e) && e >= t, `Enter a whole number of at least ${t} for each resource or count.`), String(e);
+function dt(e, t = 0) {
+	return F(typeof e == "number" && Number.isSafeInteger(e) && e >= t, `Enter a whole number of at least ${t} for each resource or count.`), String(e);
 }
-function ue(e = {}) {
-	let t = se(e, Object.keys(A));
+function ft(e = {}) {
+	let t = lt(e, Object.keys(ot));
 	return {
-		cpu: t.cpu === void 0 ? A.cpu : le(t.cpu, 1),
-		memory: t.memory === void 0 ? A.memory : le(t.memory, 1),
-		memory_overhead: t.memory_overhead === void 0 ? A.memory_overhead : le(t.memory_overhead)
+		cpu: t.cpu === void 0 ? ot.cpu : dt(t.cpu, 1),
+		memory: t.memory === void 0 ? ot.memory : dt(t.memory, 1),
+		memory_overhead: t.memory_overhead === void 0 ? ot.memory_overhead : dt(t.memory_overhead)
 	};
 }
-var de = [
+var pt = [
 	"spark.sql.shuffle.partitions",
 	"spark.default.parallelism",
 	"spark.sql.adaptive.enabled",
@@ -920,27 +2206,27 @@ var de = [
 	"spark.sql.broadcastTimeout",
 	"spark.sql.session.timeZone"
 ];
-function fe(e) {
+function mt(e) {
 	let t = e.app_arguments === void 0 ? [] : e.app_arguments;
-	j(Array.isArray(t) && t.every((e) => typeof e == "string"), "Arguments must be a JSON list of strings, such as [\"--date\", \"2026-04-15\"].");
-	let n = se(e.spark_conf === void 0 ? {} : e.spark_conf);
-	j(Object.entries(n).every(([e, t]) => de.includes(e) && (typeof t == "string" || typeof t == "boolean" || Number.isSafeInteger(t))), "Use supported Spark tuning keys with string, integer or boolean values.");
-	let r = se(e.driver_labels === void 0 ? {} : e.driver_labels);
-	return j(Object.values(r).every((e) => typeof e == "string"), "Label values must be strings."), {
+	F(Array.isArray(t) && t.every((e) => typeof e == "string"), "Arguments must be a JSON list of strings, such as [\"--date\", \"2026-04-15\"].");
+	let n = lt(e.spark_conf === void 0 ? {} : e.spark_conf);
+	F(Object.entries(n).every(([e, t]) => pt.includes(e) && (typeof t == "string" || typeof t == "boolean" || Number.isSafeInteger(t))), "Use supported Spark tuning keys with string, integer or boolean values.");
+	let r = lt(e.driver_labels === void 0 ? {} : e.driver_labels);
+	return F(Object.values(r).every((e) => typeof e == "string"), "Label values must be strings."), {
 		...t.length && { app_arguments: t },
 		...Object.keys(n).length && { spark_conf: n },
 		...Object.keys(r).length && { driver_labels: r }
 	};
 }
-function pe(e, t) {
-	let n = se(oe(e, "Template"), [
+function ht(e, t) {
+	let n = lt(ct(e, "Template"), [
 		"apiVersion",
 		"kind",
 		"metadata",
 		"spec"
 	]);
-	j(n.apiVersion === ie && n.kind === k);
-	let r = ce(se(n.metadata, ["name"]).name), i = se(n.spec, [
+	F(n.apiVersion === it && n.kind === at);
+	let r = ut(lt(n.metadata, ["name"]).name), i = lt(n.spec, [
 		"image",
 		"app_path",
 		"namespace",
@@ -954,53 +2240,53 @@ function pe(e, t) {
 		"driver_resources",
 		"executor_resources",
 		"executor_instances"
-	]), a = ce(i.namespace, "default");
-	j((!t.namespaces || t.namespaces.includes(a)) && (t.namespaceEditable !== !1 || a === t.namespace), "This template uses a namespace outside the current console scope.");
-	let o = ce(i.service_account, "spark");
-	j([
+	]), a = ut(i.namespace, "default");
+	F((!t.namespaces || t.namespaces.includes(a)) && (t.namespaceEditable !== !1 || a === t.namespace), "This template uses a namespace outside the current console scope.");
+	let o = ut(i.service_account, "spark");
+	F([
 		r,
 		a,
 		o
 	].every((e) => e.length <= 63), "Job name, namespace and service account must each be at most 63 characters.");
-	let s = ce(i.image_pull_policy, ae[0]);
-	j(ae.includes(s));
-	let c = se(i.executor_instances === void 0 ? {} : i.executor_instances, [
+	let s = ut(i.image_pull_policy, st[0]);
+	F(st.includes(s));
+	let c = lt(i.executor_instances === void 0 ? {} : i.executor_instances, [
 		"initial",
 		"min",
 		"max"
-	]), l = c.max !== void 0 || c.min !== void 0, u = c.min === void 0 ? "0" : le(c.min);
-	j(!l || c.max !== void 0, "Dynamic allocation requires a maximum executor count.");
-	let d = fe(i);
+	]), l = c.max !== void 0 || c.min !== void 0, u = c.min === void 0 ? "0" : dt(c.min);
+	F(!l || c.max !== void 0, "Dynamic allocation requires a maximum executor count.");
+	let d = mt(i);
 	return {
 		name: r,
 		namespace: a,
-		image: ce(i.image),
-		app_path: ce(i.app_path),
+		image: ut(i.image),
+		app_path: ut(i.app_path),
 		service_account: o,
-		class_name: ce(i.class_name, ""),
+		class_name: ut(i.class_name, ""),
 		image_pull_policy: s,
-		max_runtime: i.max_runtime === void 0 ? "" : le(i.max_runtime, 1),
-		driver_resources: ue(i.driver_resources),
-		executor_resources: ue(i.executor_resources),
+		max_runtime: i.max_runtime === void 0 ? "" : dt(i.max_runtime, 1),
+		driver_resources: ft(i.driver_resources),
+		executor_resources: ft(i.executor_resources),
 		dynamic: l,
 		min: u,
-		max: l ? le(c.max) : "4",
-		initial: c.initial === void 0 ? l ? u : "2" : le(c.initial),
+		max: l ? dt(c.max) : "4",
+		initial: c.initial === void 0 ? l ? u : "2" : dt(c.initial),
 		app_arguments: JSON.stringify(d.app_arguments) ?? "",
 		spark_conf: JSON.stringify(d.spark_conf) ?? "",
 		driver_labels: JSON.stringify(d.driver_labels) ?? ""
 	};
 }
-function me(e) {
+function gt(e) {
 	return {
 		cpu: +e.cpu,
 		memory: +e.memory,
 		memory_overhead: +e.memory_overhead
 	};
 }
-function he(e) {
+function _t(e) {
 	let { name: t, namespace: n, image: r, app_path: i, service_account: a, class_name: o, image_pull_policy: s, max_runtime: c, initial: l, dynamic: u, min: d, max: f, app_arguments: p, spark_conf: m, driver_labels: h } = e;
-	j(!u || +d <= +l && +l <= +f, "Initial executors must fall between the minimum and maximum.");
+	F(!u || +d <= +l && +l <= +f, "Initial executors must fall between the minimum and maximum.");
 	let g = {
 		namespace: n,
 		service_account: a,
@@ -1009,8 +2295,8 @@ function he(e) {
 		image_pull_policy: s,
 		...o && { class_name: o },
 		...c && { max_runtime: +c },
-		driver_resources: me(e.driver_resources),
-		executor_resources: me(e.executor_resources),
+		driver_resources: gt(e.driver_resources),
+		executor_resources: gt(e.executor_resources),
 		executor_instances: {
 			initial: +l,
 			...u && {
@@ -1018,27 +2304,27 @@ function he(e) {
 				max: +f
 			}
 		},
-		...fe({
-			app_arguments: oe(p || "[]", "Arguments"),
-			spark_conf: oe(m || "{}", "Spark configuration"),
-			driver_labels: oe(h || "{}", "Driver labels")
+		...mt({
+			app_arguments: ct(p || "[]", "Arguments"),
+			spark_conf: ct(m || "{}", "Spark configuration"),
+			driver_labels: ct(h || "{}", "Driver labels")
 		})
 	}, _ = {
-		apiVersion: ie,
-		kind: k,
+		apiVersion: it,
+		kind: at,
 		metadata: { name: t },
 		spec: g
 	}, v = JSON.stringify(_, null, 2) + "\n";
-	return j(new Blob([v]).size <= O, "The job exceeds the 1 MiB request limit."), {
+	return F(new Blob([v]).size <= rt, "The job exceeds the 1 MiB request limit."), {
 		json: v,
 		job: _
 	};
 }
-function M(e) {
+function vt(e) {
 	let t = (e) => JSON.stringify(e).replace(/[\u007f-\u009f\u2028\u2029\ufffe\uffff]/g, (e) => "\\u" + e.charCodeAt(0).toString(16).padStart(4, "0"));
 	return [
-		`apiVersion: ${ie}`,
-		`kind: ${k}`,
+		`apiVersion: ${it}`,
+		`kind: ${at}`,
 		"metadata:",
 		`  name: ${t(e.metadata.name)}`,
 		"spec:",
@@ -1046,8 +2332,8 @@ function M(e) {
 		""
 	].join("\n");
 }
-var N = class extends Error {};
-async function ge(e, t, n, r) {
+var yt = class extends Error {};
+async function bt(e, t, n, r) {
 	let i = await fetch(a(e.basePath, "/jobs/v1/" + n), {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -1060,7 +2346,7 @@ async function ge(e, t, n, r) {
 	r(i.headers.get("X-Request-ID"));
 	let o = await i.json();
 	if (o.schema_version !== 1) throw Error();
-	if ((i.status === 403 && o.error?.code === "policy_denied" || i.status === 422 && o.error?.code === "invalid_job") && typeof o.error.message == "string" && o.error.message) throw new N(o.error.message);
+	if ((i.status === 403 && o.error?.code === "policy_denied" || i.status === 422 && o.error?.code === "invalid_job") && typeof o.error.message == "string" && o.error.message) throw new yt(o.error.message);
 	let s = n === "plan", c = s ? o.plan : o.run, { spec: l } = t.job;
 	if (i.status !== (s ? 200 : 201) || o.operation !== n || o.error !== null || c?.namespace !== l.namespace || typeof c.app_id != "string" || !/^[a-z][a-z0-9-]{0,54}[a-z0-9]$/.test(c.app_id) || c.driver_pod !== c.app_id + "-driver") throw Error();
 	if (!s) {
@@ -1082,18 +2368,18 @@ async function ge(e, t, n, r) {
 	};
 }
 // src/Submit.tsx
-var _e = "button button-secondary", ve = "button submit-primary", ye = {
+var xt = "button button-secondary", St = "button submit-primary", Ct = {
 	type: "number",
 	required: !0,
 	min: 0,
 	max: 2 ** 53 - 1
-}, be = {
+}, wt = {
 	required: !0,
 	maxLength: 63,
 	pattern: "[a-z0-9]([a-z0-9\\-]*[a-z0-9])?",
 	title: "Use lowercase letters, digits and internal hyphens."
 };
-function P({ draft: e }) {
+function Tt({ draft: e }) {
 	let { driver_resources: t, executor_resources: n, initial: r, min: i, max: a, dynamic: o } = e, s = +(o ? a : r), c = +t.cpu + s * +n.cpu, l = +t.memory + +t.memory_overhead + s * (+n.memory + +n.memory_overhead), u = [t, n].every((e) => +e.cpu >= 1 && +e.memory >= 1 && e.memory_overhead && +e.memory_overhead >= 0) && r && +r >= 0 && (!o || i && a && +i >= 0 && +i <= +r && +r <= +a) && [
 		c,
 		l,
@@ -1103,16 +2389,16 @@ function P({ draft: e }) {
 		...Object.values(t).map(Number),
 		...Object.values(n).map(Number)
 	].every(Number.isSafeInteger);
-	return /* @__PURE__ */ m.jsxs("section", {
+	return /* @__PURE__ */ v.jsxs("section", {
 		className: "submit-card submit-estimate",
 		children: [
-			/* @__PURE__ */ m.jsxs("h2", { children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Estimated peak"] }),
-			/* @__PURE__ */ m.jsxs("dl", { children: [
-				/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "CPU cores" }), /* @__PURE__ */ m.jsx("dd", { children: u ? c.toLocaleString() : "—" })] }),
-				/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Memory · MiB" }), /* @__PURE__ */ m.jsx("dd", { children: u ? l.toLocaleString() : "—" })] }),
-				/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Executors" }), /* @__PURE__ */ m.jsx("dd", { children: u ? s.toLocaleString() : "—" })] })
+			/* @__PURE__ */ v.jsxs("h2", { children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Estimated peak"] }),
+			/* @__PURE__ */ v.jsxs("dl", { children: [
+				/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "CPU cores" }), /* @__PURE__ */ v.jsx("dd", { children: u ? c.toLocaleString() : "—" })] }),
+				/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Memory · MiB" }), /* @__PURE__ */ v.jsx("dd", { children: u ? l.toLocaleString() : "—" })] }),
+				/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Executors" }), /* @__PURE__ */ v.jsx("dd", { children: u ? s.toLocaleString() : "—" })] })
 			] }),
-			/* @__PURE__ */ m.jsxs("p", { children: [
+			/* @__PURE__ */ v.jsxs("p", { children: [
 				"Includes the driver, ",
 				o ? "maximum" : "fixed",
 				" executor count and memory overhead. Quota availability is unknown."
@@ -1120,7 +2406,7 @@ function P({ draft: e }) {
 		]
 	});
 }
-function xe({ config: e }) {
+function Et({ config: e }) {
 	let [t, n] = r.useState(() => function(e) {
 		return {
 			name: "",
@@ -1128,11 +2414,11 @@ function xe({ config: e }) {
 			service_account: "spark",
 			image: "",
 			app_path: "",
-			image_pull_policy: ae[0],
+			image_pull_policy: st[0],
 			class_name: "",
 			max_runtime: "",
-			driver_resources: A,
-			executor_resources: A,
+			driver_resources: ot,
+			executor_resources: ot,
 			dynamic: !1,
 			initial: "2",
 			min: "0",
@@ -1141,61 +2427,61 @@ function xe({ config: e }) {
 			driver_labels: "",
 			spark_conf: ""
 		};
-	}(e.namespace)), [i, s] = r.useState(""), [c, l] = r.useState(!1), u = r.useRef(!1), [d, f] = r.useState(), [p, h] = r.useState(), [g, _] = r.useState(null), v = r.useRef(null), y = r.useRef(null), b = r.useRef(null), x = e.namespaceEditable === !1 ? [e.namespace] : e.namespaces;
-	function S(e) {
-		u.current || (f(void 0), s(""), _(null), n({
+	}(e.namespace)), [i, s] = r.useState(""), [l, u] = r.useState(!1), d = r.useRef(!1), [f, p] = r.useState(), [m, h] = r.useState(), [g, _] = r.useState(null), y = r.useRef(null), b = r.useRef(null), x = r.useRef(null), S = e.namespaceEditable === !1 ? [e.namespace] : e.namespaces;
+	function C(e) {
+		d.current || (p(void 0), s(""), _(null), n({
 			...t,
 			...e
 		}));
 	}
-	function C(e) {
+	function w(e) {
 		return {
 			value: t[e],
-			onChange: ({ target: t }) => S({ [e]: t.value })
+			onChange: ({ target: t }) => C({ [e]: t.value })
 		};
 	}
-	async function w(r) {
-		if (u.current || r === "submit" && !d || (r === "json" || r === "yaml") && !y.current?.reportValidity()) return;
-		u.current = !0, l(!0), s(""), _(null);
+	async function T(r) {
+		if (d.current || r === "submit" && !f || (r === "json" || r === "yaml") && !b.current?.reportValidity()) return;
+		d.current = !0, u(!0), s(""), _(null);
 		let i = !1, a = !1;
 		try {
 			if (r instanceof File) {
 				if (r.size > 1048576) throw Error("Choose a JSON template up to 1 MiB.");
-				n(pe(await r.text(), e));
+				n(ht(await r.text(), e));
 				return;
 			}
-			let o = d?.request ?? he(t);
+			let o = f?.request ?? _t(t);
 			if (r === "json" || r === "yaml") {
-				re(r === "json" ? o.json : M(o.job), `${t.name}.${r}`);
+				ie(r === "json" ? o.json : vt(o.job), `${t.name}.${r}`);
 				return;
 			}
 			i = !0;
-			let s = await ge(e, o, r, _);
-			"resources" in s ? f({
+			let s = await bt(e, o, r, _);
+			"resources" in s ? p({
 				request: o,
 				preview: s
 			}) : (a = !0, h(s));
 		} catch (e) {
-			if (f(void 0), r === "submit" && !(e instanceof N)) a = !0, h("unknown");
+			if (p(void 0), r === "submit" && !(e instanceof yt)) a = !0, h("unknown");
 			else {
-				let t = i && !(e instanceof N);
-				s(t ? "Could not verify the plan. Check your gateway connection and access." : o(e)), requestAnimationFrame(() => b.current?.focus());
+				let t = i && !(e instanceof yt);
+				s(t ? "Could not verify the plan. Check your gateway connection and access." : c(e)), requestAnimationFrame(() => x.current?.focus());
 			}
 		} finally {
-			l(!1), u.current = a;
+			u(!1), d.current = a;
 		}
 	}
-	let ee = g && /* @__PURE__ */ m.jsxs("p", {
+	let E = g && /* @__PURE__ */ v.jsxs("p", {
 		className: "mono",
 		children: ["Request ID · ", g]
 	});
-	if (p) {
-		let n = p === "unknown";
-		return /* @__PURE__ */ m.jsxs("section", {
+	if (m) {
+		let n = m === "unknown";
+		return /* @__PURE__ */ v.jsxs("section", {
 			className: "submit-card submit-result",
 			role: n ? "alert" : "status",
 			children: [
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "eyebrow",
 					children: [
 						t.namespace,
@@ -1203,139 +2489,154 @@ function xe({ config: e }) {
 						t.name
 					]
 				}),
-				/* @__PURE__ */ m.jsx("h1", { children: n ? "Submission outcome unknown" : "Job submitted" }),
-				n ? /* @__PURE__ */ m.jsx("p", { children: "The job may already be running. Inspect existing applications and ask an operator to check for partial resources before retrying." }) : /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsxs("p", { children: ["Application ID · ", /* @__PURE__ */ m.jsx("strong", { children: p.app_id })] }), /* @__PURE__ */ m.jsxs("p", { children: ["Driver pod · ", p.driver_pod] })] }),
-				ee,
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsx("h1", { children: n ? "Submission outcome unknown" : "Job submitted" }),
+				n ? /* @__PURE__ */ v.jsx("p", { children: "The job may already be running. Inspect existing applications and ask an operator to check for partial resources before retrying." }) : /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsxs("p", { children: ["Application ID · ", /* @__PURE__ */ v.jsx("strong", { children: m.app_id })] }), /* @__PURE__ */ v.jsxs("p", { children: ["Driver pod · ", m.driver_pod] })] }),
+				E,
+				!n && !m.driver_uid && /* @__PURE__ */ v.jsx("p", { children: "The server did not return a driver UID. A verified receipt is unavailable." }),
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "submit-buttons",
-					children: [/* @__PURE__ */ m.jsxs("a", {
-						className: ve,
-						href: a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(t.namespace)}`),
-						children: ["View applications ", /* @__PURE__ */ m.jsx(T, { name: "arrow" })]
-					}), !n && /* @__PURE__ */ m.jsxs("button", {
-						className: _e,
-						onClick: () => re(JSON.stringify(p, null, 2) + "\n", `${p.app_id}.json`),
-						children: [/* @__PURE__ */ m.jsx(T, { name: "download" }), "Download receipt"]
-					})]
+					children: [
+						!n && m.driver_uid && /* @__PURE__ */ v.jsxs("a", {
+							className: St,
+							href: o(e, {
+								...m,
+								driver_uid: m.driver_uid
+							}),
+							children: ["View this run ", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+						}),
+						/* @__PURE__ */ v.jsxs("a", {
+							className: !n && m.driver_uid ? xt : St,
+							href: a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(t.namespace)}`),
+							children: ["View applications ", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+						}),
+						!n && m.driver_uid && /* @__PURE__ */ v.jsxs("button", {
+							className: xt,
+							onClick: () => ie(JSON.stringify({
+								schema_version: 1,
+								run: m
+							}, null, 2) + "\n", `${m.app_id}.json`),
+							children: [/* @__PURE__ */ v.jsx(k, { name: "download" }), "Download receipt"]
+						})
+					]
 				})
 			]
 		});
 	}
-	return /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-		/* @__PURE__ */ m.jsxs("header", {
+	return /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+		/* @__PURE__ */ v.jsxs("header", {
 			className: "page-heading submit-heading",
 			children: [
-				/* @__PURE__ */ m.jsxs("div", { children: [
-					/* @__PURE__ */ m.jsx("div", {
+				/* @__PURE__ */ v.jsxs("div", { children: [
+					/* @__PURE__ */ v.jsx("div", {
 						className: "eyebrow",
 						children: "SPARK JOBS"
 					}),
-					/* @__PURE__ */ m.jsxs("h1", { children: ["Submit a job", /* @__PURE__ */ m.jsx("span", {
+					/* @__PURE__ */ v.jsxs("h1", { children: ["Submit a job", /* @__PURE__ */ v.jsx("span", {
 						className: "heading-dot",
 						children: "."
 					})] }),
-					/* @__PURE__ */ m.jsx("p", {
+					/* @__PURE__ */ v.jsx("p", {
 						className: "page-description",
 						children: "Build a SparkJob and review the server plan before starting a run."
 					})
 				] }),
-				/* @__PURE__ */ m.jsxs("button", {
-					className: _e,
-					disabled: c,
-					onClick: () => v.current?.click(),
-					children: [/* @__PURE__ */ m.jsx(T, { name: "logs" }), "Import JSON template"]
+				/* @__PURE__ */ v.jsxs("button", {
+					className: xt,
+					disabled: l,
+					onClick: () => y.current?.click(),
+					children: [/* @__PURE__ */ v.jsx(k, { name: "logs" }), "Import JSON template"]
 				}),
-				/* @__PURE__ */ m.jsx("input", {
+				/* @__PURE__ */ v.jsx("input", {
 					hidden: !0,
-					ref: v,
+					ref: y,
 					type: "file",
 					accept: ".json,application/json",
 					"aria-label": "JSON template",
 					onChange: (e) => {
 						let t = e.target.files?.[0];
-						e.target.value = "", t && w(t);
+						e.target.value = "", t && T(t);
 					}
 				})
 			]
 		}),
-		/* @__PURE__ */ m.jsxs("form", {
+		/* @__PURE__ */ v.jsxs("form", {
 			className: "submit-layout",
-			ref: y,
+			ref: b,
 			autoComplete: "off",
 			onSubmit: (e) => {
-				e.preventDefault(), w("plan");
+				e.preventDefault(), T("plan");
 			},
-			children: [/* @__PURE__ */ m.jsxs("fieldset", {
-				disabled: c || !!d,
+			children: [/* @__PURE__ */ v.jsxs("fieldset", {
+				disabled: l || !!f,
 				className: "submit-fields",
 				children: [
-					/* @__PURE__ */ m.jsxs("section", {
+					/* @__PURE__ */ v.jsxs("section", {
 						className: "submit-card",
-						children: [/* @__PURE__ */ m.jsxs("h2", { children: [/* @__PURE__ */ m.jsx(T, { name: "grid" }), "Application"] }), /* @__PURE__ */ m.jsxs("div", {
+						children: [/* @__PURE__ */ v.jsxs("h2", { children: [/* @__PURE__ */ v.jsx(k, { name: "grid" }), "Application"] }), /* @__PURE__ */ v.jsxs("div", {
 							className: "submit-grid",
 							children: [
-								/* @__PURE__ */ m.jsxs("label", {
+								/* @__PURE__ */ v.jsxs("label", {
 									className: "submit-span",
-									children: ["Job name", /* @__PURE__ */ m.jsx("input", {
-										...C("name"),
-										...be,
+									children: ["Job name", /* @__PURE__ */ v.jsx("input", {
+										...w("name"),
+										...wt,
 										pattern: "[a-z]([a-z0-9\\-]*[a-z0-9])?",
 										title: "Start with a lowercase letter. Use lowercase letters, digits and internal hyphens.",
 										placeholder: "daily-report"
 									})]
 								}),
-								/* @__PURE__ */ m.jsxs("label", { children: ["Namespace", x ? /* @__PURE__ */ m.jsx("select", {
-									...C("namespace"),
-									disabled: x.length === 1,
+								/* @__PURE__ */ v.jsxs("label", { children: ["Namespace", S ? /* @__PURE__ */ v.jsx("select", {
+									...w("namespace"),
+									disabled: S.length === 1,
 									required: !0,
-									children: x.map((e) => /* @__PURE__ */ m.jsx("option", { children: e }, e))
-								}) : /* @__PURE__ */ m.jsx("input", {
-									...C("namespace"),
-									...be
+									children: S.map((e) => /* @__PURE__ */ v.jsx("option", { children: e }, e))
+								}) : /* @__PURE__ */ v.jsx("input", {
+									...w("namespace"),
+									...wt
 								})] }),
-								/* @__PURE__ */ m.jsxs("label", { children: ["Service account", /* @__PURE__ */ m.jsx("input", {
-									...C("service_account"),
-									...be
+								/* @__PURE__ */ v.jsxs("label", { children: ["Service account", /* @__PURE__ */ v.jsx("input", {
+									...w("service_account"),
+									...wt
 								})] }),
-								/* @__PURE__ */ m.jsxs("label", {
+								/* @__PURE__ */ v.jsxs("label", {
 									className: "submit-span",
-									children: ["Container image", /* @__PURE__ */ m.jsx("input", {
-										...C("image"),
+									children: ["Container image", /* @__PURE__ */ v.jsx("input", {
+										...w("image"),
 										required: !0,
 										pattern: "\\S+",
 										placeholder: "registry.example.com/data/report:1.0"
 									})]
 								}),
-								/* @__PURE__ */ m.jsxs("label", {
+								/* @__PURE__ */ v.jsxs("label", {
 									className: "submit-span",
-									children: ["Application path", /* @__PURE__ */ m.jsx("input", {
-										...C("app_path"),
+									children: ["Application path", /* @__PURE__ */ v.jsx("input", {
+										...w("app_path"),
 										required: !0,
 										pattern: "local:///.+",
 										placeholder: "local:///opt/jobs/report.py",
 										title: "Use a local:/// path inside the image."
 									})]
 								}),
-								/* @__PURE__ */ m.jsxs("label", { children: ["Java class (optional)", /* @__PURE__ */ m.jsx("input", {
-									...C("class_name"),
+								/* @__PURE__ */ v.jsxs("label", { children: ["Java class (optional)", /* @__PURE__ */ v.jsx("input", {
+									...w("class_name"),
 									placeholder: "com.example.Report"
 								})] }),
-								/* @__PURE__ */ m.jsxs("label", { children: ["Image pull policy", /* @__PURE__ */ m.jsx("select", {
-									...C("image_pull_policy"),
-									children: ae.map((e) => /* @__PURE__ */ m.jsx("option", { children: e }, e))
+								/* @__PURE__ */ v.jsxs("label", { children: ["Image pull policy", /* @__PURE__ */ v.jsx("select", {
+									...w("image_pull_policy"),
+									children: st.map((e) => /* @__PURE__ */ v.jsx("option", { children: e }, e))
 								})] })
 							]
 						})]
 					}),
-					/* @__PURE__ */ m.jsxs("section", {
+					/* @__PURE__ */ v.jsxs("section", {
 						className: "submit-card",
 						children: [
-							/* @__PURE__ */ m.jsxs("h2", { children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Resources"] }),
+							/* @__PURE__ */ v.jsxs("h2", { children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Resources"] }),
 							["driver_resources", "executor_resources"].map((e) => {
 								let n = e === "driver_resources" ? "Driver" : "Per executor";
-								return /* @__PURE__ */ m.jsxs("div", {
+								return /* @__PURE__ */ v.jsxs("div", {
 									className: "submit-grid submit-resources",
-									children: [/* @__PURE__ */ m.jsx("strong", { children: n }), [
+									children: [/* @__PURE__ */ v.jsx("strong", { children: n }), [
 										"cpu",
 										"memory",
 										"memory_overhead"
@@ -1345,12 +2646,12 @@ function xe({ config: e }) {
 											"Memory (MiB)",
 											"Overhead (MiB)"
 										][i];
-										return /* @__PURE__ */ m.jsxs("label", { children: [a, /* @__PURE__ */ m.jsx("input", {
-											...ye,
+										return /* @__PURE__ */ v.jsxs("label", { children: [a, /* @__PURE__ */ v.jsx("input", {
+											...Ct,
 											min: i === 2 ? 0 : 1,
 											"aria-label": n + " " + a,
 											value: t[e][r],
-											onChange: (n) => S({ [e]: {
+											onChange: (n) => C({ [e]: {
 												...t[e],
 												[r]: n.target.value
 											} })
@@ -1358,38 +2659,38 @@ function xe({ config: e }) {
 									})]
 								}, e);
 							}),
-							/* @__PURE__ */ m.jsxs("div", {
+							/* @__PURE__ */ v.jsxs("div", {
 								className: "submit-grid",
 								children: [
-									/* @__PURE__ */ m.jsxs("label", { children: ["Allocation", /* @__PURE__ */ m.jsxs("select", {
+									/* @__PURE__ */ v.jsxs("label", { children: ["Allocation", /* @__PURE__ */ v.jsxs("select", {
 										value: t.dynamic ? "dynamic" : "fixed",
-										onChange: (e) => S({ dynamic: e.target.value === "dynamic" }),
-										children: [/* @__PURE__ */ m.jsx("option", {
+										onChange: (e) => C({ dynamic: e.target.value === "dynamic" }),
+										children: [/* @__PURE__ */ v.jsx("option", {
 											value: "fixed",
 											children: "Fixed"
-										}), /* @__PURE__ */ m.jsx("option", {
+										}), /* @__PURE__ */ v.jsx("option", {
 											value: "dynamic",
 											children: "Dynamic"
 										})]
 									})] }),
-									/* @__PURE__ */ m.jsxs("label", { children: [t.dynamic ? "Initial executors" : "Executors", /* @__PURE__ */ m.jsx("input", {
-										...ye,
-										...C("initial")
+									/* @__PURE__ */ v.jsxs("label", { children: [t.dynamic ? "Initial executors" : "Executors", /* @__PURE__ */ v.jsx("input", {
+										...Ct,
+										...w("initial")
 									})] }),
-									t.dynamic && /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsxs("label", { children: ["Minimum executors", /* @__PURE__ */ m.jsx("input", {
-										...ye,
-										...C("min")
-									})] }), /* @__PURE__ */ m.jsxs("label", { children: ["Maximum executors", /* @__PURE__ */ m.jsx("input", {
-										...ye,
-										...C("max")
+									t.dynamic && /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsxs("label", { children: ["Minimum executors", /* @__PURE__ */ v.jsx("input", {
+										...Ct,
+										...w("min")
+									})] }), /* @__PURE__ */ v.jsxs("label", { children: ["Maximum executors", /* @__PURE__ */ v.jsx("input", {
+										...Ct,
+										...w("max")
 									})] })] }),
-									/* @__PURE__ */ m.jsxs("label", {
+									/* @__PURE__ */ v.jsxs("label", {
 										className: "submit-span",
-										children: ["Driver deadline (seconds, optional)", /* @__PURE__ */ m.jsx("input", {
+										children: ["Driver deadline (seconds, optional)", /* @__PURE__ */ v.jsx("input", {
 											type: "number",
 											min: 1,
 											max: 2592e3,
-											...C("max_runtime"),
+											...w("max_runtime"),
 											placeholder: "No deadline"
 										})]
 									})
@@ -1397,1389 +2698,288 @@ function xe({ config: e }) {
 							})
 						]
 					}),
-					/* @__PURE__ */ m.jsxs("section", {
+					/* @__PURE__ */ v.jsxs("section", {
 						className: "submit-card",
 						children: [
-							/* @__PURE__ */ m.jsxs("h2", { children: [/* @__PURE__ */ m.jsx(T, { name: "terminal" }), "Arguments and settings"] }),
-							/* @__PURE__ */ m.jsx("p", { children: "Optional JSON values must match the server policy. Keep credentials and secrets out of the job and its downloads." }),
-							/* @__PURE__ */ m.jsxs("label", { children: ["Arguments", /* @__PURE__ */ m.jsx("textarea", {
+							/* @__PURE__ */ v.jsxs("h2", { children: [/* @__PURE__ */ v.jsx(k, { name: "terminal" }), "Arguments and settings"] }),
+							/* @__PURE__ */ v.jsx("p", { children: "Optional JSON values must match the server policy. Keep credentials and secrets out of the job and its downloads." }),
+							/* @__PURE__ */ v.jsxs("label", { children: ["Arguments", /* @__PURE__ */ v.jsx("textarea", {
 								rows: 2,
-								...C("app_arguments"),
+								...w("app_arguments"),
 								placeholder: "[\"--date\", \"2026-04-15\"]"
 							})] }),
-							/* @__PURE__ */ m.jsxs("label", { children: ["Spark configuration", /* @__PURE__ */ m.jsx("textarea", {
+							/* @__PURE__ */ v.jsxs("label", { children: ["Spark configuration", /* @__PURE__ */ v.jsx("textarea", {
 								rows: 2,
-								...C("spark_conf"),
+								...w("spark_conf"),
 								placeholder: "{\"spark.sql.shuffle.partitions\": 16}"
 							})] }),
-							/* @__PURE__ */ m.jsxs("label", { children: ["Required driver labels", /* @__PURE__ */ m.jsx("textarea", {
+							/* @__PURE__ */ v.jsxs("label", { children: ["Required driver labels", /* @__PURE__ */ v.jsx("textarea", {
 								rows: 2,
-								...C("driver_labels"),
+								...w("driver_labels"),
 								placeholder: "{\"cost-center\": \"cc-1001\"}"
 							})] })
 						]
 					})
 				]
-			}), /* @__PURE__ */ m.jsxs("aside", {
+			}), /* @__PURE__ */ v.jsxs("aside", {
 				className: "submit-aside",
-				children: [/* @__PURE__ */ m.jsx(P, { draft: t }), /* @__PURE__ */ m.jsxs("section", {
+				children: [/* @__PURE__ */ v.jsx(Tt, { draft: t }), /* @__PURE__ */ v.jsxs("section", {
 					className: "submit-card",
 					children: [
-						/* @__PURE__ */ m.jsxs("button", {
+						/* @__PURE__ */ v.jsxs("button", {
 							type: "submit",
-							className: ve,
-							disabled: c || !!d,
+							className: St,
+							disabled: l || !!f,
 							children: [
-								c && !d ? "Working…" : "Plan job",
+								l && !f ? "Working…" : "Plan job",
 								" ",
-								/* @__PURE__ */ m.jsx(T, { name: "arrow" })
+								/* @__PURE__ */ v.jsx(k, { name: "arrow" })
 							]
 						}),
-						/* @__PURE__ */ m.jsx("p", { children: "Checks the job against policy without creating Kubernetes resources." }),
-						i && /* @__PURE__ */ m.jsxs("div", {
+						/* @__PURE__ */ v.jsx("p", { children: "Checks the job against policy without creating Kubernetes resources." }),
+						i && /* @__PURE__ */ v.jsxs("div", {
 							role: "alert",
-							ref: b,
+							ref: x,
 							tabIndex: -1,
-							children: [i, ee]
+							children: [i, E]
 						}),
-						/* @__PURE__ */ m.jsxs("div", {
+						/* @__PURE__ */ v.jsxs("div", {
 							className: "submit-buttons",
-							children: [/* @__PURE__ */ m.jsxs("button", {
+							children: [/* @__PURE__ */ v.jsxs("button", {
 								type: "button",
-								className: _e,
-								disabled: c,
-								onClick: () => w("json"),
-								children: [/* @__PURE__ */ m.jsx(T, { name: "download" }), "JSON template"]
-							}), /* @__PURE__ */ m.jsxs("button", {
+								className: xt,
+								disabled: l,
+								onClick: () => T("json"),
+								children: [/* @__PURE__ */ v.jsx(k, { name: "download" }), "JSON template"]
+							}), /* @__PURE__ */ v.jsxs("button", {
 								type: "button",
-								className: _e,
-								disabled: c,
-								onClick: () => w("yaml"),
-								children: [/* @__PURE__ */ m.jsx(T, { name: "download" }), "YAML"]
+								className: xt,
+								disabled: l,
+								onClick: () => T("yaml"),
+								children: [/* @__PURE__ */ v.jsx(k, { name: "download" }), "YAML"]
 							})]
 						})
 					]
 				})]
 			})]
 		}),
-		d && /* @__PURE__ */ m.jsxs(te, {
+		f && /* @__PURE__ */ v.jsxs(ne, {
 			title: "Review job plan",
 			className: "submit-review",
 			onClose: () => {
-				u.current || f(void 0);
+				d.current || p(void 0);
 			},
 			children: [
-				/* @__PURE__ */ m.jsx("p", { children: "Policy checks passed. Submission starts a new run with its own application ID." }),
-				/* @__PURE__ */ m.jsxs("dl", { children: [
-					/* @__PURE__ */ m.jsx("dt", { children: "Job" }),
-					/* @__PURE__ */ m.jsx("dd", { children: t.name }),
-					/* @__PURE__ */ m.jsx("dt", { children: "Namespace" }),
-					/* @__PURE__ */ m.jsx("dd", { children: t.namespace }),
-					/* @__PURE__ */ m.jsx("dt", { children: "Service account" }),
-					/* @__PURE__ */ m.jsx("dd", { children: t.service_account }),
-					/* @__PURE__ */ m.jsx("dt", { children: "Image" }),
-					/* @__PURE__ */ m.jsx("dd", { children: t.image }),
-					/* @__PURE__ */ m.jsx("dt", { children: "Application" }),
-					/* @__PURE__ */ m.jsx("dd", { children: t.app_path }),
-					/* @__PURE__ */ m.jsx("dt", { children: "Server peak" }),
-					/* @__PURE__ */ m.jsx("dd", { children: d.preview.peak ? `${d.preview.peak.cpu_cores} cores · ${d.preview.peak.memory_mib} MiB` : "Unavailable" })
+				/* @__PURE__ */ v.jsx("p", { children: "Policy checks passed. Submission starts a new run with its own application ID." }),
+				/* @__PURE__ */ v.jsxs("dl", { children: [
+					/* @__PURE__ */ v.jsx("dt", { children: "Job" }),
+					/* @__PURE__ */ v.jsx("dd", { children: t.name }),
+					/* @__PURE__ */ v.jsx("dt", { children: "Namespace" }),
+					/* @__PURE__ */ v.jsx("dd", { children: t.namespace }),
+					/* @__PURE__ */ v.jsx("dt", { children: "Service account" }),
+					/* @__PURE__ */ v.jsx("dd", { children: t.service_account }),
+					/* @__PURE__ */ v.jsx("dt", { children: "Image" }),
+					/* @__PURE__ */ v.jsx("dd", { children: t.image }),
+					/* @__PURE__ */ v.jsx("dt", { children: "Application" }),
+					/* @__PURE__ */ v.jsx("dd", { children: t.app_path }),
+					/* @__PURE__ */ v.jsx("dt", { children: "Server peak" }),
+					/* @__PURE__ */ v.jsx("dd", { children: f.preview.peak ? `${f.preview.peak.cpu_cores} cores · ${f.preview.peak.memory_mib} MiB` : "Unavailable" })
 				] }),
-				/* @__PURE__ */ m.jsxs("details", { children: [/* @__PURE__ */ m.jsx("summary", { children: "Review exact job JSON" }), /* @__PURE__ */ m.jsx("pre", { children: d.request.json })] }),
-				/* @__PURE__ */ m.jsxs("details", { children: [/* @__PURE__ */ m.jsx("summary", { children: "Planned Kubernetes resources" }), /* @__PURE__ */ m.jsx("pre", { children: JSON.stringify(d.preview.resources, null, 2) })] }),
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("details", { children: [/* @__PURE__ */ v.jsx("summary", { children: "Review exact job JSON" }), /* @__PURE__ */ v.jsx("pre", { children: f.request.json })] }),
+				/* @__PURE__ */ v.jsxs("details", { children: [/* @__PURE__ */ v.jsx("summary", { children: "Planned Kubernetes resources" }), /* @__PURE__ */ v.jsx("pre", { children: JSON.stringify(f.preview.resources, null, 2) })] }),
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "dialog-actions",
-					children: [/* @__PURE__ */ m.jsx("button", {
-						className: _e,
-						disabled: c,
-						onClick: () => f(void 0),
+					children: [/* @__PURE__ */ v.jsx("button", {
+						className: xt,
+						disabled: l,
+						onClick: () => p(void 0),
 						children: "Back to edit"
-					}), /* @__PURE__ */ m.jsxs("button", {
-						className: ve,
-						disabled: c,
-						onClick: () => w("submit"),
-						children: [/* @__PURE__ */ m.jsx(T, { name: "play" }), c ? "Submitting…" : "Submit job"]
+					}), /* @__PURE__ */ v.jsxs("button", {
+						className: St,
+						disabled: l,
+						onClick: () => T("submit"),
+						children: [/* @__PURE__ */ v.jsx(k, { name: "play" }), l ? "Submitting…" : "Submit job"]
 					})]
 				})
 			]
 		})
 	] });
 }
-// src/useApplicationWatch.ts
-function F(e, t) {
-	let n = new Map(e.map((e) => [e.app_id, e])), r = new Set(e.map((e) => e.driver_uid));
-	return n.size !== e.length || r.size !== e.length || e.some((e) => !e.driver_uid || e.namespace !== t) ? null : {
-		rows: n,
-		apply(i) {
-			let { type: a, app: o } = JSON.parse(i);
-			if (o.source !== "kubernetes" || o.namespace !== t || !o.driver_uid || !o.driver_pod || !o.app_id || typeof o.status != "string" || typeof o.driver_logs != "boolean") return !1;
-			let s = n.get(o.app_id);
-			if (a === "ADDED") {
-				if (s || r.has(o.driver_uid) || n.size >= e.length + 50) return !1;
-				r.add(o.driver_uid);
-			} else {
-				if (s?.driver_uid !== o.driver_uid || s.driver_pod !== o.driver_pod) return !1;
-				if (a === "DELETED") return r.delete(o.driver_uid), n.delete(o.app_id);
-				if (a !== "MODIFIED") return !1;
-			}
-			return n.set(o.app_id, o), !0;
-		}
-	};
-}
-function Se({ config: e, snapshot: t, enabled: n, paused: i, reload: o, invalidate: s, publish: c }) {
-	let { basePath: l, namespace: u } = e, d = r.useRef(!1), f = r.useRef(0), p = r.useRef(null), [m, h] = r.useState(!document.hidden), [g, _] = r.useState(null), v = e.watchEnabled && !e.embedded && n;
-	r.useEffect(() => {
-		if (!v) return;
-		let e = () => h(!document.hidden);
-		return e(), document.addEventListener("visibilitychange", e), () => document.removeEventListener("visibilitychange", e);
-	}, [v]);
-	let y = r.useRef({
-		paused: i,
-		invalidate: s,
-		publish: c
-	});
-	return r.useLayoutEffect(() => {
-		y.current = {
-			paused: i,
-			invalidate: s,
-			publish: c
-		};
-	}), r.useEffect(() => {
-		g && !i && m && (_(null), g.aborted || o());
-	}, [
-		g,
-		i,
-		m,
-		o
-	]), r.useEffect(() => {
-		if (!v || !t || t.signal.aborted || !window.EventSource || Date.now() < f.current) return;
-		let { signal: e, items: n, version: r } = t;
-		function i() {
-			y.current.invalidate(), _(e);
-		}
-		if (!m || p.current === e) {
-			i();
-			return;
-		}
-		let o = F(n, u);
-		if (!o) return;
-		p.current = e;
-		let s = new URLSearchParams({
-			namespace: u,
-			resource_version: r
-		}), c = Date.now(), h;
-		try {
-			h = new EventSource(a(l, `/webserver/api/apps/watch?${s}`));
-		} catch {
-			f.current = Date.now() + 6e4;
-			return;
-		}
-		d.current = !0;
-		let g = !1, b;
-		function x() {
-			g = !0, d.current = !1, h.close(), window.clearTimeout(b), window.clearTimeout(C);
-		}
-		function S(t) {
-			g || e.aborted || (x(), (t || Date.now() - c < 5e3) && (f.current = Date.now() + 6e4), i());
-		}
-		let C = window.setTimeout(() => S(!0), 7e4);
-		h.onerror = () => S(!0), h.addEventListener("fallback", () => S(!0)), h.addEventListener("reset", () => S(!1));
-		function w() {
-			return g || e.aborted ? !0 : y.current.paused ? (x(), i(), !0) : !1;
-		}
-		return h.onmessage = ({ data: e }) => {
-			if (!w()) {
-				try {
-					if (!o.apply(e)) return S(!0);
-				} catch {
-					return S(!0);
-				}
-				b ??= window.setTimeout(() => {
-					b = void 0, w() || y.current.publish([...o.rows.values()]);
-				}, 100);
-			}
-		}, x;
-	}, [
-		v,
-		m,
-		t,
-		u,
-		l
-	]), d;
-}
-// src/Duration.tsx
-var Ce = /* @__PURE__ */ new Set(), we, Te = Date.now();
-function Ee() {
-	Te = Date.now();
-	for (let e of Ce) e();
-}
-function et() {
-	window.clearInterval(we), document.hidden || (Ee(), we = window.setInterval(Ee, 1e3));
-}
-function tt(e) {
-	return Ce.add(e), Ce.size === 1 && (document.addEventListener("visibilitychange", et), et()), () => {
-		Ce.delete(e), Ce.size || (window.clearInterval(we), document.removeEventListener("visibilitychange", et));
-	};
-}
-function nt() {
-	return r.useSyncExternalStore(tt, () => Te);
-}
-function rt(e, t) {
-	let n = Math.floor((t - e) / 1e3);
-	if (!Number.isFinite(n) || n < 0) return "—";
-	let r = Math.floor(n / 3600), i = Math.floor(n / 60) % 60, a = n % 60;
-	return `${r ? r + "h " : ""}${r || i ? i + "m " : ""}${a}s`;
-}
-function it({ start: e }) {
-	return /* @__PURE__ */ m.jsx(m.Fragment, { children: rt(e, nt()) });
-}
-function at({ app: e }) {
-	let t = Date.parse(e.started_at ?? "");
-	return Number.isFinite(t) ? e.finished_at ? /* @__PURE__ */ m.jsx(m.Fragment, { children: rt(t, Date.parse(e.finished_at)) }) : e.status === "Running" ? /* @__PURE__ */ m.jsx(it, { start: t }) : /* @__PURE__ */ m.jsx(m.Fragment, { children: "—" }) : /* @__PURE__ */ m.jsx(m.Fragment, { children: "—" });
-}
-// src/SnapshotAge.tsx
-function ot({ fetchedAt: e, label: t }) {
-	let n = nt();
-	if (!e) return /* @__PURE__ */ m.jsxs("span", { children: [t, ": no successful fetch yet."] });
-	let r = Math.max(0, Math.floor((n - e.getTime()) / 1e3));
-	return /* @__PURE__ */ m.jsxs("span", { children: [
-		t,
-		" fetched",
-		" ",
-		/* @__PURE__ */ m.jsxs("time", {
-			dateTime: e.toISOString(),
-			title: e.toLocaleString(),
-			"aria-label": `${e.toLocaleString()} (${r}s ago)`,
-			children: [r, "s ago"]
-		}),
-		"."
-	] });
-}
-// src/diagnosticReport.ts
-var st = /* @__PURE__ */ new Set([
-	"cause_unknown",
-	"collection_incomplete",
-	"container_failed",
-	"crash_loop",
-	"deadline_exceeded",
-	"image_pull_failed",
-	"insufficient_resources",
-	"oom_killed",
-	"permission_denied",
-	"pvc_missing",
-	"taint_mismatch",
-	"unschedulable"
-]), ct = /* @__PURE__ */ new Set([
-	"info",
-	"warning",
-	"error"
-]);
-function lt(e) {
-	return Number.isSafeInteger(e) && e >= 0 ? e : null;
-}
-function ut(e) {
-	let t = /* @__PURE__ */ new Map();
-	for (let n of e.findings) {
-		let e = st.has(n.code) ? n.code : "unknown", r = ct.has(n.severity) ? n.severity : "unknown", i = `${e}/${r}`, a = t.get(i);
-		a ? a.count++ : t.set(i, {
-			code: e,
-			severity: r,
-			count: 1
-		});
-	}
-	return JSON.stringify({
-		incomplete: e.incomplete !== !1,
-		inspected_pods: lt(e.inspected_pods),
-		inspected_events: lt(e.inspected_events),
-		findings: Array.from(t.values())
-	}, null, 2);
-}
-// src/Diagnostics.tsx
-function dt({ app: e, transport: t }) {
-	let [n, i] = r.useState(null), [a, s] = r.useState(null), [c, l] = r.useState(null), [u, d] = r.useState(0), [f, p] = r.useState(null), [h, g] = r.useState(!1), _ = r.useRef(""), v = e.source === "kubernetes" && !!e.driver_pod && !!e.namespace && !!t.diagnoseApp;
-	return r.useLayoutEffect(() => {
-		let n = new AbortController();
-		s(null);
-		let r = `${e.namespace}/${e.app_id}/${e.driver_pod}/${e.driver_uid}/${e.created_at}/${e.driver_logs}/${e.source}`;
-		return _.current !== r && (i(null), p(null), _.current = r), l(null), g(v), v && t.diagnoseApp(e, n.signal).then((e) => {
-			n.signal.aborted || (i(e), p(/* @__PURE__ */ new Date()), g(!1));
-		}, (e) => {
-			n.signal.aborted || (l(o(e)), g(!1));
-		}), () => n.abort();
-	}, [
-		e.app_id,
-		e.created_at,
-		e.driver_logs,
-		e.driver_pod,
-		e.driver_uid,
-		e.namespace,
-		e.source,
-		v,
-		t,
-		u
-	]), v ? /* @__PURE__ */ m.jsxs("section", {
-		className: "diagnostics",
-		"aria-label": "Application diagnostics",
-		children: [
-			/* @__PURE__ */ m.jsx("h3", { children: "Diagnostics" }),
-			/* @__PURE__ */ m.jsx("p", {
-				className: "muted",
-				children: /* @__PURE__ */ m.jsx(ot, {
-					fetchedAt: f,
-					label: "Diagnostic snapshot"
-				})
-			}),
-			n && /* @__PURE__ */ m.jsxs("div", {
-				className: "app-links",
-				children: [/* @__PURE__ */ m.jsx("button", {
-					className: "button button-secondary",
-					"aria-disabled": h,
-					onClick: () => {
-						h || d((e) => e + 1);
-					},
-					children: "Refresh diagnostics"
-				}), /* @__PURE__ */ m.jsx("button", {
-					className: "button button-secondary",
-					disabled: h,
-					"aria-expanded": a !== null,
-					onClick: () => s(a ? null : ut(n)),
-					children: a ? "Hide preview" : "Preview redacted report"
-				})]
-			}),
-			!n && !c && /* @__PURE__ */ m.jsx("p", {
-				role: "status",
-				children: "Checking pod states and events…"
-			}),
-			c && /* @__PURE__ */ m.jsxs("div", {
-				className: "notice notice-error",
-				role: "alert",
-				children: [
-					/* @__PURE__ */ m.jsx("p", { children: c }),
-					n && /* @__PURE__ */ m.jsx("p", { children: "Previous diagnostic snapshot is still shown." }),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "button button-secondary",
-						onClick: () => d((e) => e + 1),
-						children: "Retry diagnostics"
-					})
-				]
-			}),
-			n && /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-				/* @__PURE__ */ m.jsxs("p", {
-					className: "muted",
-					children: [
-						n.inspected_pods,
-						" pods · ",
-						n.inspected_events,
-						" events inspected"
-					]
-				}),
-				n.incomplete && /* @__PURE__ */ m.jsx("p", {
-					className: "notice",
-					role: "status",
-					children: "Some evidence was unavailable or exceeded collection limits."
-				}),
-				a && /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-					/* @__PURE__ */ m.jsxs("label", {
-						className: "excerpt-label",
-						children: ["Redacted diagnostic JSON", /* @__PURE__ */ m.jsx("textarea", {
-							rows: 10,
-							value: a,
-							readOnly: !0
-						})]
-					}),
-					/* @__PURE__ */ m.jsx("p", {
-						className: "muted",
-						children: "Review before sharing. This file includes only counts, collection completeness, finding codes and severities. Names, identifiers and event text stay out of the file."
-					}),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "button button-secondary",
-						onClick: () => re(a, "spark-diagnostics-redacted.json"),
-						children: "Download redacted report"
-					})
-				] }),
-				n.findings.length === 0 && /* @__PURE__ */ m.jsx("p", { children: "No specific problems observed in this snapshot." }),
-				n.findings.map((e, t) => /* @__PURE__ */ m.jsxs("article", {
-					className: "diagnostic-finding",
-					children: [
-						/* @__PURE__ */ m.jsx("h4", { children: e.summary }),
-						/* @__PURE__ */ m.jsxs("p", {
-							className: "muted",
-							children: [
-								e.severity,
-								" · ",
-								e.resource,
-								e.container && ` / ${e.container}`
-							]
-						}),
-						/* @__PURE__ */ m.jsx("p", { children: e.evidence }),
-						/* @__PURE__ */ m.jsxs("p", { children: [
-							/* @__PURE__ */ m.jsx("strong", { children: "Next step:" }),
-							" ",
-							e.remediation
-						] })
-					]
-				}, `${e.code}-${e.resource}-${e.container ?? ""}-${t}`))
-			] })
-		]
-	}) : null;
-}
-// src/Applications.tsx
-var ft = 50, pt = [
+// src/ConnectServers.tsx
+var I = "/webserver/api/connect", en = 900, tn = [
 	"Running",
 	"Pending",
-	"Succeeded",
 	"Failed",
+	"Succeeded",
+	"Deleting",
 	"Unknown"
-], mt = ["Succeeded", "Failed"], ht = new Intl.Collator(void 0, {
-	numeric: !0,
-	sensitivity: "base"
-});
-function gt(e, t) {
-	if (t === "default") return e;
-	if (t === "name-asc" || t === "name-desc") {
-		let n = t === "name-asc" ? 1 : -1;
-		return [...e].sort((e, t) => !e.name || !t.name ? Number(!e.name) - Number(!t.name) : n * ht.compare(e.name, t.name));
-	}
-	let n = t === "newest" ? -1 : 1;
-	return e.map((e) => ({
-		app: e,
-		time: Date.parse(e.created_at ?? "")
-	})).sort((e, t) => Number.isNaN(e.time) || Number.isNaN(t.time) ? Number(Number.isNaN(e.time)) - Number(Number.isNaN(t.time)) : n * (e.time - t.time)).map(({ app: e }) => e);
+];
+function nn(e) {
+	return e.status === "deleting" ? "Deleting" : e.driver_phase || "Unknown";
 }
-function _t({ status: e }) {
-	let t = pt.includes(e) ? e.toLowerCase() : "unknown";
-	return /* @__PURE__ */ m.jsxs("span", {
-		className: `status-badge status-${t}`,
-		children: [/* @__PURE__ */ m.jsx("span", { className: "status-dot" }), e || "Unknown"]
-	});
+function rn(e, t) {
+	return e.status === "terminated" || e.status === "deleting" || e.max_runtime == null || e.remaining_seconds == null ? 1e400 : t + e.remaining_seconds * 1e3;
 }
-function vt(e) {
-	if (!e) return "—";
-	let t = new Date(e);
-	return Number.isNaN(t.getTime()) ? "—" : t.toLocaleString(void 0, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit"
-	});
+function an(e, t) {
+	let n = Math.max(e.observed, t);
+	return Math.max(0, Math.ceil((e.deadline - n) / 1e3));
 }
-function yt({ app: e, config: t, transport: n, onOpenLogs: r }) {
-	let i = n.sparkUiUrl ? n.sparkUiUrl(e) : function(e, t) {
-		return a(e.basePath, `/webserver/ui/${encodeURIComponent(t.namespace ?? "")}/${encodeURIComponent(t.app_id)}`);
-	}(t, e), o = n.historyUrl ? n.historyUrl(e) : function(e, t) {
-		return a(e.basePath, `/webserver/ui-history/history/${encodeURIComponent(t.app_id)}`);
-	}(t, e), s = `${e.name || e.app_id} (${e.app_id})`;
-	return /* @__PURE__ */ m.jsxs("div", {
-		className: "app-links",
-		children: [
-			e.driver_logs && e.namespace && (t.embedded ? /* @__PURE__ */ m.jsxs("button", {
-				className: "text-link",
-				"aria-label": `Logs for ${s}`,
-				"data-app-logs": e.app_id,
-				onClick: () => r(e),
-				children: [/* @__PURE__ */ m.jsx(T, { name: "logs" }), "Logs"]
-			}) : /* @__PURE__ */ m.jsxs("a", {
-				className: "text-link",
-				"aria-label": `Logs for ${s}`,
-				href: function(e, t) {
-					return a(e.basePath, `/webserver/logs/${encodeURIComponent(t.namespace ?? "")}/${encodeURIComponent(t.app_id)}?tail=1000`);
-				}(t, e),
-				children: [/* @__PURE__ */ m.jsx(T, { name: "logs" }), "Logs"]
-			})),
-			e.spark_ui_proxy && e.namespace && e.status === "Running" && i && /* @__PURE__ */ m.jsxs("a", {
-				className: "text-link",
-				"aria-label": `Spark UI for ${s}`,
-				href: i,
-				target: "_blank",
-				rel: "noopener noreferrer",
-				children: ["Spark UI", /* @__PURE__ */ m.jsx(T, { name: "external" })]
-			}),
-			e.spark_history_proxy && o && /* @__PURE__ */ m.jsxs("a", {
-				className: "text-link",
-				"aria-label": `History for ${s}`,
-				href: o,
-				target: "_blank",
-				rel: "noopener noreferrer",
-				children: ["History", /* @__PURE__ */ m.jsx(T, { name: "external" })]
-			}),
-			!e.driver_logs && !e.spark_ui_proxy && !e.spark_history_proxy && /* @__PURE__ */ m.jsx("span", {
-				className: "muted",
-				children: "No links available"
-			})
-		]
-	});
-}
-function bt({ Resources: e, restoreLogsFor: t, onFocusRestored: n, config: i, transport: a, namespaceEditable: c, onOpenLogs: l, onNamespaceChange: u }) {
-	let p = r.useRef(null), h = i.namespace, [g, _] = r.useState(i.namespace), [v, y] = r.useState([]), [b, x] = r.useState([]), [S, C] = r.useState(null), [w, ee] = r.useState(!0), [E, ne] = r.useState(!1), [re, D] = r.useState(null), [O, ie] = r.useState(!1), [k, A] = r.useState(!1), [ae, j] = r.useState(i.historyEnabled), [oe, se] = r.useState(null), ce = oe?.cursor ? null : oe?.message, [le, ue] = r.useState(null), [de, fe] = r.useState(""), [pe, me] = r.useState("all"), [he, M] = r.useState("default"), [N, ge] = r.useState(Math.max(0, i.refreshInterval)), [_e, ve] = r.useState(null), [ye, be] = r.useState(null), [P, xe] = r.useState(null), [F, Ce] = r.useState(null), [we, Te] = r.useState(!1), [Ee, et] = r.useState(null), [tt, nt] = r.useState(null), rt = r.useRef(null), it = r.useRef(null), st = r.useRef(0), ct = r.useRef(!1), lt = r.useRef(!1), ut = r.useCallback(async (e) => {
-		let t = !!e;
-		rt.current?.abort(), D(null);
-		let n = new AbortController();
-		rt.current = n, ct.current = !0, t || ie(!1), t ? A(!0) : ne(!0), se(null);
-		try {
-			let r = [], i = e, o = t ? ft : Math.max(ft, st.current), s = /* @__PURE__ */ new Set(), c = null, l = null;
-			do {
-				let e = await a.listApps({
-					namespace: h,
-					limit: ft,
-					cursor: i,
-					signal: n.signal
-				});
-				if (i ? l !== e.resource_version && (l = null) : l = e.resource_version ?? null, r.push(...e.items), c = e.next_cursor, t || !c || r.length >= o) break;
-				if (s.has(c)) throw Error("The server returned a repeated page. Please refresh and try again.");
-				s.add(c), i = c;
-			} while (!n.signal.aborted);
-			if (n.signal.aborted) return;
-			t || ie(!0), !t && !c && l && D({
-				items: r,
-				version: l,
-				signal: n.signal
-			}), y((e) => {
-				let n = [...new Map((t ? [...e, ...r] : r).map((e) => [e.app_id, e])).values()];
-				return st.current = n.length, n;
-			}), C(c), ve(/* @__PURE__ */ new Date());
-		} catch (t) {
-			if (!n.signal.aborted) {
-				let n = t instanceof s && [400, 410].includes(t.status);
-				n && C(null), se({
-					message: o(t),
-					cursor: n ? void 0 : e
-				});
-			}
-		} finally {
-			rt.current === n && !n.signal.aborted && (ct.current = !1, ee(!1), ne(!1), A(!1));
-		}
-	}, [h, a]), ht = r.useCallback(async () => {
-		if (it.current?.abort(), !i.historyEnabled) {
-			x([]), j(!1);
-			return;
-		}
-		let e = new AbortController();
-		it.current = e, lt.current = !0, j(!0), ue(null);
-		try {
-			let t = await a.listHistory({ signal: e.signal });
-			e.signal.aborted || (x(t), be(/* @__PURE__ */ new Date()));
-		} catch (t) {
-			e.signal.aborted || ue(o(t));
-		} finally {
-			it.current === e && (lt.current = !1), e.signal.aborted || j(!1);
-		}
-	}, [i.historyEnabled, a]);
-	r.useEffect(() => {
-		_(i.namespace);
-	}, [i.namespace]), r.useEffect(() => (st.current = 0, y([]), C(null), xe(null), ve(null), ee(!0), ut(), () => rt.current?.abort()), [ut]), r.useEffect(() => (ht(), () => it.current?.abort()), [ht]);
-	let bt = !!i.stopRefreshWhenFinished && v.length > 0 && v.every((e) => mt.includes(e.status)), xt = Se({
-		config: i,
-		snapshot: re,
-		enabled: N > 0 && !bt,
-		paused: !!(P || F),
-		reload: ut,
-		invalidate() {
-			D(null), ie(!1), (P || F) && se({ message: "The live snapshot is out of date." });
-		},
-		publish(e) {
-			st.current = e.length, y(e), ve(/* @__PURE__ */ new Date());
-		}
-	});
-	r.useEffect(() => {
-		if (!N || P || F || bt) return;
-		let e = window.setInterval(() => {
-			!document.hidden && !ct.current && (xt.current || ut(), lt.current || ht());
-		}, N * 1e3);
-		return () => window.clearInterval(e);
-	}, [
-		N,
-		ut,
-		ht,
-		P,
-		F,
-		bt,
-		xt
-	]), r.useEffect(() => {
-		if (!t || w) return;
-		let e = Array.from(p.current?.querySelectorAll("[data-app-logs]") ?? []).find((e) => e.dataset.appLogs === t);
-		e ? e.focus() : (p.current?.querySelector("h1")?.focus(), nt("The previous application's Logs control is unavailable. Applications are shown.")), n?.();
-	}, [
-		t,
-		w,
-		n
-	]);
-	let St = r.useMemo(() => d(v, b), [v, b]), Ct = r.useMemo(() => gt(St, he), [St, he]), wt = r.useMemo(() => {
-		let e = de.trim().toLowerCase();
-		return Ct.filter((t) => (pe === "all" || t.status === pe) && (!e || [
-			t.app_id,
-			t.name,
-			t.driver_pod,
-			t.image
-		].some((t) => t?.toLowerCase().includes(e))));
-	}, [
-		Ct,
-		de,
-		pe
-	]), I = St.find((e) => e.app_id === P);
-	r.useEffect(() => {
-		I || !P || w || E || ae || (xe(null), p.current?.querySelector("h1")?.focus(), nt("The selected application is no longer listed. Its details were closed."));
-	}, [
-		P,
-		I,
-		w,
-		E,
-		ae
-	]);
-	let Tt = r.useMemo(() => {
-		let e = /* @__PURE__ */ new Map();
-		for (let { status: t } of St) e.set(t, (e.get(t) ?? 0) + 1);
-		return e;
-	}, [St]), Et = [.../* @__PURE__ */ new Set([
-		0,
-		5,
-		10,
-		30,
-		60,
-		N
-	])].sort((e, t) => e - t), en = F && I && f(I) && I.app_id === F.app.app_id && I.namespace === F.app.namespace && I.namespace === h && I.driver_uid === F.app.driver_uid && I.driver_pod === F.app.driver_pod && I.created_at === F.app.created_at && (F.action === "kill" ? i.allowKill && I.status === "Running" : i.allowDelete), tn = en && O && !E && !k;
-	async function nn() {
-		if (F?.app.namespace && tn && !we) {
-			Te(!0), et(null);
-			try {
-				let { app: e, action: t } = F;
-				t === "kill" ? await a.killApp(e.namespace, e.app_id) : await a.deleteApp(e.namespace, e.app_id), nt(t === "kill" ? `Stop requested for ${e.name || e.app_id}.` : `Deletion requested for ${e.name || e.app_id}.`), Ce(null), t === "delete" && xe(null), ut();
-			} catch (e) {
-				et(o(e));
-			} finally {
-				Te(!1);
-			}
-		}
-	}
-	function rn(e, t) {
-		et(null), Ce({
-			app: e,
-			action: t,
-			fetchedAt: e.source === "history" ? ye : _e
-		});
-	}
-	return /* @__PURE__ */ m.jsxs("div", {
-		ref: p,
-		children: [
-			/* @__PURE__ */ m.jsxs("header", {
-				className: "page-heading",
-				children: [/* @__PURE__ */ m.jsxs("div", { children: [
-					/* @__PURE__ */ m.jsx("div", {
-						className: "eyebrow",
-						children: i.contextLabel || "SPARK ON KUBERNETES"
-					}),
-					/* @__PURE__ */ m.jsxs("h1", {
-						tabIndex: -1,
-						children: ["Applications", /* @__PURE__ */ m.jsx("span", {
-							className: "heading-dot",
-							children: "."
-						})]
-					}),
-					/* @__PURE__ */ m.jsx("p", {
-						className: "page-description",
-						children: "Inspect application status, open Spark UIs, and manage driver logs."
-					})
-				] }), /* @__PURE__ */ m.jsxs("button", {
-					type: "button",
-					className: "button button-secondary refresh-button",
-					disabled: E || k,
-					onClick: () => {
-						ut(), ht();
-					},
-					children: [/* @__PURE__ */ m.jsx(T, {
-						name: "refresh",
-						className: E ? "spinning" : ""
-					}), E && !w ? "Refreshing…" : "Refresh"]
-				})]
-			}),
-			/* @__PURE__ */ m.jsxs("div", {
-				className: "scope-bar",
-				children: [c && i.namespaces?.length ? /* @__PURE__ */ m.jsxs("div", {
-					className: "namespace-form",
-					children: [/* @__PURE__ */ m.jsxs("label", {
-						htmlFor: "console-namespace",
-						children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Namespace"]
-					}), /* @__PURE__ */ m.jsx("select", {
-						id: "console-namespace",
-						value: h,
-						onChange: (e) => u(e.target.value),
-						children: i.namespaces.map((e) => /* @__PURE__ */ m.jsx("option", {
-							value: e,
-							children: e
-						}, e))
-					})]
-				}) : c ? /* @__PURE__ */ m.jsxs("form", {
-					className: "namespace-form",
-					onSubmit: (e) => {
-						e.preventDefault(), g.trim() && u(g.trim());
-					},
-					children: [
-						/* @__PURE__ */ m.jsxs("label", {
-							htmlFor: "console-namespace",
-							children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Namespace"]
-						}),
-						/* @__PURE__ */ m.jsx("input", {
-							id: "console-namespace",
-							value: g,
-							onChange: (e) => _(e.target.value),
-							required: !0,
-							maxLength: 63,
-							pattern: "[a-z0-9](([a-z0-9]|-)*[a-z0-9])?",
-							title: "Use lowercase letters, numbers, and hyphens; start and end with a letter or number.",
-							autoComplete: "off",
-							spellCheck: !1
-						}),
-						/* @__PURE__ */ m.jsxs("button", {
-							className: "button button-small button-secondary",
-							type: "submit",
-							disabled: !g.trim() || g.trim() === h,
-							children: ["Apply", /* @__PURE__ */ m.jsx(T, { name: "arrow" })]
-						})
-					]
-				}) : /* @__PURE__ */ m.jsxs("span", {
-					className: "namespace-label",
-					children: [
-						/* @__PURE__ */ m.jsx(T, { name: "layers" }),
-						"Namespace ",
-						/* @__PURE__ */ m.jsx("strong", { children: h })
-					]
-				}), /* @__PURE__ */ m.jsx("div", {
-					className: "refresh-settings",
-					children: bt ? /* @__PURE__ */ m.jsx("span", { children: "Auto-refresh ended" }) : /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsx("label", {
-						htmlFor: "console-refresh",
-						children: "Auto-refresh"
-					}), /* @__PURE__ */ m.jsx("select", {
-						id: "console-refresh",
-						value: N,
-						onChange: (e) => ge(Number(e.target.value)),
-						children: Et.map((e) => /* @__PURE__ */ m.jsx("option", {
-							value: e,
-							children: e ? `Every ${e}s` : "Off"
-						}, e))
-					})] })
-				})]
-			}),
-			/* @__PURE__ */ m.jsx("section", {
-				className: "stats-grid",
-				"aria-label": "Loaded application counts",
-				children: [
-					["all", `Across loaded pages${i.historyEnabled ? " and history" : ""}`],
-					["Running", "Currently processing"],
-					["Pending", "Waiting to start"],
-					["Failed", "May need your attention"]
-				].map(([e, t]) => /* @__PURE__ */ m.jsxs("button", {
-					className: "stat-card",
-					"aria-pressed": pe === e,
-					title: e === "all" || pe === e ? "Show all statuses" : `Filter by status: ${e}`,
-					onClick: () => me(pe === e ? "all" : e),
-					children: [
-						/* @__PURE__ */ m.jsxs("span", {
-							className: "stat-label",
-							children: [e === "all" ? "Loaded applications" : e, e === "all" ? /* @__PURE__ */ m.jsx(T, { name: "layers" }) : /* @__PURE__ */ m.jsx("span", { className: `stat-marker marker-${e.toLowerCase()}` })]
-						}),
-						/* @__PURE__ */ m.jsx("strong", { children: w ? "—" : e === "all" ? St.length : Tt.get(e) ?? 0 }),
-						/* @__PURE__ */ m.jsx("span", {
-							className: "stat-note",
-							children: t
-						})
-					]
-				}, e))
-			}),
-			bt && /* @__PURE__ */ m.jsxs("div", {
-				className: "notice notice-info",
-				role: "status",
-				children: [/* @__PURE__ */ m.jsx(T, { name: "clock" }), /* @__PURE__ */ m.jsxs("span", { children: [/* @__PURE__ */ m.jsx("strong", { children: "Live refresh ended." }), " The application has finished, so this view no longer updates automatically. Use Refresh to check its latest state."] })]
-			}),
-			tt && /* @__PURE__ */ m.jsxs("div", {
-				className: "notice notice-success",
-				role: "status",
-				children: [
-					/* @__PURE__ */ m.jsx(T, { name: "check" }),
-					/* @__PURE__ */ m.jsx("span", { children: tt }),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "icon-button",
-						"aria-label": "Dismiss notification",
-						onClick: () => nt(null),
-						children: /* @__PURE__ */ m.jsx(T, { name: "close" })
-					})
-				]
-			}),
-			oe && /* @__PURE__ */ m.jsxs("div", {
-				className: "notice notice-error",
-				role: "alert",
-				children: [
-					/* @__PURE__ */ m.jsx(T, { name: "alert" }),
-					/* @__PURE__ */ m.jsxs("span", { children: [
-						/* @__PURE__ */ m.jsx("strong", { children: oe.cursor ? "The next page could not be loaded." : "Applications could not be refreshed." }),
-						" ",
-						oe.message
-					] }),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "text-link",
-						onClick: () => void ut(oe.cursor),
-						children: "Try again"
-					})
-				]
-			}),
-			le && /* @__PURE__ */ m.jsxs("div", {
-				className: "notice notice-warning",
-				role: "status",
-				children: [
-					/* @__PURE__ */ m.jsx(T, { name: "alert" }),
-					/* @__PURE__ */ m.jsxs("span", { children: [
-						/* @__PURE__ */ m.jsx("strong", { children: "History is unavailable." }),
-						" Live applications are still shown. ",
-						le
-					] }),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "text-link",
-						onClick: () => void ht(),
-						children: "Retry history"
-					})
-				]
-			}),
-			/* @__PURE__ */ m.jsxs("section", {
-				className: "applications-card",
-				"aria-label": "Applications",
-				children: [
-					/* @__PURE__ */ m.jsxs("div", {
-						className: "table-toolbar application-controls",
-						children: [/* @__PURE__ */ m.jsxs("div", {
-							className: "section-title",
-							children: [/* @__PURE__ */ m.jsx("h2", { children: "Workloads" }), /* @__PURE__ */ m.jsxs("span", {
-								className: "count-pill",
-								children: [St.length, " loaded"]
-							})]
-						}), /* @__PURE__ */ m.jsxs("div", {
-							className: "table-filters",
-							children: [
-								/* @__PURE__ */ m.jsxs("label", {
-									className: "search-field",
-									children: [
-										/* @__PURE__ */ m.jsx(T, { name: "search" }),
-										/* @__PURE__ */ m.jsx("span", {
-											className: "sr-only",
-											children: "Search loaded applications"
-										}),
-										/* @__PURE__ */ m.jsx("input", {
-											type: "search",
-											placeholder: "Search applications…",
-											value: de,
-											onChange: (e) => fe(e.target.value)
-										})
-									]
-								}),
-								/* @__PURE__ */ m.jsxs("label", {
-									className: "status-select",
-									children: [/* @__PURE__ */ m.jsx("span", {
-										className: "sr-only",
-										children: "Filter by status"
-									}), /* @__PURE__ */ m.jsxs("select", {
-										value: pe,
-										onChange: (e) => me(e.target.value),
-										children: [/* @__PURE__ */ m.jsx("option", {
-											value: "all",
-											children: "All statuses"
-										}), pt.map((e) => /* @__PURE__ */ m.jsx("option", {
-											value: e,
-											children: e
-										}, e))]
-									})]
-								}),
-								/* @__PURE__ */ m.jsxs("label", {
-									className: "status-select",
-									children: [/* @__PURE__ */ m.jsx("span", {
-										className: "sr-only",
-										children: "Sort loaded applications"
-									}), /* @__PURE__ */ m.jsxs("select", {
-										value: he,
-										onChange: (e) => M(e.target.value),
-										children: [
-											/* @__PURE__ */ m.jsx("option", {
-												value: "default",
-												children: "Default order"
-											}),
-											/* @__PURE__ */ m.jsx("option", {
-												value: "name-asc",
-												children: "Name A–Z"
-											}),
-											/* @__PURE__ */ m.jsx("option", {
-												value: "name-desc",
-												children: "Name Z–A"
-											}),
-											/* @__PURE__ */ m.jsx("option", {
-												value: "newest",
-												children: "Newest first"
-											}),
-											/* @__PURE__ */ m.jsx("option", {
-												value: "oldest",
-												children: "Oldest first"
-											})
-										]
-									})]
-								})
-							]
-						})]
-					}),
-					w ? /* @__PURE__ */ m.jsxs("div", {
-						className: "empty-state",
-						role: "status",
-						children: [
-							/* @__PURE__ */ m.jsx("span", { className: "loading-ring" }),
-							/* @__PURE__ */ m.jsx("h3", { children: "Loading applications" }),
-							/* @__PURE__ */ m.jsxs("p", { children: [
-								"Checking the workloads in ",
-								h,
-								"."
-							] })
-						]
-					}) : wt.length === 0 ? /* @__PURE__ */ m.jsxs("div", {
-						className: "empty-state",
-						children: [
-							/* @__PURE__ */ m.jsx("div", {
-								className: "empty-icon",
-								children: /* @__PURE__ */ m.jsx(T, { name: de || pe !== "all" ? "search" : "layers" })
-							}),
-							/* @__PURE__ */ m.jsx("h3", { children: de || pe !== "all" ? "No matching applications" : ce ? "Applications are unavailable" : "A little quiet here" }),
-							/* @__PURE__ */ m.jsx("p", { children: de || pe !== "all" ? "Try a different search or status. Filters apply to loaded applications." : ce ? "Try refreshing the list when the connection is available." : `No applications have been found in ${h}${i.historyEnabled ? " or the loaded history" : ""}.` }),
-							(de || pe !== "all") && /* @__PURE__ */ m.jsx("button", {
-								className: "button button-secondary",
-								onClick: () => {
-									fe(""), me("all");
-								},
-								children: "Clear filters"
-							})
-						]
-					}) : /* @__PURE__ */ m.jsx("div", {
-						className: "table-scroll",
-						children: /* @__PURE__ */ m.jsxs("table", {
-							className: "application-table workload-table",
-							children: [
-								/* @__PURE__ */ m.jsxs("caption", {
-									className: "sr-only",
-									children: [
-										"Loaded Spark applications in ",
-										h,
-										"; archived applications may have no namespace."
-									]
-								}),
-								/* @__PURE__ */ m.jsx("thead", { children: /* @__PURE__ */ m.jsxs("tr", { children: [
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										"aria-sort": he === "name-asc" ? "ascending" : he === "name-desc" ? "descending" : void 0,
-										children: "Application"
-									}),
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										children: "Status"
-									}),
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										className: "column-created",
-										"aria-sort": he === "newest" ? "descending" : he === "oldest" ? "ascending" : void 0,
-										children: "Created"
-									}),
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										className: "column-driver",
-										children: "Driver"
-									}),
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										children: "Quick links"
-									}),
-									/* @__PURE__ */ m.jsx("th", {
-										scope: "col",
-										children: /* @__PURE__ */ m.jsx("span", {
-											className: "sr-only",
-											children: "Details"
-										})
-									})
-								] }) }),
-								/* @__PURE__ */ m.jsx("tbody", { children: wt.map((e) => /* @__PURE__ */ m.jsxs("tr", { children: [
-									/* @__PURE__ */ m.jsxs("td", { children: [/* @__PURE__ */ m.jsx("button", {
-										className: "application-name",
-										onClick: () => xe(e.app_id),
-										children: e.name || e.app_id
-									}), /* @__PURE__ */ m.jsxs("div", {
-										className: "application-meta",
-										children: [/* @__PURE__ */ m.jsx("span", {
-											className: "mono",
-											title: e.app_id,
-											children: e.app_id
-										}), e.source === "history" && /* @__PURE__ */ m.jsx("span", {
-											className: "archive-label",
-											children: i.embedded ? "Driver removed · task reference" : "Archived · namespace unknown"
-										})]
-									})] }),
-									/* @__PURE__ */ m.jsx("td", { children: /* @__PURE__ */ m.jsx(_t, { status: e.status }) }),
-									/* @__PURE__ */ m.jsxs("td", {
-										className: "column-created",
-										children: [/* @__PURE__ */ m.jsx("time", {
-											dateTime: e.created_at || void 0,
-											title: e.created_at || void 0,
-											children: vt(e.created_at)
-										}), e.started_at && (e.finished_at || e.status === "Running") && /* @__PURE__ */ m.jsxs("span", {
-											className: "muted cell-secondary",
-											children: [
-												/* @__PURE__ */ m.jsx(at, { app: e }),
-												" ",
-												e.finished_at ? "runtime" : "elapsed"
-											]
-										})]
-									}),
-									/* @__PURE__ */ m.jsxs("td", {
-										className: "column-driver",
-										children: [/* @__PURE__ */ m.jsx("span", {
-											className: "driver-label mono",
-											title: e.driver_pod || void 0,
-											children: e.driver_pod || "—"
-										}), /* @__PURE__ */ m.jsx("span", {
-											className: "muted cell-secondary",
-											children: e.spark_version ? `Spark ${e.spark_version}` : e.source === "history" ? i.embedded ? "Task reference" : "History server" : "Kubernetes"
-										})]
-									}),
-									/* @__PURE__ */ m.jsx("td", { children: /* @__PURE__ */ m.jsx(yt, {
-										app: e,
-										config: i,
-										transport: a,
-										onOpenLogs: l
-									}) }),
-									/* @__PURE__ */ m.jsx("td", { children: /* @__PURE__ */ m.jsx("button", {
-										className: "icon-button",
-										"aria-label": `View details for ${e.name || e.app_id}`,
-										onClick: () => xe(e.app_id),
-										children: /* @__PURE__ */ m.jsx(T, { name: "arrow" })
-									}) })
-								] }, e.app_id)) })
-							]
-						})
-					}),
-					/* @__PURE__ */ m.jsxs("div", {
-						className: "table-footer",
-						children: [/* @__PURE__ */ m.jsxs("span", { children: [w ? "Loading…" : `Showing ${wt.length} of ${St.length} loaded applications`, ae && !w ? " · Loading history…" : ""] }), S && /* @__PURE__ */ m.jsxs("button", {
-							className: "button button-secondary button-small",
-							disabled: k || E,
-							onClick: () => void ut(S),
-							children: [k ? "Loading…" : "Load more", /* @__PURE__ */ m.jsx(T, { name: "arrow" })]
-						})]
-					})
-				]
-			}),
-			/* @__PURE__ */ m.jsxs("div", {
-				className: "page-footnote",
-				children: [/* @__PURE__ */ m.jsxs("span", { children: [/* @__PURE__ */ m.jsx(T, { name: "clock" }), /* @__PURE__ */ m.jsx(ot, {
-					fetchedAt: _e,
-					label: "Application list"
-				})] }), /* @__PURE__ */ m.jsx("span", { children: "Counts reflect loaded applications, not the entire cluster." })]
-			}),
-			I && !F && /* @__PURE__ */ m.jsxs(te, {
-				title: I.name || I.app_id,
-				onClose: () => xe(null),
-				children: [
-					/* @__PURE__ */ m.jsxs("div", {
-						className: "detail-summary",
-						children: [/* @__PURE__ */ m.jsx(_t, { status: I.status }), /* @__PURE__ */ m.jsx("span", {
-							className: "source-label",
-							children: I.source === "history" ? i.embedded ? "Driver removed · task reference" : "Archived application" : "Kubernetes application"
-						})]
-					}),
-					/* @__PURE__ */ m.jsxs("p", {
-						className: "muted",
-						children: [
-							/* @__PURE__ */ m.jsx(ot, {
-								fetchedAt: I.source === "history" ? ye : _e,
-								label: "Application snapshot"
-							}),
-							" ",
-							bt ? "Auto-refresh ended because the application finished." : N > 0 ? "Auto-refresh paused while details are open." : "Auto-refresh is off."
-						]
-					}),
-					/* @__PURE__ */ m.jsx("button", {
-						className: "button button-secondary",
-						"aria-disabled": E || ae,
-						onClick: () => {
-							E || ae || (ut(), ht());
-						},
-						children: "Refresh application snapshot"
-					}),
-					(I.source === "history" ? le : ce) && /* @__PURE__ */ m.jsx("p", {
-						role: "alert",
-						children: "Snapshot refresh failed. Previous application data is still shown."
-					}),
-					/* @__PURE__ */ m.jsxs("dl", {
-						className: "detail-grid",
-						children: [[
-							["Application ID", I.app_id],
-							["Namespace", I.namespace || "Unknown · archived application"],
-							["Created", vt(I.created_at)],
-							["Driver pod", I.driver_pod],
-							["Image", I.image],
-							["Spark version", I.spark_version],
-							["Node", I.node_name],
-							["Started", I.started_at && new Date(I.started_at).toLocaleString()],
-							["Finished", I.finished_at && new Date(I.finished_at).toLocaleString()]
-						].map(([e, t]) => /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: e }), /* @__PURE__ */ m.jsx("dd", { children: t || "—" })] }, e)), /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Duration" }), /* @__PURE__ */ m.jsx("dd", { children: /* @__PURE__ */ m.jsx(at, { app: I }) })] })]
-					}),
-					/* @__PURE__ */ m.jsx("div", {
-						className: "detail-links",
-						children: /* @__PURE__ */ m.jsx(yt, {
-							app: I,
-							config: i,
-							transport: a,
-							onOpenLogs: l
-						})
-					}),
-					!i.embedded && e && I.source === "kubernetes" && I.driver_uid && /* @__PURE__ */ m.jsx(e, {
-						app: I,
-						config: i
-					}, I.driver_uid),
-					/* @__PURE__ */ m.jsx(dt, {
-						app: I,
-						transport: a
-					}),
-					f(I) && (i.allowKill && I.status === "Running" || i.allowDelete) && /* @__PURE__ */ m.jsxs("div", {
-						className: "dialog-actions destructive-actions",
-						children: [i.allowKill && I.status === "Running" && /* @__PURE__ */ m.jsxs("button", {
-							className: "button button-secondary",
-							onClick: () => rn(I, "kill"),
-							children: [/* @__PURE__ */ m.jsx(T, { name: "stop" }), "Stop application"]
-						}), i.allowDelete && /* @__PURE__ */ m.jsxs("button", {
-							className: "button button-danger-outline",
-							onClick: () => rn(I, "delete"),
-							children: [/* @__PURE__ */ m.jsx(T, { name: "trash" }), "Delete application"]
-						})]
-					})
-				]
-			}),
-			F && /* @__PURE__ */ m.jsxs(te, {
-				title: F.action === "kill" ? "Stop this application?" : "Delete this application?",
-				onClose: () => {
-					we || Ce(null);
-				},
-				className: "confirmation-dialog",
-				children: [
-					/* @__PURE__ */ m.jsx("div", {
-						className: "confirmation-icon",
-						children: /* @__PURE__ */ m.jsx(T, { name: F.action === "kill" ? "stop" : "trash" })
-					}),
-					/* @__PURE__ */ m.jsxs("p", { children: [
-						/* @__PURE__ */ m.jsx("strong", { children: F.app.name || F.app.app_id }),
-						" ",
-						"in ",
-						/* @__PURE__ */ m.jsx("strong", { children: F.app.namespace })
-					] }),
-					/* @__PURE__ */ m.jsxs("p", {
-						className: "mono",
-						children: [
-							"Application ID: ",
-							F.app.app_id,
-							" · Driver pod:",
-							" ",
-							F.app.driver_pod || "Unknown"
-						]
-					}),
-					/* @__PURE__ */ m.jsxs("p", {
-						className: "muted",
-						children: [
-							/* @__PURE__ */ m.jsx(ot, {
-								fetchedAt: F.fetchedAt,
-								label: "Application snapshot"
-							}),
-							" ",
-							"Auto-refresh paused during confirmation."
-						]
-					}),
-					/* @__PURE__ */ m.jsx("p", {
-						className: "muted",
-						children: F.action === "kill" ? "This stops the running driver. The application will stop processing, and its existing resources remain available for inspection." : "This removes the driver pod and its dependent resources. This action cannot be undone."
-					}),
-					!we && !en && /* @__PURE__ */ m.jsx("p", {
-						role: "alert",
-						children: "The driver or available actions changed. Review the current application before trying again."
-					}),
-					!we && en && !E && !O && /* @__PURE__ */ m.jsxs("p", {
-						role: "alert",
-						children: [
-							"Snapshot refresh failed. ",
-							ce,
-							" Cancel and refresh the application snapshot before trying again."
-						]
-					}),
-					Ee && /* @__PURE__ */ m.jsx("div", {
-						className: "notice notice-error",
-						role: "alert",
-						children: Ee
-					}),
-					/* @__PURE__ */ m.jsxs("div", {
-						className: "dialog-actions",
-						children: [/* @__PURE__ */ m.jsx("button", {
-							className: "button button-secondary",
-							disabled: we,
-							onClick: () => Ce(null),
-							children: "Cancel"
-						}), /* @__PURE__ */ m.jsx("button", {
-							className: "button button-danger",
-							disabled: we || !tn,
-							onClick: () => void nn(),
-							children: we ? "Working…" : F.action === "kill" ? "Stop application" : "Delete application"
-						})]
-					})
-				]
-			})
-		]
-	});
-}
-// src/ConnectServers.tsx
-var xt = "/webserver/api/connect";
-function St(e) {
+function on(e) {
 	if (e < 60) return `${e}s`;
 	if (e < 3600) return `${Math.floor(e / 60)}m`;
 	let t = Math.floor(e / 3600);
 	return t >= 24 ? `${Math.floor(t / 24)}d ${t % 24}h` : `${t}h ${Math.floor(e / 60) % 60}m`;
 }
-function Ct({ server: e, elapsed: t }) {
-	let { max_runtime: n, remaining_seconds: r, status: i } = e;
-	if (n == null) return /* @__PURE__ */ m.jsx("span", {
+function sn({ server: e, now: t }) {
+	let { max_runtime: n, status: r } = e;
+	if (n == null) return /* @__PURE__ */ v.jsx("span", {
 		className: "muted",
 		children: "No runtime limit"
 	});
-	if (i === "terminated" || i === "deleting") return /* @__PURE__ */ m.jsxs("span", { children: [St(n), " limit"] });
-	if (r == null) return /* @__PURE__ */ m.jsxs("span", { children: [St(n), " limit · Deadline unknown"] });
-	let a = Math.max(0, r - t);
-	return /* @__PURE__ */ m.jsxs("div", {
-		className: a <= 900 ? "connect-warning" : "",
+	if (r === "terminated" || r === "deleting") return /* @__PURE__ */ v.jsxs("span", { children: [on(n), " limit"] });
+	if (!Number.isFinite(e.deadline)) return /* @__PURE__ */ v.jsxs("span", { children: [on(n), " limit · Deadline unknown"] });
+	let i = an(e, t);
+	return /* @__PURE__ */ v.jsxs("div", {
+		className: i <= en ? "connect-warning" : "",
 		children: [
-			/* @__PURE__ */ m.jsx("strong", { children: a ? `${St(a)} left` : "Deadline reached" }),
+			/* @__PURE__ */ v.jsx("strong", { children: i ? `${on(i)} left` : "Deadline reached" }),
 			" ·",
 			" ",
-			St(n),
+			on(n),
 			" limit",
-			/* @__PURE__ */ m.jsx("progress", {
+			/* @__PURE__ */ v.jsx("progress", {
 				"aria-label": "Runtime used",
 				max: n,
-				value: n - a
+				value: n - i
 			})
 		]
 	});
 }
-function wt({ config: e, onNamespaceChange: t }) {
-	let { namespace: n } = e, [i, s] = r.useState(n), [l, u] = r.useState([]), [d, f] = r.useState(null), [p, h] = r.useState(!1), [g, _] = r.useState(null), [v, y] = r.useState(!0), [b, x] = r.useState(""), [S, C] = r.useState(""), [w, ee] = r.useState(Date.now), te = r.useRef(null), E = r.useCallback(async (t) => {
-		te.current?.abort();
+function cn({ config: e, onNamespaceChange: t }) {
+	let { namespace: n } = e, [i, o] = r.useState(n), [s, l] = r.useState([]), [d, f] = r.useState(""), [p, m] = r.useState("all"), [h, g] = r.useState(!1), [_, y] = r.useState("default"), [b, x] = r.useState(null), [S, C] = r.useState(!1), [w, T] = r.useState(null), [E, ee] = r.useState(!0), [D, te] = r.useState(""), [O, A] = r.useState(""), [ne, j] = r.useState(Date.now), re = r.useRef(null), ie = r.useCallback(async (t) => {
+		re.current?.abort();
 		let r = new AbortController();
-		te.current = r, y(!0), x(""), t || (f(null), u([]));
+		re.current = r, ee(!0), te(""), t || (x(null), l([]));
 		try {
 			let i = new URLSearchParams({ namespace: n });
 			t && i.set("continue_from", t);
-			let o = await (await c(await fetch(a(e.basePath, xt + "?" + i), {
+			let o = await (await u(await fetch(a(e.basePath, I + "?" + i), {
 				signal: AbortSignal.any([r.signal, AbortSignal.timeout(3e4)]),
 				credentials: "same-origin"
 			}))).json();
 			if (r.signal.aborted) return;
 			if (!Array.isArray(o?.items) || o.items.some((e) => e?.namespace !== n || typeof e.app_id != "string" || typeof e.driver_uid != "string" || !e.driver_uid)) throw Error("Invalid server list for this namespace.");
-			let s = Date.now(), l = o.items.map((e) => ({
+			let s = Date.now(), c = o.items.map((e) => ({
 				...e,
-				observed: s
+				observed: s,
+				deadline: rn(e, s)
 			}));
-			u((e) => t ? [...e, ...l] : l), f(o.next_cursor), h(o.allow_delete === !0 && e.allowDelete), ee(s);
+			l((e) => t ? [...e, ...c] : c), x(o.next_cursor), C(o.allow_delete === !0 && e.allowDelete), j(s);
 		} catch (e) {
-			r.signal.aborted || x(o(e));
+			r.signal.aborted || te(c(e));
 		} finally {
-			r.signal.aborted || y(!1);
+			r.signal.aborted || ee(!1);
 		}
 	}, [
 		e.basePath,
 		n,
 		e.allowDelete
 	]);
-	return r.useEffect(() => {
-		E();
-		let e = window.setInterval(() => ee(Date.now()), 1e4);
+	r.useEffect(() => {
+		ie();
+		let e = window.setInterval(() => j(Date.now()), 1e4);
 		return () => {
-			te.current?.abort(), window.clearInterval(e);
+			re.current?.abort(), window.clearInterval(e);
 		};
-	}, [E]), /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-		/* @__PURE__ */ m.jsxs("header", {
+	}, [ie]);
+	let ae = r.useMemo(() => _ === "deadline" ? [...s].sort((e, t) => e.deadline - t.deadline) : s, [s, _]), oe = d.trim().toLowerCase(), se = ae.filter((e) => an(e, ne) <= en), ce = (h ? se : ae).filter((e) => (p === "all" || nn(e) === p) && (!oe || e.app_id.toLowerCase().includes(oe) || e.name?.toLowerCase().includes(oe))), le = !!oe || p !== "all" || h;
+	return /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+		/* @__PURE__ */ v.jsxs("header", {
 			className: "page-heading",
-			children: [/* @__PURE__ */ m.jsxs("div", { children: [
-				/* @__PURE__ */ m.jsx("div", {
+			children: [/* @__PURE__ */ v.jsxs("div", { children: [
+				/* @__PURE__ */ v.jsx("div", {
 					className: "eyebrow",
 					children: "SPARK ON KUBERNETES"
 				}),
-				/* @__PURE__ */ m.jsxs("h1", {
+				/* @__PURE__ */ v.jsxs("h1", {
 					tabIndex: -1,
-					children: ["Spark Connect", /* @__PURE__ */ m.jsx("span", {
+					children: ["Spark Connect", /* @__PURE__ */ v.jsx("span", {
 						className: "heading-dot",
 						children: "."
 					})]
 				}),
-				/* @__PURE__ */ m.jsx("p", {
+				/* @__PURE__ */ v.jsx("p", {
 					className: "page-description",
 					children: "Inspect labeled server drivers. Verify a receipt to check Services and session activity."
 				})
-			] }), /* @__PURE__ */ m.jsxs("button", {
+			] }), /* @__PURE__ */ v.jsxs("button", {
 				className: "button button-secondary refresh-button",
-				disabled: v,
+				disabled: E,
 				onClick: () => {
-					C(""), E();
+					A(""), ie();
 				},
-				children: [/* @__PURE__ */ m.jsx(T, {
+				children: [/* @__PURE__ */ v.jsx(k, {
 					name: "refresh",
-					className: v ? "spinning" : ""
+					className: E ? "spinning" : ""
 				}), " Refresh"]
 			})]
 		}),
-		/* @__PURE__ */ m.jsxs("div", {
-			className: "scope-bar",
-			children: [e.namespaceEditable === !1 ? /* @__PURE__ */ m.jsxs("span", {
+		/* @__PURE__ */ v.jsxs("div", {
+			className: "scope-bar connect-scope",
+			children: [e.namespaceEditable === !1 ? /* @__PURE__ */ v.jsxs("span", {
 				className: "namespace-label",
-				children: ["Namespace ", /* @__PURE__ */ m.jsx("strong", { children: n })]
-			}) : /* @__PURE__ */ m.jsxs("form", {
+				children: ["Namespace ", /* @__PURE__ */ v.jsx("strong", { children: n })]
+			}) : /* @__PURE__ */ v.jsxs("form", {
 				className: "namespace-form",
 				onSubmit: (e) => {
 					e.preventDefault(), t(i);
 				},
-				children: [/* @__PURE__ */ m.jsxs("label", {
+				children: [/* @__PURE__ */ v.jsxs("label", {
 					htmlFor: "connect-scope",
-					children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), " Namespace"]
-				}), e.namespaces?.length ? /* @__PURE__ */ m.jsx("select", {
+					children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), " Namespace"]
+				}), e.namespaces?.length ? /* @__PURE__ */ v.jsx("select", {
 					id: "connect-scope",
 					value: n,
 					onChange: (e) => t(e.target.value),
-					children: e.namespaces.map((e) => /* @__PURE__ */ m.jsx("option", { children: e }, e))
-				}) : /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsx("input", {
+					children: e.namespaces.map((e) => /* @__PURE__ */ v.jsx("option", { children: e }, e))
+				}) : /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsx("input", {
 					id: "connect-scope",
 					value: i,
-					onChange: (e) => s(e.target.value),
+					onChange: (e) => o(e.target.value),
 					maxLength: 63,
 					pattern: "[a-z0-9](([a-z0-9]|-)*[a-z0-9])?",
 					required: !0,
 					autoComplete: "off",
 					spellCheck: !1
-				}), /* @__PURE__ */ m.jsx("button", {
+				}), /* @__PURE__ */ v.jsx("button", {
 					type: "submit",
 					className: "button button-small button-secondary",
 					disabled: !i || i === n,
 					children: "Apply"
 				})] })]
-			}), /* @__PURE__ */ m.jsxs("span", {
-				className: "refresh-settings",
+			}), /* @__PURE__ */ v.jsxs("button", {
+				className: `button button-small ${h ? "button-active" : "button-secondary"}`,
+				"aria-pressed": h,
+				onClick: () => g(!h),
 				children: [
-					l.length,
-					" loaded ",
-					d ? "· More available" : ""
+					/* @__PURE__ */ v.jsx(k, { name: "clock" }),
+					" 15 min left or less · ",
+					se.length,
+					" loaded"
 				]
 			})]
 		}),
-		S && /* @__PURE__ */ m.jsx("p", {
+		O && /* @__PURE__ */ v.jsx("p", {
 			role: "status",
 			className: "notice notice-info",
-			children: S
+			children: O
 		}),
-		b && /* @__PURE__ */ m.jsx("p", {
+		D && /* @__PURE__ */ v.jsx("p", {
 			role: "alert",
 			className: "notice notice-error",
-			children: b
+			children: D
 		}),
-		!b && !l.length && !d && !v && /* @__PURE__ */ m.jsxs("div", {
+		!D && !s.length && !b && !E && /* @__PURE__ */ v.jsxs("div", {
 			role: "status",
 			className: "empty-state",
 			children: [
@@ -2788,59 +2988,142 @@ function wt({ config: e, onNamespaceChange: t }) {
 				"."
 			]
 		}),
-		l.length > 0 && /* @__PURE__ */ m.jsx("section", {
+		s.length > 0 && /* @__PURE__ */ v.jsxs("section", {
 			className: "applications-card connect-list",
 			"aria-label": "Connect servers",
-			children: l.map((e) => {
-				let t = Math.max(0, Math.floor((w - e.observed) / 1e3));
-				return /* @__PURE__ */ m.jsxs("article", {
-					className: "connect-row",
+			children: [
+				/* @__PURE__ */ v.jsxs("div", {
+					className: "table-toolbar application-controls",
+					children: [/* @__PURE__ */ v.jsxs("div", {
+						className: "section-title",
+						children: [/* @__PURE__ */ v.jsx("h2", { children: "Servers" }), /* @__PURE__ */ v.jsxs("span", {
+							className: "count-pill",
+							role: "status",
+							children: [
+								le && `${ce.length} of `,
+								s.length,
+								" loaded",
+								b ? " · More available" : ""
+							]
+						})]
+					}), /* @__PURE__ */ v.jsxs("div", {
+						className: "table-filters",
+						children: [
+							/* @__PURE__ */ v.jsxs("label", {
+								className: "search-field",
+								children: [
+									/* @__PURE__ */ v.jsx(k, { name: "search" }),
+									/* @__PURE__ */ v.jsx("span", {
+										className: "sr-only",
+										children: "Search loaded Connect servers"
+									}),
+									/* @__PURE__ */ v.jsx("input", {
+										type: "search",
+										placeholder: "Name or application ID…",
+										value: d,
+										onChange: (e) => f(e.target.value)
+									})
+								]
+							}),
+							/* @__PURE__ */ v.jsxs("label", {
+								className: "status-select",
+								children: [/* @__PURE__ */ v.jsx("span", {
+									className: "sr-only",
+									children: "Filter by driver status"
+								}), /* @__PURE__ */ v.jsxs("select", {
+									value: p,
+									onChange: (e) => m(e.target.value),
+									children: [/* @__PURE__ */ v.jsx("option", {
+										value: "all",
+										children: "All statuses"
+									}), tn.map((e) => /* @__PURE__ */ v.jsx("option", { children: e }, e))]
+								})]
+							}),
+							/* @__PURE__ */ v.jsxs("label", {
+								className: "status-select",
+								children: [/* @__PURE__ */ v.jsx("span", {
+									className: "sr-only",
+									children: "Sort loaded Connect servers"
+								}), /* @__PURE__ */ v.jsxs("select", {
+									value: _,
+									onChange: (e) => y(e.target.value),
+									children: [/* @__PURE__ */ v.jsx("option", {
+										value: "default",
+										children: "Default order"
+									}), /* @__PURE__ */ v.jsx("option", {
+										value: "deadline",
+										children: "Deadline first"
+									})]
+								})]
+							})
+						]
+					})]
+				}),
+				!ce.length && /* @__PURE__ */ v.jsxs("div", {
+					className: "empty-state",
 					children: [
-						/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("h2", { children: e.name || e.app_id }), /* @__PURE__ */ m.jsx("span", {
-							className: "mono",
-							children: e.app_id
-						})] }),
-						/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx(_t, { status: e.status === "deleting" ? "Deleting" : e.driver_phase || "Unknown" }), /* @__PURE__ */ m.jsxs("span", {
-							className: "muted",
-							children: [e.spark_version && `Spark ${e.spark_version} · `, e.age_seconds == null ? "Age unknown" : `Age ${St(e.age_seconds + t)}`]
-						})] }),
-						/* @__PURE__ */ m.jsx(Ct, {
-							server: e,
-							elapsed: t
-						}),
-						/* @__PURE__ */ m.jsxs("button", {
-							className: "button button-secondary button-small",
-							disabled: v,
-							onClick: () => _(e),
-							"aria-label": `Inspect ${e.app_id}`,
-							children: ["Inspect ", /* @__PURE__ */ m.jsx(T, { name: "arrow" })]
+						/* @__PURE__ */ v.jsx("h3", { children: "No matching servers on loaded pages" }),
+						b && /* @__PURE__ */ v.jsx("p", { children: "Load more to search additional servers." }),
+						/* @__PURE__ */ v.jsx("button", {
+							className: "button button-secondary",
+							onClick: () => {
+								f(""), m("all"), g(!1);
+							},
+							children: "Clear filters"
 						})
 					]
-				}, e.driver_uid);
-			})
+				}),
+				ce.map((e) => {
+					let t = Math.max(0, Math.floor((ne - e.observed) / 1e3));
+					return /* @__PURE__ */ v.jsxs("article", {
+						className: "connect-row",
+						children: [
+							/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("h2", { children: e.name || e.app_id }), /* @__PURE__ */ v.jsx("span", {
+								className: "mono",
+								children: e.app_id
+							})] }),
+							/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx(M, { status: nn(e) }), /* @__PURE__ */ v.jsxs("span", {
+								className: "muted",
+								children: [e.spark_version && `Spark ${e.spark_version} · `, e.age_seconds == null ? "Age unknown" : `Age ${on(e.age_seconds + t)}`]
+							})] }),
+							/* @__PURE__ */ v.jsx(sn, {
+								server: e,
+								now: ne
+							}),
+							/* @__PURE__ */ v.jsxs("button", {
+								className: "button button-secondary button-small",
+								disabled: E,
+								onClick: () => T(e),
+								"aria-label": `Inspect ${e.app_id}`,
+								children: ["Inspect ", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+							})
+						]
+					}, e.driver_uid);
+				})
+			]
 		}),
-		v && /* @__PURE__ */ m.jsx("p", {
+		E && /* @__PURE__ */ v.jsx("p", {
 			role: "status",
 			className: "empty-state",
 			children: "Loading servers…"
 		}),
-		d && !v && /* @__PURE__ */ m.jsx("button", {
+		b && !E && /* @__PURE__ */ v.jsx("button", {
 			className: "button button-secondary connect-more",
-			onClick: () => void E(d),
+			onClick: () => void ie(b),
 			children: "Load more"
 		}),
-		g && /* @__PURE__ */ m.jsx(Tt, {
-			server: g,
+		w && /* @__PURE__ */ v.jsx(un, {
+			server: w,
 			config: e,
-			allowDelete: p,
-			close: () => _(null),
+			allowDelete: S,
+			close: () => T(null),
 			onDeleted: (e) => {
-				_(null), C(e), E();
+				T(null), A(e), ie();
 			}
 		})
 	] });
 }
-async function I(e, t) {
+async function ln(e, t) {
 	if (e.size > 65536) throw Error("Choose a receipt no larger than 64 KiB.");
 	let n = await e.text(), r;
 	try {
@@ -2852,10 +3135,10 @@ async function I(e, t) {
 	if (r?.schema_version !== 1 || !i || !a || Object.keys(r).length !== 2 || Object.keys(i).length !== 5 || Object.keys(a).length !== 4 || typeof i.service_uid != "string" || typeof i.driver_service_uid != "string" || i.service_name !== t.app_id + "-connect" || !Number.isInteger(i.port) || a.namespace !== t.namespace || a.app_id !== t.app_id || a.driver_pod !== t.driver_pod || a.driver_uid !== t.driver_uid) throw Error("Choose the original receipt for this driver and namespace.");
 	return n;
 }
-function Tt({ server: e, config: t, allowDelete: n, close: i, onDeleted: s }) {
-	let [l, u] = r.useState(null), [d, f] = r.useState(!1), [p, h] = r.useState(""), [g, _] = r.useState(!1), [v, y] = r.useState(""), { namespace: b, app_id: x } = e, S = l?.observation, C = xt + "/" + encodeURIComponent(b) + "/" + encodeURIComponent(x);
+function un({ server: e, config: t, allowDelete: n, close: i, onDeleted: o }) {
+	let [s, l] = r.useState(null), [d, f] = r.useState(!1), [p, m] = r.useState(""), [h, g] = r.useState(!1), [_, y] = r.useState(""), { namespace: b, app_id: x } = e, S = s?.observation, C = I + "/" + encodeURIComponent(b) + "/" + encodeURIComponent(x);
 	async function w(n, r) {
-		return (await c(await fetch(a(t.basePath, C + (r ? "" : "/status")), {
+		return (await u(await fetch(a(t.basePath, C + (r ? "" : "/status")), {
 			method: r ? "DELETE" : "POST",
 			credentials: "same-origin",
 			redirect: "error",
@@ -2869,72 +3152,72 @@ function Tt({ server: e, config: t, allowDelete: n, close: i, onDeleted: s }) {
 		}))).json();
 	}
 	async function T(t) {
-		h(""), f(!0), u(null);
+		m(""), f(!0), l(null);
 		try {
-			let n = await I(t, e), r = await w(n, !1);
+			let n = await ln(t, e), r = await w(n, !1);
 			if (!Array.isArray(r?.missing) || typeof r.status != "string" || typeof r.endpoint != "string" || r.missing.some((e) => typeof e != "string") || r.activity != null && ![r.activity.active_sessions, r.activity.active_operations].every((e) => Number.isSafeInteger(e) && e >= 0)) throw Error("Invalid server status. Verify the receipt again.");
-			u({
+			l({
 				receipt: n,
 				observation: r
 			});
 		} catch (e) {
-			h(o(e));
+			m(c(e));
 		} finally {
 			f(!1);
 		}
 	}
-	async function ee() {
-		if (l && n && v === x && !d) {
+	async function E() {
+		if (s && n && _ === x && !d) {
 			f(!0);
 			try {
-				let e = await w(l.receipt, !0);
-				if (e.status === "absent") s(`${x} is already absent.`);
-				else if (e.status === "deletion_requested") s(`Deletion requested for ${x}. Kubernetes cleanup can take time.`);
+				let e = await w(s.receipt, !0);
+				if (e.status === "absent") o(`${x} is already absent.`);
+				else if (e.status === "deletion_requested") o(`Deletion requested for ${x}. Kubernetes cleanup can take time.`);
 				else throw Error("Unexpected response.");
 			} catch (e) {
-				h(`${o(e)} Deletion could be incomplete. Verify the receipt again before retrying.`), u(null), _(!1), y("");
+				m(`${c(e)} Deletion could be incomplete. Verify the receipt again before retrying.`), l(null), g(!1), y("");
 			} finally {
 				f(!1);
 			}
 		}
 	}
-	return /* @__PURE__ */ m.jsxs(te, {
-		title: g ? "Delete Connect server?" : e.name || x,
+	return /* @__PURE__ */ v.jsxs(ne, {
+		title: h ? "Delete Connect server?" : e.name || x,
 		onClose: () => {
 			d || i();
 		},
 		className: "connect-dialog",
 		children: [
-			/* @__PURE__ */ m.jsxs("dl", {
+			/* @__PURE__ */ v.jsxs("dl", {
 				className: "detail-grid",
 				children: [
-					/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Application ID" }), /* @__PURE__ */ m.jsx("dd", {
+					/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Application ID" }), /* @__PURE__ */ v.jsx("dd", {
 						className: "mono",
 						children: x
 					})] }),
-					/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Namespace" }), /* @__PURE__ */ m.jsx("dd", { children: b })] }),
-					/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Driver" }), /* @__PURE__ */ m.jsx("dd", { children: e.driver_pod })] }),
-					/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Driver UID" }), /* @__PURE__ */ m.jsx("dd", {
+					/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Namespace" }), /* @__PURE__ */ v.jsx("dd", { children: b })] }),
+					/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Driver" }), /* @__PURE__ */ v.jsx("dd", { children: e.driver_pod })] }),
+					/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Driver UID" }), /* @__PURE__ */ v.jsx("dd", {
 						className: "mono",
 						children: e.driver_uid
 					})] }),
-					!g && /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Image" }), /* @__PURE__ */ m.jsx("dd", { children: e.image || "Unknown" })] })
+					!h && /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Image" }), /* @__PURE__ */ v.jsx("dd", { children: e.image || "Unknown" })] })
 				]
 			}),
-			p && /* @__PURE__ */ m.jsx("p", {
+			p && /* @__PURE__ */ v.jsx("p", {
 				role: "alert",
 				className: "notice notice-error",
 				children: p
 			}),
-			!g && /* @__PURE__ */ m.jsxs("label", {
+			!h && /* @__PURE__ */ v.jsxs("label", {
 				className: "connect-input",
 				children: [
 					"Server receipt",
-					/* @__PURE__ */ m.jsx("span", {
+					/* @__PURE__ */ v.jsx("span", {
 						className: "muted",
 						children: "Choose the JSON file saved by connect server create. The API checks the recorded resource identities."
 					}),
-					/* @__PURE__ */ m.jsx("input", {
+					/* @__PURE__ */ v.jsx("input", {
 						type: "file",
 						accept: ".json,application/json",
 						disabled: d,
@@ -2945,74 +3228,74 @@ function Tt({ server: e, config: t, allowDelete: n, close: i, onDeleted: s }) {
 					})
 				]
 			}),
-			d && /* @__PURE__ */ m.jsx("p", {
+			d && /* @__PURE__ */ v.jsx("p", {
 				role: "status",
-				children: g ? "Requesting deletion…" : "Verifying receipt…"
+				children: h ? "Requesting deletion…" : "Verifying receipt…"
 			}),
-			S && /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-				S.missing.length ? /* @__PURE__ */ m.jsxs("p", {
+			S && /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+				S.missing.length ? /* @__PURE__ */ v.jsxs("p", {
 					className: "notice notice-warning",
 					role: "status",
 					children: ["Missing resources · ", S.missing.join(", ")]
-				}) : /* @__PURE__ */ m.jsxs("p", {
+				}) : /* @__PURE__ */ v.jsxs("p", {
 					className: "notice notice-success",
 					role: "status",
 					children: ["Resource identities verified · ", S.status]
 				}),
-				/* @__PURE__ */ m.jsxs("dl", {
+				/* @__PURE__ */ v.jsxs("dl", {
 					className: "detail-grid",
 					children: [
-						/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Active sessions" }), /* @__PURE__ */ m.jsx("dd", { children: S.activity?.active_sessions ?? "Unknown" })] }),
-						/* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Active operations" }), /* @__PURE__ */ m.jsx("dd", { children: S.activity?.active_operations ?? "Unknown" })] }),
-						S.driver_reason && /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: "Driver reason" }), /* @__PURE__ */ m.jsx("dd", { children: S.driver_reason })] })
+						/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Active sessions" }), /* @__PURE__ */ v.jsx("dd", { children: S.activity?.active_sessions ?? "Unknown" })] }),
+						/* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Active operations" }), /* @__PURE__ */ v.jsx("dd", { children: S.activity?.active_operations ?? "Unknown" })] }),
+						S.driver_reason && /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: "Driver reason" }), /* @__PURE__ */ v.jsx("dd", { children: S.driver_reason })] })
 					]
 				}),
-				!g && S.missing.length === 0 && /* @__PURE__ */ m.jsxs("p", {
+				!h && S.missing.length === 0 && /* @__PURE__ */ v.jsxs("p", {
 					className: "connect-endpoint",
 					children: [
 						"Private endpoint ",
-						/* @__PURE__ */ m.jsx("code", { children: S.endpoint }),
+						/* @__PURE__ */ v.jsx("code", { children: S.endpoint }),
 						" · Query readiness unchecked"
 					]
 				}),
-				n && l && !S.missing.includes("driver") && (g ? /* @__PURE__ */ m.jsxs(m.Fragment, { children: [/* @__PURE__ */ m.jsxs("label", {
+				n && s && !S.missing.includes("driver") && (h ? /* @__PURE__ */ v.jsxs(v.Fragment, { children: [/* @__PURE__ */ v.jsxs("label", {
 					className: "connect-input",
 					children: [
 						"Type ",
 						x,
 						" to confirm",
-						/* @__PURE__ */ m.jsx("span", {
+						/* @__PURE__ */ v.jsx("span", {
 							className: "muted",
 							children: "This stops the driver and removes its Services. Activity can change. Connected clients will lose their sessions."
 						}),
-						/* @__PURE__ */ m.jsx("input", {
+						/* @__PURE__ */ v.jsx("input", {
 							autoComplete: "off",
 							spellCheck: !1,
-							value: v,
+							value: _,
 							onChange: (e) => y(e.target.value),
 							disabled: d
 						})
 					]
-				}), /* @__PURE__ */ m.jsxs("div", {
+				}), /* @__PURE__ */ v.jsxs("div", {
 					className: "dialog-actions",
-					children: [/* @__PURE__ */ m.jsx("button", {
+					children: [/* @__PURE__ */ v.jsx("button", {
 						className: "button button-secondary",
 						disabled: d,
 						onClick: () => {
-							_(!1), y("");
+							g(!1), y("");
 						},
 						children: "Cancel"
-					}), /* @__PURE__ */ m.jsx("button", {
+					}), /* @__PURE__ */ v.jsx("button", {
 						className: "button button-danger",
-						disabled: d || v !== x,
-						onClick: () => void ee(),
+						disabled: d || _ !== x,
+						onClick: () => void E(),
 						children: "Confirm deletion"
 					})]
-				})] }) : /* @__PURE__ */ m.jsx("div", {
+				})] }) : /* @__PURE__ */ v.jsx("div", {
 					className: "dialog-actions destructive-actions",
-					children: /* @__PURE__ */ m.jsx("button", {
+					children: /* @__PURE__ */ v.jsx("button", {
 						className: "button button-danger-outline",
-						onClick: () => _(!0),
+						onClick: () => g(!0),
 						children: "Delete server"
 					})
 				}))
@@ -3021,7 +3304,7 @@ function Tt({ server: e, config: t, allowDelete: n, close: i, onDeleted: s }) {
 	});
 }
 // node_modules/scheduler/cjs/scheduler.production.js
-var Et = /* @__PURE__ */ e(((e) => {
+var dn = /* @__PURE__ */ e(((e) => {
 	function t(e, t) {
 		var n = e.length;
 		for (e.push(t); 0 < n;) {
@@ -3073,18 +3356,18 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}
 	function x(e) {
 		if (h = !1, b(e), !m) {
-			if (n(c) !== null) m = !0, S || (S = !0, E());
+			if (n(c) !== null) m = !0, S || (S = !0, D());
 			else {
 				var t = n(l);
-				t !== null && D(x, t.startTime - e);
+				t !== null && k(x, t.startTime - e);
 			}
 		}
 	}
 	var S = !1, C = -1, w = 5, T = -1;
-	function ee() {
+	function E() {
 		return g ? !0 : !(e.unstable_now() - T < w);
 	}
-	function te() {
+	function ee() {
 		if (g = !1, S) {
 			var t = e.unstable_now();
 			T = t;
@@ -3095,7 +3378,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 					var a = f;
 					try {
 						t: {
-							for (b(t), d = n(c); d !== null && !(d.expirationTime > t && ee());) {
+							for (b(t), d = n(c); d !== null && !(d.expirationTime > t && E());) {
 								var o = d.callback;
 								if (typeof o == "function") {
 									d.callback = null, f = d.priorityLevel;
@@ -3111,7 +3394,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 							if (d !== null) i = !0;
 							else {
 								var u = n(l);
-								u !== null && D(x, u.startTime - t), i = !1;
+								u !== null && k(x, u.startTime - t), i = !1;
 							}
 						}
 						break e;
@@ -3121,23 +3404,23 @@ var Et = /* @__PURE__ */ e(((e) => {
 					i = void 0;
 				}
 			} finally {
-				i ? E() : S = !1;
+				i ? D() : S = !1;
 			}
 		}
 	}
-	var E;
-	if (typeof y == "function") E = function() {
-		y(te);
+	var D;
+	if (typeof y == "function") D = function() {
+		y(ee);
 	};
 	else if (typeof MessageChannel < "u") {
-		var ne = new MessageChannel(), re = ne.port2;
-		ne.port1.onmessage = te, E = function() {
-			re.postMessage(null);
+		var te = new MessageChannel(), O = te.port2;
+		te.port1.onmessage = ee, D = function() {
+			O.postMessage(null);
 		};
-	} else E = function() {
-		_(te, 0);
+	} else D = function() {
+		_(ee, 0);
 	};
-	function D(t, n) {
+	function k(t, n) {
 		C = _(function() {
 			t(e.unstable_now());
 		}, n);
@@ -3206,8 +3489,8 @@ var Et = /* @__PURE__ */ e(((e) => {
 			startTime: a,
 			expirationTime: s,
 			sortIndex: -1
-		}, a > o ? (r.sortIndex = a, t(l, r), n(c) === null && r === n(l) && (h ? (v(C), C = -1) : h = !0, D(x, a - o))) : (r.sortIndex = s, t(c, r), m || p || (m = !0, S || (S = !0, E()))), r;
-	}, e.unstable_shouldYield = ee, e.unstable_wrapCallback = function(e) {
+		}, a > o ? (r.sortIndex = a, t(l, r), n(c) === null && r === n(l) && (h ? (v(C), C = -1) : h = !0, k(x, a - o))) : (r.sortIndex = s, t(c, r), m || p || (m = !0, S || (S = !0, D()))), r;
+	}, e.unstable_shouldYield = E, e.unstable_wrapCallback = function(e) {
 		var t = f;
 		return function() {
 			var n = f;
@@ -3219,9 +3502,9 @@ var Et = /* @__PURE__ */ e(((e) => {
 			}
 		};
 	};
-})), en = /* @__PURE__ */ e(((e, t) => {
-	t.exports = Et();
-})), tn = /* @__PURE__ */ e(((e) => {
+})), fn = /* @__PURE__ */ e(((e, t) => {
+	t.exports = dn();
+})), pn = /* @__PURE__ */ e(((e) => {
 	var t = n();
 	function r(e) {
 		var t = "https://react.dev/errors/" + e;
@@ -3347,7 +3630,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}, e.useFormStatus = function() {
 		return l.H.useHostTransitionStatus();
 	}, e.version = "19.3.1";
-})), nn = /* @__PURE__ */ e(((e, t) => {
+})), mn = /* @__PURE__ */ e(((e, t) => {
 	function n() {
 		if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ < "u" && typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE == "function") try {
 			__REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE(n);
@@ -3355,9 +3638,9 @@ var Et = /* @__PURE__ */ e(((e) => {
 			console.error(e);
 		}
 	}
-	n(), t.exports = tn();
-})), rn = /* @__PURE__ */ e(((e) => {
-	var t = en(), r = n(), i = nn();
+	n(), t.exports = pn();
+})), hn = /* @__PURE__ */ e(((e) => {
+	var t = fn(), r = n(), i = mn();
 	function a(e) {
 		var t = "https://react.dev/errors/" + e;
 		if (1 < arguments.length) {
@@ -3524,7 +3807,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 		return null;
 	}
-	var w = Object.assign, T = Symbol.for("react.element"), ee = Symbol.for("react.transitional.element"), te = Symbol.for("react.portal"), E = Symbol.for("react.fragment"), ne = Symbol.for("react.strict_mode"), re = Symbol.for("react.profiler"), D = Symbol.for("react.consumer"), O = Symbol.for("react.context"), ie = Symbol.for("react.forward_ref"), k = Symbol.for("react.suspense"), A = Symbol.for("react.suspense_list"), ae = Symbol.for("react.memo"), j = Symbol.for("react.lazy"), oe = Symbol.for("react.activity"), se = Symbol.for("react.legacy_hidden"), ce = Symbol.for("react.memo_cache_sentinel"), le = Symbol.for("react.view_transition"), ue = Symbol.for("react.recoverable"), de = Symbol.iterator;
+	var w = Object.assign, T = Symbol.for("react.element"), E = Symbol.for("react.transitional.element"), ee = Symbol.for("react.portal"), D = Symbol.for("react.fragment"), te = Symbol.for("react.strict_mode"), O = Symbol.for("react.profiler"), k = Symbol.for("react.consumer"), A = Symbol.for("react.context"), ne = Symbol.for("react.forward_ref"), j = Symbol.for("react.suspense"), re = Symbol.for("react.suspense_list"), ie = Symbol.for("react.memo"), ae = Symbol.for("react.lazy"), oe = Symbol.for("react.activity"), se = Symbol.for("react.legacy_hidden"), ce = Symbol.for("react.memo_cache_sentinel"), le = Symbol.for("react.view_transition"), ue = Symbol.for("react.recoverable"), de = Symbol.iterator;
 	function fe(e) {
 		return typeof e != "object" || !e ? null : typeof (e = de && e[de] || e["@@iterator"]) == "function" ? e : null;
 	}
@@ -3534,23 +3817,23 @@ var Et = /* @__PURE__ */ e(((e) => {
 		if (typeof e == "function") return e.$$typeof === pe ? null : e.displayName || e.name || null;
 		if (typeof e == "string") return e;
 		switch (e) {
-			case E: return "Fragment";
-			case re: return "Profiler";
-			case ne: return "StrictMode";
-			case k: return "Suspense";
-			case A: return "SuspenseList";
+			case D: return "Fragment";
+			case O: return "Profiler";
+			case te: return "StrictMode";
+			case j: return "Suspense";
+			case re: return "SuspenseList";
 			case oe: return "Activity";
 			case le: return "ViewTransition";
 		}
 		if (typeof e == "object") switch (e.$$typeof) {
-			case te: return "Portal";
-			case O: return e.displayName || "Context";
-			case D: return (e._context.displayName || "Context") + ".Consumer";
-			case ie:
+			case ee: return "Portal";
+			case A: return e.displayName || "Context";
+			case k: return (e._context.displayName || "Context") + ".Consumer";
+			case ne:
 				var t = e.render;
 				return e = e.displayName, e ||= (e = t.displayName || t.name || "") === "" ? "ForwardRef" : "ForwardRef(" + e + ")";
-			case ae: return (t = e.displayName || null) === null ? me(e.type) || "Memo" : t;
-			case j:
+			case ie: return (t = e.displayName || null) === null ? me(e.type) || "Memo" : t;
+			case ae:
 				t = e._payload, e = e._init;
 				try {
 					return me(e(t));
@@ -3573,9 +3856,9 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function P(e, t) {
 		ve++, _e[ve] = e.current, e.current = t;
 	}
-	var xe = ye(null), F = ye(null), Se = ye(null), Ce = ye(null);
-	function we(e, t) {
-		switch (P(Se, t), P(F, e), P(xe, null), t.nodeType) {
+	var xe = ye(null), Se = ye(null), Ce = ye(null), we = ye(null);
+	function Te(e, t) {
+		switch (P(Ce, t), P(Se, e), P(xe, null), t.nodeType) {
 			case 9:
 			case 11:
 				e = (e = t.documentElement) && (e = e.namespaceURI) ? ib(e) : 0;
@@ -3593,32 +3876,32 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 		be(xe), P(xe, e);
 	}
-	function Te() {
-		be(xe), be(F), be(Se);
-	}
-	function Ee(e) {
-		var t = e.memoizedState;
-		t !== null && (_5._currentValue = t.memoizedState, P(Ce, e)), t = xe.current;
-		var n = ab(t, e.type);
-		t !== n && (P(F, e), P(xe, n));
+	function Ee() {
+		be(xe), be(Se), be(Ce);
 	}
 	function et(e) {
-		F.current === e && (be(xe), be(F)), Ce.current === e && (be(Ce), _5._currentValue = ge);
+		var t = e.memoizedState;
+		t !== null && (_5._currentValue = t.memoizedState, P(we, e)), t = xe.current;
+		var n = ab(t, e.type);
+		t !== n && (P(Se, e), P(xe, n));
 	}
-	var tt, nt;
-	function rt(e) {
-		if (tt === void 0) try {
+	function tt(e) {
+		Se.current === e && (be(xe), be(Se)), we.current === e && (be(we), _5._currentValue = ge);
+	}
+	var nt, rt;
+	function it(e) {
+		if (nt === void 0) try {
 			throw Error();
 		} catch (e) {
 			var t = e.stack.trim().match(/\n( *(at )?)/);
-			tt = t && t[1] || "", nt = -1 < e.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < e.stack.indexOf("@") ? "@unknown:0:0" : "";
+			nt = t && t[1] || "", rt = -1 < e.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < e.stack.indexOf("@") ? "@unknown:0:0" : "";
 		}
-		return "\n" + tt + e + nt;
+		return "\n" + nt + e + rt;
 	}
-	var it = !1;
-	function at(e, t) {
-		if (!e || it) return "";
-		it = !0;
+	var at = !1;
+	function ot(e, t) {
+		if (!e || at) return "";
+		at = !0;
 		var n = Error.prepareStackTrace;
 		Error.prepareStackTrace = void 0;
 		try {
@@ -3689,32 +3972,32 @@ var Et = /* @__PURE__ */ e(((e) => {
 				}
 			}
 		} finally {
-			it = !1, Error.prepareStackTrace = n;
+			at = !1, Error.prepareStackTrace = n;
 		}
-		return (n = e ? e.displayName || e.name : "") ? rt(n) : "";
+		return (n = e ? e.displayName || e.name : "") ? it(n) : "";
 	}
-	function ot(e, t) {
+	function st(e, t) {
 		switch (e.tag) {
 			case 26:
 			case 27:
-			case 5: return rt(e.type);
-			case 16: return rt("Lazy");
-			case 13: return e.child !== t && t !== null ? rt("Suspense Fallback") : rt("Suspense");
-			case 19: return rt("SuspenseList");
+			case 5: return it(e.type);
+			case 16: return it("Lazy");
+			case 13: return e.child !== t && t !== null ? it("Suspense Fallback") : it("Suspense");
+			case 19: return it("SuspenseList");
 			case 0:
-			case 15: return at(e.type, !1);
-			case 11: return at(e.type.render, !1);
-			case 1: return at(e.type, !0);
-			case 31: return rt("Activity");
-			case 30: return rt("ViewTransition");
+			case 15: return ot(e.type, !1);
+			case 11: return ot(e.type.render, !1);
+			case 1: return ot(e.type, !0);
+			case 31: return it("Activity");
+			case 30: return it("ViewTransition");
 			default: return "";
 		}
 	}
-	function st(e) {
+	function F(e) {
 		try {
 			var t = "", n = null;
 			do
-				t += ot(e, n), n = e, e = e.return;
+				t += st(e, n), n = e, e = e.return;
 			while (e);
 			return t;
 		} catch (e) {
@@ -3727,10 +4010,10 @@ var Et = /* @__PURE__ */ e(((e) => {
 			Ct.setStrictMode(St, e);
 		} catch {}
 	}
-	var I = Math.clz32 ? Math.clz32 : function(e) {
-		return (e >>>= 0) == 0 ? 32 : 31 - (Tt(e) / Et | 0) | 0;
-	}, Tt = Math.log, Et = Math.LN2, tn = 256, rn = 262144, an = 4194304;
-	function on(e) {
+	var Tt = Math.clz32 ? Math.clz32 : function(e) {
+		return (e >>>= 0) == 0 ? 32 : 31 - (Et(e) / I | 0) | 0;
+	}, Et = Math.log, I = Math.LN2, en = 256, tn = 262144, nn = 4194304;
+	function rn(e) {
 		var t = e & 42;
 		if (t !== 0) return t;
 		switch (e & -e) {
@@ -3768,27 +4051,27 @@ var Et = /* @__PURE__ */ e(((e) => {
 			default: return e;
 		}
 	}
-	function sn(e, t, n) {
+	function an(e, t, n) {
 		var r = e.pendingLanes;
 		if (r === 0) return 0;
 		var i = 0, a = e.suspendedLanes, o = e.pingedLanes;
 		e = e.warmLanes;
 		var s = r & 0x7ffffff;
-		return s === 0 ? (s = r & ~a) === 0 ? o === 0 ? n || (n = r & ~e) !== 0 && (i = on(n)) : i = on(o) : i = on(s) : (r = s & ~a) === 0 ? (o &= s) === 0 ? n || (n = s & ~e) !== 0 && (i = on(n)) : i = on(o) : i = on(r), i === 0 ? 0 : t !== 0 && t !== i && (t & a) === 0 && (a = i & -i, n = t & -t, a >= n || a === 32 && n & 4194048) ? t : i;
+		return s === 0 ? (s = r & ~a) === 0 ? o === 0 ? n || (n = r & ~e) !== 0 && (i = rn(n)) : i = rn(o) : i = rn(s) : (r = s & ~a) === 0 ? (o &= s) === 0 ? n || (n = s & ~e) !== 0 && (i = rn(n)) : i = rn(o) : i = rn(r), i === 0 ? 0 : t !== 0 && t !== i && (t & a) === 0 && (a = i & -i, n = t & -t, a >= n || a === 32 && n & 4194048) ? t : i;
 	}
-	function cn(e, t) {
+	function on(e, t) {
 		return (e.pendingLanes & ~(e.suspendedLanes & ~e.pingedLanes) & t) === 0;
 	}
-	function ln(e, t) {
+	function sn(e, t) {
 		t & 8 && (t |= t & 32);
 		var n = e.entangledLanes;
 		if (n !== 0) for (e = e.entanglements, n &= t; 0 < n;) {
-			var r = 31 - I(n), i = 1 << r;
+			var r = 31 - Tt(n), i = 1 << r;
 			t |= e[r], n &= ~i;
 		}
 		return t;
 	}
-	function un(e, t) {
+	function cn(e, t) {
 		switch (e) {
 			case 1:
 			case 2:
@@ -3815,23 +4098,23 @@ var Et = /* @__PURE__ */ e(((e) => {
 			default: return -1;
 		}
 	}
-	function dn() {
-		var e = an;
-		return !((an <<= 1) & 62914560) && (an = 4194304), e;
+	function ln() {
+		var e = nn;
+		return !((nn <<= 1) & 62914560) && (nn = 4194304), e;
 	}
-	function fn(e) {
+	function un(e) {
 		for (var t = [], n = 0; 31 > n; n++) t.push(e);
 		return t;
 	}
-	function pn(e, t) {
+	function dn(e, t) {
 		e.pendingLanes |= t, t !== 268435456 && (e.suspendedLanes = 0, e.pingedLanes = 0, e.warmLanes = 0);
 	}
-	function mn(e, t, n, r, i, a) {
+	function pn(e, t, n, r, i, a) {
 		var o = e.pendingLanes;
 		e.pendingLanes = n, e.suspendedLanes = 0, e.pingedLanes = 0, e.warmLanes = 0, e.expiredLanes &= n, e.entangledLanes &= n, e.errorRecoveryDisabledLanes &= n, e.shellSuspendCounter = 0;
 		var s = e.entanglements, c = e.expirationTimes, l = e.hiddenUpdates;
 		for (n = o & ~n; 0 < n;) {
-			var u = 31 - I(n), d = 1 << u;
+			var u = 31 - Tt(n), d = 1 << u;
 			s[u] = 0, c[u] = -1;
 			var f = l[u];
 			if (f !== null) for (l[u] = null, u = 0; u < f.length; u++) {
@@ -3844,13 +4127,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}
 	function hn(e, t, n) {
 		e.pendingLanes |= t, e.suspendedLanes &= ~t;
-		var r = 31 - I(t);
+		var r = 31 - Tt(t);
 		e.entangledLanes |= t, e.entanglements[r] = e.entanglements[r] | 0x40000000 | n & 261930;
 	}
 	function gn(e, t) {
 		var n = e.entangledLanes |= t;
 		for (e = e.entanglements; n;) {
-			var r = 31 - I(n), i = 1 << r;
+			var r = 31 - Tt(n), i = 1 << r;
 			i & t | e[r] & t && (e[r] |= t), n &= ~i;
 		}
 	}
@@ -4825,7 +5108,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		var r = e.alternate;
 		r !== null && (r.lanes |= n);
 		for (var i = !1, a = e.return; a !== null;) a.childLanes |= n, (r = a.alternate) !== null && (r.childLanes |= n), a.tag === 22 && ((e = a.stateNode) === null || e._visibility & 1 || (i = !0)), e = a, a = a.return;
-		return e.tag === 3 ? (a = e.stateNode, i && t !== null && (i = 31 - I(n), e = a.hiddenUpdates, (r = e[i]) === null ? e[i] = [t] : r.push(t), t.lane = n | 536870912), a) : null;
+		return e.tag === 3 ? (a = e.stateNode, i && t !== null && (i = 31 - Tt(n), e = a.hiddenUpdates, (r = e[i]) === null ? e[i] = [t] : r.push(t), t.lane = n | 536870912), a) : null;
 	}
 	function nl(e) {
 		if (50 < E2) throw E2 = 0, e4 = null, Error(a(185));
@@ -4863,13 +5146,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 		else if (typeof r == "string") s = r5(e, n, xe.current) ? 26 : e === "html" || e === "head" || e === "body" ? 27 : 5;
 		else e: switch (r) {
 			case oe: return e = al(31, n, t, i), e.elementType = oe, e.lanes = o, e;
-			case E: return ul(n.children, i, o, t);
-			case ne:
+			case D: return ul(n.children, i, o, t);
+			case te:
 				s = 8, i |= 24;
 				break;
-			case re: return e = al(12, n, t, i | 2), e.elementType = re, e.lanes = o, e;
-			case k: return e = al(13, n, t, i), e.elementType = k, e.lanes = o, e;
-			case A: return e = al(19, n, t, i), e.elementType = A, e.lanes = o, e;
+			case O: return e = al(12, n, t, i | 2), e.elementType = O, e.lanes = o, e;
+			case j: return e = al(13, n, t, i), e.elementType = j, e.lanes = o, e;
+			case re: return e = al(19, n, t, i), e.elementType = re, e.lanes = o, e;
 			case se:
 			case le: return e = i | 32, e = al(30, n, t, e), e.elementType = le, e.lanes = o, e.stateNode = {
 				autoName: null,
@@ -4879,19 +5162,19 @@ var Et = /* @__PURE__ */ e(((e) => {
 			}, e;
 			default:
 				if (typeof r == "object" && r) switch (r.$$typeof) {
-					case O:
+					case A:
 						s = 10;
 						break e;
-					case D:
+					case k:
 						s = 9;
 						break e;
-					case ie:
+					case ne:
 						s = 11;
 						break e;
-					case ae:
+					case ie:
 						s = 14;
 						break e;
-					case j:
+					case ae:
 						s = 16, r = null;
 						break e;
 				}
@@ -4923,13 +5206,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 			return n === void 0 ? (t = {
 				value: e,
 				source: t,
-				stack: st(t)
+				stack: F(t)
 			}, ml.set(e, t), t) : n;
 		}
 		return {
 			value: e,
 			source: t,
-			stack: st(t)
+			stack: F(t)
 		};
 	}
 	var gl = [], _l = 0, vl = null, yl = 0, bl = [], xl = 0, Sl = null, Cl = 1, wl = "";
@@ -4940,12 +5223,12 @@ var Et = /* @__PURE__ */ e(((e) => {
 		bl[xl++] = Cl, bl[xl++] = wl, bl[xl++] = Sl, Sl = e;
 		var r = Cl;
 		e = wl;
-		var i = 32 - I(r) - 1;
+		var i = 32 - Tt(r) - 1;
 		r &= ~(1 << i), n += 1;
-		var a = 32 - I(t) + i;
+		var a = 32 - Tt(t) + i;
 		if (30 < a) {
 			var o = i - i % 5;
-			a = (r & (1 << o) - 1).toString(32), r >>= o, i -= o, Cl = 1 << 32 - I(t) + i | n << i | r, wl = a + e;
+			a = (r & (1 << o) - 1).toString(32), r >>= o, i -= o, Cl = 1 << 32 - Tt(t) + i | n << i | r, wl = a + e;
 		} else Cl = 1 << a | n << i | r, wl = e;
 	}
 	function eu(e) {
@@ -5098,7 +5381,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 					var c = i.type;
 					ms(i.pendingProps.value, s.value) || (e === null ? e = [c] : e.push(c));
 				}
-			} else if (i === Ce.current) {
+			} else if (i === we.current) {
 				if ((s = i.alternate) === null) throw Error(a(387));
 				s.memoizedState.memoizedState !== i.memoizedState.memoizedState && (e === null ? e = [_5] : e.push(_5));
 			}
@@ -5150,7 +5433,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 			});
 		};
 	}, td = t.unstable_scheduleCallback, nd = t.unstable_NormalPriority, rd = {
-		$$typeof: O,
+		$$typeof: A,
 		Consumer: null,
 		Provider: null,
 		_currentValue: null,
@@ -5334,7 +5617,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 		function l(e, t, n, r) {
 			var a = n.type;
-			return a === E ? (e = d(e, t, n.props.children, r, n.key), sf(e, n), e) : t !== null && (t.elementType === a || typeof a == "object" && a && a.$$typeof === j && Ed(a) === t.type) ? (t = i(t, n.props), sf(t, n), t.return = e, t) : (t = ll(n.type, n.key, n.props, null, e.mode, r), sf(t, n), t.return = e, t);
+			return a === D ? (e = d(e, t, n.props.children, r, n.key), sf(e, n), e) : t !== null && (t.elementType === a || typeof a == "object" && a && a.$$typeof === ae && Ed(a) === t.type) ? (t = i(t, n.props), sf(t, n), t.return = e, t) : (t = ll(n.type, n.key, n.props, null, e.mode, r), sf(t, n), t.return = e, t);
 		}
 		function u(e, t, n, r) {
 			return t === null || t.tag !== 4 || t.stateNode.containerInfo !== n.containerInfo || t.stateNode.implementation !== n.implementation ? (t = pl(n, e.mode, r), t.return = e, t) : (t = i(t, n.children || []), t.return = e, t);
@@ -5346,13 +5629,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 			if (typeof t == "string" && t !== "" || typeof t == "number" || typeof t == "bigint") return t = dl("" + t, e.mode, n), t.return = e, t;
 			if (typeof t == "object" && t) {
 				switch (t.$$typeof) {
-					case ee: return n = ll(t.type, t.key, t.props, null, e.mode, n), sf(n, t), n.return = e, n;
-					case te: return t = pl(t, e.mode, n), t.return = e, t;
-					case j: return t = Ed(t), f(e, t, n);
+					case E: return n = ll(t.type, t.key, t.props, null, e.mode, n), sf(n, t), n.return = e, n;
+					case ee: return t = pl(t, e.mode, n), t.return = e, t;
+					case ae: return t = Ed(t), f(e, t, n);
 				}
 				if (he(t) || fe(t)) return t = ul(t, e.mode, n, null), t.return = e, t;
 				if (typeof t.then == "function") return f(e, of(t), n);
-				if (t.$$typeof === O) return f(e, Tu(e, t), n);
+				if (t.$$typeof === A) return f(e, Tu(e, t), n);
 				cf(e, t);
 			}
 			return null;
@@ -5362,13 +5645,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 			if (typeof n == "string" && n !== "" || typeof n == "number" || typeof n == "bigint") return i === null ? c(e, t, "" + n, r) : null;
 			if (typeof n == "object" && n) {
 				switch (n.$$typeof) {
-					case ee: return n.key === i ? l(e, t, n, r) : null;
-					case te: return n.key === i ? u(e, t, n, r) : null;
-					case j: return n = Ed(n), p(e, t, n, r);
+					case E: return n.key === i ? l(e, t, n, r) : null;
+					case ee: return n.key === i ? u(e, t, n, r) : null;
+					case ae: return n = Ed(n), p(e, t, n, r);
 				}
 				if (he(n) || fe(n)) return i === null ? d(e, t, n, r, null) : null;
 				if (typeof n.then == "function") return p(e, t, of(n), r);
-				if (n.$$typeof === O) return p(e, t, Tu(e, n), r);
+				if (n.$$typeof === A) return p(e, t, Tu(e, n), r);
 				cf(e, n);
 			}
 			return null;
@@ -5377,13 +5660,13 @@ var Et = /* @__PURE__ */ e(((e) => {
 			if (typeof r == "string" && r !== "" || typeof r == "number" || typeof r == "bigint") return e = e.get(n) || null, c(t, e, "" + r, i);
 			if (typeof r == "object" && r) {
 				switch (r.$$typeof) {
-					case ee: return e = e.get(r.key === null ? n : r.key) || null, l(t, e, r, i);
-					case te: return e = e.get(r.key === null ? n : r.key) || null, u(t, e, r, i);
-					case j: return r = Ed(r), m(e, t, n, r, i);
+					case E: return e = e.get(r.key === null ? n : r.key) || null, l(t, e, r, i);
+					case ee: return e = e.get(r.key === null ? n : r.key) || null, u(t, e, r, i);
+					case ae: return r = Ed(r), m(e, t, n, r, i);
 				}
 				if (he(r) || fe(r)) return e = e.get(n) || null, d(t, e, r, i, null);
 				if (typeof r.then == "function") return m(e, t, n, of(r), i);
-				if (r.$$typeof === O) return m(e, t, n, Tu(t, r), i);
+				if (r.$$typeof === A) return m(e, t, n, Tu(t, r), i);
 				cf(t, r);
 			}
 			return null;
@@ -5430,18 +5713,18 @@ var Et = /* @__PURE__ */ e(((e) => {
 			}), z && Tl(i, g), u;
 		}
 		function _(e, r, o, c) {
-			if (typeof o == "object" && o && o.type === E && o.key === null && o.props.ref === void 0 && (o = o.props.children), typeof o == "object" && o) {
+			if (typeof o == "object" && o && o.type === D && o.key === null && o.props.ref === void 0 && (o = o.props.children), typeof o == "object" && o) {
 				switch (o.$$typeof) {
-					case ee:
+					case E:
 						e: {
 							for (var l = o.key; r !== null;) {
 								if (r.key === l) {
-									if ((l = o.type) === E) {
+									if ((l = o.type) === D) {
 										if (r.tag === 7) {
 											n(e, r.sibling), c = i(r, o.props.children), sf(c, o), c.return = e, e = c;
 											break e;
 										}
-									} else if (r.elementType === l || typeof l == "object" && l && l.$$typeof === j && Ed(l) === r.type) {
+									} else if (r.elementType === l || typeof l == "object" && l && l.$$typeof === ae && Ed(l) === r.type) {
 										n(e, r.sibling), c = i(r, o.props), sf(c, o), c.return = e, e = c;
 										break e;
 									}
@@ -5450,10 +5733,10 @@ var Et = /* @__PURE__ */ e(((e) => {
 								}
 								t(e, r), r = r.sibling;
 							}
-							o.type === E ? (c = ul(o.props.children, e.mode, c, o.key), sf(c, o), c.return = e, e = c) : (c = ll(o.type, o.key, o.props, null, e.mode, c), sf(c, o), c.return = e, e = c);
+							o.type === D ? (c = ul(o.props.children, e.mode, c, o.key), sf(c, o), c.return = e, e = c) : (c = ll(o.type, o.key, o.props, null, e.mode, c), sf(c, o), c.return = e, e = c);
 						}
 						return s(e);
-					case te:
+					case ee:
 						e: {
 							for (l = o.key; r !== null;) {
 								if (r.key === l) {
@@ -5469,7 +5752,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 							c = pl(o, e.mode, c), c.return = e, e = c;
 						}
 						return s(e);
-					case j: return o = Ed(o), _(e, r, o, c);
+					case ae: return o = Ed(o), _(e, r, o, c);
 				}
 				if (he(o)) return h(e, r, o, c);
 				if (fe(o)) {
@@ -5477,7 +5760,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 					return o = l.call(o), g(e, r, o, c);
 				}
 				if (typeof o.then == "function") return _(e, r, of(o), c);
-				if (o.$$typeof === O) return _(e, r, Tu(e, o), c);
+				if (o.$$typeof === A) return _(e, r, Tu(e, o), c);
 				cf(e, o);
 			}
 			return typeof o == "string" && o !== "" || typeof o == "number" || typeof o == "bigint" ? (o = "" + o, r !== null && r.tag === 6 ? (n(e, r.sibling), c = i(r, o), c.return = e, e = c) : (n(e, r), c = dl(o, e.mode, c), c.return = e, e = c), s(e)) : n(e, r);
@@ -5794,7 +6077,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		if (typeof e == "object" && e) {
 			if (typeof e.then == "function") return sm(e);
 			if (e.$$typeof === ue) return;
-			if (e.$$typeof === O) return wu(e);
+			if (e.$$typeof === A) return wu(e);
 		}
 		throw Error(a(438, String(e)));
 	}
@@ -6457,7 +6740,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 			var e = im(), t = K.identifierPrefix;
 			if (z) {
 				var n = wl, r = Cl;
-				n = (r & ~(1 << 32 - I(r) - 1)).toString(32) + n, t = "_" + t + "R_" + n, n = vp++, 0 < n && (t += "H" + n.toString(32)), t += "_";
+				n = (r & ~(1 << 32 - Tt(r) - 1)).toString(32) + n, t = "_" + t + "R_" + n, n = vp++, 0 < n && (t += "H" + n.toString(32)), t += "_";
 			} else n = xp++, t = "_" + t + "r_" + n.toString(32) + "_";
 			return e.memoizedState = t;
 		},
@@ -7026,14 +7309,14 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function u1(e, t, n) {
 		switch (t.tag) {
 			case 3:
-				we(t, t.stateNode.containerInfo), _u(t, rd, e.memoizedState.cache), du();
+				Te(t, t.stateNode.containerInfo), _u(t, rd, e.memoizedState.cache), du();
 				break;
 			case 27:
 			case 5:
-				Ee(t);
+				et(t);
 				break;
 			case 4:
-				we(t, t.stateNode.containerInfo);
+				Te(t, t.stateNode.containerInfo);
 				break;
 			case 10:
 				_u(t, t.type, t.memoizedProps.value);
@@ -7080,15 +7363,15 @@ var Et = /* @__PURE__ */ e(((e) => {
 					else {
 						if (e != null) {
 							var i = e.$$typeof;
-							if (i === ie) {
+							if (i === ne) {
 								t.tag = 11, t = s_(null, t, e, r, n);
 								break e;
 							}
-							if (i === ae) {
+							if (i === ie) {
 								t.tag = 14, t = c_(null, t, e, r, n);
 								break e;
 							}
-							if (i === O) {
+							if (i === A) {
 								t.tag = 10, t.type = e, t = s1(null, t, n);
 								break e;
 							}
@@ -7101,7 +7384,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 			case 1: return r = t.type, i = xg(r, t.pendingProps), y_(e, t, r, i, n);
 			case 3:
 				e: {
-					if (we(t, t.stateNode.containerInfo), e === null) throw Error(a(387));
+					if (Te(t, t.stateNode.containerInfo), e === null) throw Error(a(387));
 					r = t.pendingProps;
 					var o = t.memoizedState;
 					i = o.element, mf(e, t), xf(t, r, null, n);
@@ -7130,12 +7413,12 @@ var Et = /* @__PURE__ */ e(((e) => {
 					t = t.child;
 				}
 				return t;
-			case 26: return g_(e, t), e === null ? (n = gx(t.type, null, t.pendingProps, null)) ? t.memoizedState = n : z || (t.stateNode = ob(t.type, t.pendingProps, Se.current, t)) : t.memoizedState = gx(t.type, e.memoizedProps, t.pendingProps, e.memoizedState), null;
-			case 27: return Ee(t), e === null && z && (r = t.stateNode = sx(t.type, t.pendingProps, Se.current), ru = t, au = !0, i = R, hb(t.type) ? (rx = i, R = nx(r.firstChild)) : R = i), o_(e, t, t.pendingProps.children, n), g_(e, t), e === null && (t.flags |= 4194304), t.child;
-			case 5: return e === null && z && ((i = r = R) && ((r = C8(r, t.type, t.pendingProps, au)) === null ? i = !1 : (t.stateNode = r, ru = t, R = nx(r.firstChild), au = !1, i = !0)), i || su(t)), Ee(t), i = t.type, o = t.pendingProps, s = e === null ? null : e.memoizedProps, r = o.children, sb(i, o) ? r = null : s !== null && sb(i, s) && (t.flags |= 32), t.memoizedState !== null && (i = wp(e, t, em, null, null, n), _5._currentValue = i), g_(e, t), o_(e, t, r, n), t.child;
+			case 26: return g_(e, t), e === null ? (n = gx(t.type, null, t.pendingProps, null)) ? t.memoizedState = n : z || (t.stateNode = ob(t.type, t.pendingProps, Ce.current, t)) : t.memoizedState = gx(t.type, e.memoizedProps, t.pendingProps, e.memoizedState), null;
+			case 27: return et(t), e === null && z && (r = t.stateNode = sx(t.type, t.pendingProps, Ce.current), ru = t, au = !0, i = R, hb(t.type) ? (rx = i, R = nx(r.firstChild)) : R = i), o_(e, t, t.pendingProps.children, n), g_(e, t), e === null && (t.flags |= 4194304), t.child;
+			case 5: return e === null && z && ((i = r = R) && ((r = C8(r, t.type, t.pendingProps, au)) === null ? i = !1 : (t.stateNode = r, ru = t, R = nx(r.firstChild), au = !1, i = !0)), i || su(t)), et(t), i = t.type, o = t.pendingProps, s = e === null ? null : e.memoizedProps, r = o.children, sb(i, o) ? r = null : s !== null && sb(i, s) && (t.flags |= 32), t.memoizedState !== null && (i = wp(e, t, em, null, null, n), _5._currentValue = i), g_(e, t), o_(e, t, r, n), t.child;
 			case 6: return e === null && z && ((e = n = R) && ((n = w8(n, t.pendingProps, au)) === null ? e = !1 : (t.stateNode = n, ru = t, R = null, e = !0)), e || su(t)), null;
 			case 13: return w_(e, t, n);
-			case 4: return we(t, t.stateNode.containerInfo), r = t.pendingProps, e === null ? t.child = uf(t, null, r, n) : o_(e, t, r, n), t.child;
+			case 4: return Te(t, t.stateNode.containerInfo), r = t.pendingProps, e === null ? t.child = uf(t, null, r, n) : o_(e, t, r, n), t.child;
 			case 11: return s_(e, t, t.type, t.pendingProps, n);
 			case 7: return r = t.pendingProps, g_(e, t), o_(e, t, r, n), t.child;
 			case 8:
@@ -7185,7 +7468,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 	}
 	function h1(e, t) {
-		t !== null && (e.flags |= 4), e.flags & 16384 && (t = e.tag === 22 ? 536870912 : dn(), e.lanes |= t, c2 |= t);
+		t !== null && (e.flags |= 4), e.flags & 16384 && (t = e.tag === 22 ? 536870912 : ln(), e.lanes |= t, c2 |= t);
 	}
 	function g1(e, t) {
 		if (!z) switch (e.tailMode) {
@@ -7218,12 +7501,12 @@ var Et = /* @__PURE__ */ e(((e) => {
 			case 9:
 			case 14:
 			case 1: return H(t), null;
-			case 3: return n = t.stateNode, r = null, e !== null && (r = e.memoizedState.cache), t.memoizedState.cache !== r && (t.flags |= 2048), vu(rd), Te(), n.pendingContext && (n.context = n.pendingContext, n.pendingContext = null), (e === null || e.child === null) && (uu(t) ? f1(t) : e === null || e.memoizedState.isDehydrated && !(t.flags & 256) || (t.flags |= 1024, fu())), H(t), null;
+			case 3: return n = t.stateNode, r = null, e !== null && (r = e.memoizedState.cache), t.memoizedState.cache !== r && (t.flags |= 2048), vu(rd), Ee(), n.pendingContext && (n.context = n.pendingContext, n.pendingContext = null), (e === null || e.child === null) && (uu(t) ? f1(t) : e === null || e.memoizedState.isDehydrated && !(t.flags & 256) || (t.flags |= 1024, fu())), H(t), null;
 			case 26:
 				var i = t.type, o = t.memoizedState;
 				return e === null ? (f1(t), o === null ? (H(t), p1(t, i, null, r, n)) : (H(t), m1(t, o))) : o ? o === e.memoizedState ? (H(t), t.flags &= -16777217) : (f1(t), H(t), m1(t, o)) : ((e = e.memoizedProps) !== r && f1(t), H(t), p1(t, i, e, r, n)), null;
 			case 27:
-				if (et(t), n = Se.current, i = t.type, e !== null && t.stateNode != null) e.memoizedProps !== r && f1(t);
+				if (tt(t), n = Ce.current, i = t.type, e !== null && t.stateNode != null) e.memoizedProps !== r && f1(t);
 				else {
 					if (!r) {
 						if (t.stateNode === null) throw Error(a(166));
@@ -7233,7 +7516,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 				}
 				return H(t), t.subtreeFlags &= -33554433, null;
 			case 5:
-				if (et(t), i = t.type, e !== null && t.stateNode != null) e.memoizedProps !== r && f1(t);
+				if (tt(t), i = t.type, e !== null && t.stateNode != null) e.memoizedProps !== r && f1(t);
 				else {
 					if (!r) {
 						if (t.stateNode === null) throw Error(a(166));
@@ -7241,7 +7524,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 					}
 					if (o = xe.current, uu(t)) cu(t, o);
 					else {
-						var s = rb(Se.current);
+						var s = rb(Ce.current);
 						switch (o) {
 							case 1:
 								o = s.createElementNS("http://www.w3.org/2000/svg", i);
@@ -7299,7 +7582,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 				if (e && t.stateNode != null) e.memoizedProps !== r && f1(t);
 				else {
 					if (typeof r != "string" && t.stateNode === null) throw Error(a(166));
-					if (e = Se.current, uu(t)) {
+					if (e = Ce.current, uu(t)) {
 						if (e = t.stateNode, n = t.memoizedProps, r = null, (i = ru) !== null) switch (i.tag) {
 							case 27:
 							case 5: r = i.memoizedProps;
@@ -7335,7 +7618,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 					if (!i) return t.flags & 256 ? (cp(t), t) : (cp(t), null);
 				}
 				return cp(t), t.flags & 128 ? (t.lanes = n, t) : (n = r !== null, e = e !== null && e.memoizedState !== null, n && (r = t.child, i = null, r.alternate !== null && r.alternate.memoizedState !== null && r.alternate.memoizedState.cachePool !== null && (i = r.alternate.memoizedState.cachePool.pool), o = null, r.memoizedState !== null && r.memoizedState.cachePool !== null && (o = r.memoizedState.cachePool.pool), o !== i && (r.flags |= 2048)), n !== e && n && (t.child.flags |= 8192), h1(t, t.updateQueue), H(t), null);
-			case 4: return Te(), e === null && d6(t.stateNode.containerInfo), t.flags |= 67108864, H(t), null;
+			case 4: return Ee(), e === null && d6(t.stateNode.containerInfo), t.flags |= 67108864, H(t), null;
 			case 10: return vu(t.type), H(t), null;
 			case 19:
 				if (dp(t), (r = t.memoizedState) === null) return H(t), null;
@@ -7385,10 +7668,10 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function v1(e, t) {
 		switch (tu(t), t.tag) {
 			case 1: return (e = t.flags) & 65536 ? (t.flags = e & -65537 | 128, t) : null;
-			case 3: return vu(rd), Te(), (e = t.flags) & 65536 && !(e & 128) ? (t.flags = e & -65537 | 128, t) : null;
+			case 3: return vu(rd), Ee(), (e = t.flags) & 65536 && !(e & 128) ? (t.flags = e & -65537 | 128, t) : null;
 			case 26:
 			case 27:
-			case 5: return et(t), null;
+			case 5: return tt(t), null;
 			case 31:
 				if (t.memoizedState !== null) {
 					if (cp(t), t.alternate === null) throw Error(a(340));
@@ -7402,7 +7685,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 				}
 				return (e = t.flags) & 65536 ? (t.flags = e & -65537 | 128, t) : null;
 			case 19: return dp(t), (e = t.flags) & 65536 ? (t.flags = e & -65537 | 128, (e = t.memoizedState) !== null && (e.rendering = null, e.tail = null), t.flags |= 4, t) : null;
-			case 4: return Te(), null;
+			case 4: return Ee(), null;
 			case 10: return vu(t.type), null;
 			case 22:
 			case 23: return cp(t), tp(), e !== null && be(gd), (e = t.flags) & 65536 ? (t.flags = e & -65537 | 128, t) : null;
@@ -7413,15 +7696,15 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function y1(e, t) {
 		switch (tu(t), t.tag) {
 			case 3:
-				vu(rd), Te();
+				vu(rd), Ee();
 				break;
 			case 26:
 			case 27:
 			case 5:
-				et(t);
+				tt(t);
 				break;
 			case 4:
-				Te();
+				Ee();
 				break;
 			case 31:
 				t.memoizedState !== null && cp(t);
@@ -8704,8 +8987,8 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function n4() {
 		if (s2 === 0) {
 			if (!(J & 536870912) || z) {
-				var e = rn;
-				!((rn <<= 1) & 3932160) && (rn = 262144), s2 = e;
+				var e = tn;
+				!((tn <<= 1) & 3932160) && (tn = 262144), s2 = e;
 			} else s2 = 536870912;
 		}
 		return (e = np.current) !== null && (e.flags |= 32), s2;
@@ -8717,11 +9000,11 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 	}
 	function i4(e, t, n) {
-		(e === K && (Y === 2 || Y === 9) || e.cancelPendingCommit !== null) && (d4(e, 0), c4(e, J, s2, !1)), pn(e, n), G & 2 && e === K || (e === K && (!(G & 2) && (a2 |= n), r2 === 4 && c4(e, J, s2, !1)), x3(e));
+		(e === K && (Y === 2 || Y === 9) || e.cancelPendingCommit !== null) && (d4(e, 0), c4(e, J, s2, !1)), dn(e, n), G & 2 && e === K || (e === K && (!(G & 2) && (a2 |= n), r2 === 4 && c4(e, J, s2, !1)), x3(e));
 	}
 	function a4(e, t, n) {
 		if (G & 6) throw Error(a(327));
-		var r = !n && !(t & 127) && (t & e.expiredLanes) === 0 || cn(e, t), i = r ? y4(e, t) : _4(e, t, !0), o = r;
+		var r = !n && !(t & 127) && (t & e.expiredLanes) === 0 || on(e, t), i = r ? y4(e, t) : _4(e, t, !0), o = r;
 		do {
 			if (i === 0) {
 				e2 && !r && c4(e, t, 0, !1);
@@ -8770,7 +9053,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 						default: throw Error(a(329));
 					}
 					if ((t & 62914560) === t && (i = f2 + 300 - pt(), 10 < i)) {
-						if (c4(r, t, s2, !Ey), sn(r, 0, !0) !== 0) break e;
+						if (c4(r, t, s2, !Ey), an(r, 0, !0) !== 0) break e;
 						y2 = t, r.timeoutHandle = lb(o4.bind(null, r, n, u2, h2, d2, t, s2, a2, c2, Ey, o, "Throttled", -0, 0), i);
 						break e;
 					}
@@ -8820,9 +9103,9 @@ var Et = /* @__PURE__ */ e(((e) => {
 		return !0;
 	}
 	function c4(e, t, n, r) {
-		t = ln(e, t), t &= ~o2, t &= ~a2, e.suspendedLanes |= t, e.pingedLanes &= ~t, r && (e.warmLanes |= t), r = e.expirationTimes;
+		t = sn(e, t), t &= ~o2, t &= ~a2, e.suspendedLanes |= t, e.pingedLanes &= ~t, r && (e.warmLanes |= t), r = e.expirationTimes;
 		for (var i = t; 0 < i;) {
-			var a = 31 - I(i), o = 1 << a;
+			var a = 31 - Tt(i), o = 1 << a;
 			r[a] = -1, i &= ~o;
 		}
 		n !== 0 && hn(e, n, t);
@@ -8840,7 +9123,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}
 	function d4(e, t) {
 		var n = e.timeoutHandle;
-		return n !== -1 && (e.timeoutHandle = -1, ub(n)), (n = e.cancelPendingCommit) !== null && (e.cancelPendingCommit = null, n()), y2 = 0, u4(), K = e, q = n = sl(e.current, null), J = t, Y = 0, Ty = null, Ey = !1, e2 = cn(e, t), t2 = !1, c2 = s2 = o2 = a2 = i2 = r2 = 0, u2 = l2 = null, d2 = !1, n2 = ln(e, t), wc(), n;
+		return n !== -1 && (e.timeoutHandle = -1, ub(n)), (n = e.cancelPendingCommit) !== null && (e.cancelPendingCommit = null, n()), y2 = 0, u4(), K = e, q = n = sl(e.current, null), J = t, Y = 0, Ty = null, Ey = !1, e2 = on(e, t), t2 = !1, c2 = s2 = o2 = a2 = i2 = r2 = 0, u2 = l2 = null, d2 = !1, n2 = sn(e, t), wc(), n;
 	}
 	function f4(e, t) {
 		B = null, M.H = pg, t === bd || t === Sd ? (t = tf(), Y = 3) : t === xd ? (t = tf(), Y = 4) : Y = t === i_ ? 8 : typeof t == "object" && t && typeof t.then == "function" ? 6 : 1, Ty = t, q === null && (r2 = 1, Tg(e, hl(t, e.current)));
@@ -8903,7 +9186,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		var n = G;
 		G |= 2;
 		var r = m4(), i = h4();
-		K !== e || J !== t ? (h2 = null, m2 = pt() + 500, d4(e, t)) : e2 = cn(e, t);
+		K !== e || J !== t ? (h2 = null, m2 = pt() + 500, d4(e, t)) : e2 = on(e, t);
 		e: do
 			try {
 				if (Y !== 0 && q !== null) {
@@ -9058,7 +9341,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}
 	function e3(e, t, n, r, i, a, o) {
 		var s = t.lanes | t.childLanes;
-		if (b2 = s, s |= Cc, mn(e, n, s, r, i, a), w2 = null, (n & 335544064) === n ? (T2 = function(e) {
+		if (b2 = s, s |= Cc, pn(e, n, s, r, i, a), w2 = null, (n & 335544064) === n ? (T2 = function(e) {
 			var t = e.transitionTypes;
 			return e.transitionTypes = null, t;
 		}(e), r = 10262) : (T2 = null, r = 10256), (t.subtreeFlags & r) !== 0 || (t.flags & r) !== 0 ? (e.callbackNode = null, e.callbackPriority = 0, function(e, t) {
@@ -9197,7 +9480,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 	}
 	function l3(e, t, n) {
-		t = hl(n, t), t = e_(e.stateNode, t, 2), (e = gf(e, t, 2)) !== null && (pn(e, 2), x3(e));
+		t = hl(n, t), t = e_(e.stateNode, t, 2), (e = gf(e, t, 2)) !== null && (dn(e, 2), x3(e));
 	}
 	function Z(e, t, n) {
 		if (e.tag === 3) l3(e, e, n);
@@ -9209,7 +9492,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 			if (t.tag === 1) {
 				var r = t.stateNode;
 				if (typeof t.type.getDerivedStateFromError == "function" || typeof r.componentDidCatch == "function" && (g2 === null || !g2.has(r))) {
-					e = hl(n, e), n = t_(2), (r = gf(t, n, 2)) !== null && (n_(n, r, t, e), pn(r, 2), x3(r));
+					e = hl(n, e), n = t_(2), (r = gf(t, n, 2)) !== null && (n_(n, r, t, e), dn(r, 2), x3(r));
 					break;
 				}
 			}
@@ -9230,7 +9513,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		r !== null && r.delete(t), e.pingedLanes |= e.suspendedLanes & n, e.warmLanes &= ~n, K === e && (J & n) === n && (r2 === 4 || r2 === 3 && (J & 62914560) === J && 300 > pt() - f2 ? G & 2 ? o2 |= n : d4(e, 0) : o2 |= n, c2 === J && (c2 = 0)), x3(e);
 	}
 	function f3(e, t) {
-		t === 0 && (t = dn()), (e = el(e, t)) !== null && (pn(e, t), x3(e));
+		t === 0 && (t = ln()), (e = el(e, t)) !== null && (dn(e, t), x3(e));
 	}
 	function p3(e) {
 		var t = e.memoizedState, n = 0;
@@ -9271,10 +9554,10 @@ var Et = /* @__PURE__ */ e(((e) => {
 							if (i === 0) var a = 0;
 							else {
 								var o = r.suspendedLanes, s = r.pingedLanes;
-								a = (1 << 31 - I(42 | e) + 1) - 1, a &= i & ~(o & ~s), a = a & 0xc000095 ? a & 0xc000095 | 1 : a ? a | 2 : 0;
+								a = (1 << 31 - Tt(42 | e) + 1) - 1, a &= i & ~(o & ~s), a = a & 0xc000095 ? a & 0xc000095 | 1 : a ? a | 2 : 0;
 							}
 							a !== 0 && (n = !0, e6(r, a));
-						} else a = J, !((a = sn(r, r === K ? a : 0, r.cancelPendingCommit !== null || r.timeoutHandle !== -1)) & 3) || cn(r, a) || (n = !0, e6(r, a));
+						} else a = J, !((a = an(r, r === K ? a : 0, r.cancelPendingCommit !== null || r.timeoutHandle !== -1)) & 3) || on(r, a) || (n = !0, e6(r, a));
 					}
 					r = r.next;
 				}
@@ -9300,11 +9583,11 @@ var Et = /* @__PURE__ */ e(((e) => {
 	}
 	function T3(e, t) {
 		for (var n = e.suspendedLanes, r = e.pingedLanes, i = e.expirationTimes, a = e.pendingLanes & -62914561; 0 < a;) {
-			var o = 31 - I(a), s = 1 << o, c = i[o];
-			c === -1 ? ((s & n) === 0 || (s & r) !== 0) && (i[o] = un(s, t)) : c <= t && (e.expiredLanes |= s), a &= ~s;
+			var o = 31 - Tt(a), s = 1 << o, c = i[o];
+			c === -1 ? ((s & n) === 0 || (s & r) !== 0) && (i[o] = cn(s, t)) : c <= t && (e.expiredLanes |= s), a &= ~s;
 		}
-		if (t = K, n = J, n = sn(e, e === t ? n : 0, e.cancelPendingCommit !== null || e.timeoutHandle !== -1), r = e.callbackNode, n === 0 || e === t && (Y === 2 || Y === 9) || e.cancelPendingCommit !== null) return r !== null && r !== null && ut(r), e.callbackNode = null, e.callbackPriority = 0;
-		if (!(n & 3) || cn(e, n)) {
+		if (t = K, n = J, n = an(e, e === t ? n : 0, e.cancelPendingCommit !== null || e.timeoutHandle !== -1), r = e.callbackNode, n === 0 || e === t && (Y === 2 || Y === 9) || e.cancelPendingCommit !== null) return r !== null && r !== null && ut(r), e.callbackNode = null, e.callbackPriority = 0;
+		if (!(n & 3) || on(e, n)) {
 			if ((t = n & -n) === e.callbackPriority) return t;
 			switch (r !== null && ut(r), yn(n)) {
 				case 2:
@@ -9328,7 +9611,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		var n = e.callbackNode;
 		if (s3() && e.callbackNode !== n) return null;
 		var r = J;
-		return (r = sn(e, e === K ? r : 0, e.cancelPendingCommit !== null || e.timeoutHandle !== -1)) === 0 ? null : (a4(e, r, t), T3(e, pt()), e.callbackNode != null && e.callbackNode === n ? E3.bind(null, e) : null);
+		return (r = an(e, e === K ? r : 0, e.cancelPendingCommit !== null || e.timeoutHandle !== -1)) === 0 ? null : (a4(e, r, t), T3(e, pt()), e.callbackNode != null && e.callbackNode === n ? E3.bind(null, e) : null);
 	}
 	function e6(e, t) {
 		if (s3()) return null;
@@ -9337,7 +9620,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 	function t6() {
 		if (b3 === 0) {
 			var e = ud;
-			e === 0 && (e = tn, !((tn <<= 1) & 261888) && (tn = 256)), b3 = e;
+			e === 0 && (e = en, !((en <<= 1) & 261888) && (en = 256)), b3 = e;
 		}
 		return b3;
 	}
@@ -10991,7 +11274,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 	}
 	function gx(e, t, n, r) {
-		var i = (i = Se.current) ? fx(i) : null;
+		var i = (i = Ce.current) ? fx(i) : null;
 		if (!i) throw Error(a(446));
 		switch (e) {
 			case "meta":
@@ -11241,7 +11524,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		}
 	}
 	var _5 = {
-		$$typeof: O,
+		$$typeof: A,
 		Provider: null,
 		Consumer: null,
 		_currentValue: ge,
@@ -11249,7 +11532,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		_threadCount: 0
 	};
 	function v5(e, t, n, r, i, a, o, s, c) {
-		this.tag = 1, this.containerInfo = e, this.pingCache = this.current = this.pendingChildren = null, this.timeoutHandle = -1, this.callbackNode = this.next = this.pendingContext = this.context = this.cancelPendingCommit = null, this.callbackPriority = 0, this.expirationTimes = fn(-1), this.entangledLanes = this.shellSuspendCounter = this.errorRecoveryDisabledLanes = this.expiredLanes = this.warmLanes = this.pingedLanes = this.suspendedLanes = this.pendingLanes = 0, this.entanglements = fn(0), this.hiddenUpdates = fn(null), this.identifierPrefix = r, this.onUncaughtError = i, this.onCaughtError = a, this.onRecoverableError = o, this.pooledCache = null, this.pooledCacheLanes = 0, this.formState = c, this.transitionTypes = null, this.incompleteTransitions = /* @__PURE__ */ new Map();
+		this.tag = 1, this.containerInfo = e, this.pingCache = this.current = this.pendingChildren = null, this.timeoutHandle = -1, this.callbackNode = this.next = this.pendingContext = this.context = this.cancelPendingCommit = null, this.callbackPriority = 0, this.expirationTimes = un(-1), this.entangledLanes = this.shellSuspendCounter = this.errorRecoveryDisabledLanes = this.expiredLanes = this.warmLanes = this.pingedLanes = this.suspendedLanes = this.pendingLanes = 0, this.entanglements = un(0), this.hiddenUpdates = un(null), this.identifierPrefix = r, this.onUncaughtError = i, this.onCaughtError = a, this.onRecoverableError = o, this.pooledCache = null, this.pooledCacheLanes = 0, this.formState = c, this.transitionTypes = null, this.incompleteTransitions = /* @__PURE__ */ new Map();
 	}
 	function y5(e, t, n, r, i, a, o, s, c, l, u, d) {
 		return e = new v5(e, t, n, o, c, l, u, d, s), t = 1, !0 === a && (t |= 24), a = al(3, null, null, t), e.current = a, a.stateNode = e, t = id(), t.refCount++, e.pooledCache = t, t.refCount++, a.memoizedState = {
@@ -11318,11 +11601,11 @@ var Et = /* @__PURE__ */ e(((e) => {
 					if (a !== null) switch (a.tag) {
 						case 3:
 							if ((a = a.stateNode).current.memoizedState.isDehydrated) {
-								var o = on(a.pendingLanes);
+								var o = rn(a.pendingLanes);
 								if (o !== 0) {
 									var s = a;
 									for (s.pendingLanes |= 2, s.entangledLanes |= 2; o;) {
-										var c = 1 << 31 - I(o);
+										var c = 1 << 31 - Tt(o);
 										s.entanglements[1] |= c, o &= ~c;
 									}
 									x3(a), !(G & 6) && (m2 = pt() + 500, S3(0, !1));
@@ -11671,7 +11954,7 @@ var Et = /* @__PURE__ */ e(((e) => {
 		var n = !1, r = "", i = Sg, o = Cg, s = wg;
 		return t != null && (!0 === t.unstable_strictMode && (n = !0), t.identifierPrefix !== void 0 && (r = t.identifierPrefix), t.onUncaughtError !== void 0 && (i = t.onUncaughtError), t.onCaughtError !== void 0 && (o = t.onCaughtError), t.onRecoverableError !== void 0 && (s = t.onRecoverableError)), t = y5(e, 1, !1, null, null, n, r, null, i, o, s, T7), e[Tn] = t.current, d6(e), new E7(t);
 	};
-})), an = (/* @__PURE__ */ e(((e, t) => {
+})), gn = (/* @__PURE__ */ e(((e, t) => {
 	function n() {
 		if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ < "u" && typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE == "function") try {
 			__REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE(n);
@@ -11679,23 +11962,23 @@ var Et = /* @__PURE__ */ e(((e) => {
 			console.error(e);
 		}
 	}
-	n(), t.exports = rn();
-})))(), on = 1e4;
-function sn({ config: e, transport: t, onBack: n }) {
-	let [i, s] = r.useState([]), [c, l] = r.useState(e.tail ?? 1e3), [u, d] = r.useState(""), [f, p] = r.useState(!0), [h, g] = r.useState(null), [_, v] = r.useState(null), [y, b] = r.useState(!1), [x, S] = r.useState("connecting"), [C, w] = r.useState(""), [ee, te] = r.useState(0), [E, ne] = r.useState(null), O = r.useRef([]), ie = r.useRef(0), k = r.useRef(null), A = r.useRef(null), ae = e.appId || "";
-	function j() {
-		k.current !== null && cancelAnimationFrame(k.current), k.current = null, O.current = [], ie.current = 0, s([]), g(null), v(null);
+	n(), t.exports = hn();
+})))(), _n = 1e4;
+function vn({ config: e, transport: t, onBack: n }) {
+	let [i, o] = r.useState([]), [s, l] = r.useState(e.tail ?? 1e3), [u, d] = r.useState(""), [f, p] = r.useState(!0), [m, h] = r.useState(null), [g, _] = r.useState(null), [y, b] = r.useState(!1), [x, S] = r.useState("connecting"), [C, w] = r.useState(""), [T, E] = r.useState(0), [ee, D] = r.useState(null), te = r.useRef([]), O = r.useRef(0), A = r.useRef(null), ne = r.useRef(null), j = e.appId || "";
+	function re() {
+		A.current !== null && cancelAnimationFrame(A.current), A.current = null, te.current = [], O.current = 0, o([]), h(null), _(null);
 	}
 	r.useEffect(() => {
-		if (j(), S("connecting"), w(""), ne(null), !ae || !e.namespace) {
+		if (re(), S("connecting"), w(""), D(null), !j || !e.namespace) {
 			S("error"), w("An application and namespace are required to view driver logs.");
 			return;
 		}
 		let n = !0, r = !1, i = !1, a;
 		function l() {
-			if (k.current = null, !n) return;
-			let e = O.current, t = e.length === 1e4 ? ie.current % on : 0;
-			s(t ? e.slice(t).concat(e.slice(0, t)) : e.slice());
+			if (A.current = null, !n) return;
+			let e = te.current, t = e.length === 1e4 ? O.current % _n : 0;
+			o(t ? e.slice(t).concat(e.slice(0, t)) : e.slice());
 		}
 		function u() {
 			n && (i = !0, S("live"), w(""));
@@ -11705,37 +11988,37 @@ function sn({ config: e, transport: t, onBack: n }) {
 			let t = typeof e.data == "string" ? e.data : String(e.data), r = t.split(/\r?\n/);
 			t.endsWith("\n") && r.pop();
 			for (let e of r) {
-				let t = ie.current % on;
-				O.current[t] = {
-					number: ++ie.current,
+				let t = O.current % _n;
+				te.current[t] = {
+					number: ++O.current,
 					text: e
 				};
 			}
-			k.current === null && (k.current = requestAnimationFrame(l));
+			A.current === null && (A.current = requestAnimationFrame(l));
 		}
 		function f() {
 			n && (r = !0, S("error"), w("The log connection failed. Check your connection and try reconnecting."));
 		}
 		function p(e) {
-			n && (e.code === 1008 ? (S("error"), w("Logs are unavailable for this application, or you do not have access.")) : e.code === 1011 || e.code !== 1e3 && e.code !== 1005 ? (S("error"), w(i ? "The log stream was interrupted. Reconnect to try again." : "The log stream could not be opened. The logs may be unavailable, you may not have access, or the service may be unreachable.")) : r || (S("closed"), w("The log stream has ended. Reconnect to load the latest available logs.")), k.current !== null && (cancelAnimationFrame(k.current), l()));
+			n && (e.code === 1008 ? (S("error"), w("Logs are unavailable for this application, or you do not have access.")) : e.code === 1011 || e.code !== 1e3 && e.code !== 1005 ? (S("error"), w(i ? "The log stream was interrupted. Reconnect to try again." : "The log stream could not be opened. The logs may be unavailable, you may not have access, or the service may be unreachable.")) : r || (S("closed"), w("The log stream has ended. Reconnect to load the latest available logs.")), A.current !== null && (cancelAnimationFrame(A.current), l()));
 		}
 		try {
-			a = t.openLogs(e.namespace, ae, c);
+			a = t.openLogs(e.namespace, j, s);
 		} catch (e) {
-			S("error"), w(o(e));
+			S("error"), w(c(e));
 			return;
 		}
 		return a.addEventListener("open", u), a.addEventListener("message", d), a.addEventListener("error", f), a.addEventListener("close", p), () => {
-			n = !1, a.removeEventListener("open", u), a.removeEventListener("message", d), a.removeEventListener("error", f), a.removeEventListener("close", p), k.current !== null && cancelAnimationFrame(k.current), k.current = null, a.close();
+			n = !1, a.removeEventListener("open", u), a.removeEventListener("message", d), a.removeEventListener("error", f), a.removeEventListener("close", p), A.current !== null && cancelAnimationFrame(A.current), A.current = null, a.close();
 		};
 	}, [
-		ae,
+		j,
 		e.namespace,
-		c,
-		ee,
+		s,
+		T,
 		t
 	]);
-	let oe = i.at(-1)?.number ?? 0, se = oe - i.length, ce = h?.lines ?? i, { visible: le, text: ue, numbers: de } = r.useMemo(() => {
+	let oe = i.at(-1)?.number ?? 0, se = oe - i.length, ce = m?.lines ?? i, { visible: le, text: ue, numbers: de } = r.useMemo(() => {
 		let e = u.toLowerCase(), t = e ? ce.filter((t) => t.text.toLowerCase().includes(e)) : ce;
 		return {
 			visible: t,
@@ -11744,183 +12027,183 @@ function sn({ config: e, transport: t, onBack: n }) {
 		};
 	}, [ce, u]);
 	r.useLayoutEffect(() => {
-		f && !h && A.current && (A.current.scrollTop = A.current.scrollHeight);
+		f && !m && ne.current && (ne.current.scrollTop = ne.current.scrollHeight);
 	}, [
 		le,
 		f,
-		h
+		m
 	]);
 	async function fe() {
 		try {
-			await navigator.clipboard.writeText(ue), ne(`${le.length.toLocaleString()} visible log lines copied.`);
+			await navigator.clipboard.writeText(ue), D(`${le.length.toLocaleString()} visible log lines copied.`);
 		} catch {
-			ne("Copy is unavailable in this browser. You can download the logs instead.");
+			D("Copy is unavailable in this browser. You can download the logs instead.");
 		}
 	}
 	let pe = [.../* @__PURE__ */ new Set([
 		100,
 		1e3,
 		5e3,
-		on,
+		_n,
 		-1,
-		c
+		s
 	])], me = a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(e.namespace)}`);
-	return /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-		e.embedded ? /* @__PURE__ */ m.jsxs("button", {
+	return /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+		e.embedded ? /* @__PURE__ */ v.jsxs("button", {
 			className: "back-link",
 			onClick: n,
-			children: [/* @__PURE__ */ m.jsx(T, { name: "back" }), "Applications"]
-		}) : /* @__PURE__ */ m.jsxs("a", {
+			children: [/* @__PURE__ */ v.jsx(k, { name: "back" }), "Applications"]
+		}) : /* @__PURE__ */ v.jsxs("a", {
 			className: "back-link",
 			href: me,
-			children: [/* @__PURE__ */ m.jsx(T, { name: "back" }), "Applications"]
+			children: [/* @__PURE__ */ v.jsx(k, { name: "back" }), "Applications"]
 		}),
-		/* @__PURE__ */ m.jsxs("header", {
+		/* @__PURE__ */ v.jsxs("header", {
 			className: "page-heading logs-heading",
-			children: [/* @__PURE__ */ m.jsxs("div", { children: [
-				/* @__PURE__ */ m.jsx("div", {
+			children: [/* @__PURE__ */ v.jsxs("div", { children: [
+				/* @__PURE__ */ v.jsx("div", {
 					className: "eyebrow",
 					children: "DRIVER OUTPUT"
 				}),
-				/* @__PURE__ */ m.jsxs("h1", {
+				/* @__PURE__ */ v.jsxs("h1", {
 					tabIndex: -1,
-					children: ["Application logs", /* @__PURE__ */ m.jsx("span", {
+					children: ["Application logs", /* @__PURE__ */ v.jsx("span", {
 						className: "heading-dot",
 						children: "."
 					})]
 				}),
-				/* @__PURE__ */ m.jsxs("p", {
+				/* @__PURE__ */ v.jsxs("p", {
 					className: "log-identity",
 					children: [
-						/* @__PURE__ */ m.jsx("span", { children: ae || "No application selected" }),
-						/* @__PURE__ */ m.jsx("span", {
+						/* @__PURE__ */ v.jsx("span", { children: j || "No application selected" }),
+						/* @__PURE__ */ v.jsx("span", {
 							className: "identity-divider",
 							children: "/"
 						}),
-						/* @__PURE__ */ m.jsx("span", { children: e.namespace })
+						/* @__PURE__ */ v.jsx("span", { children: e.namespace })
 					]
 				})
-			] }), /* @__PURE__ */ m.jsxs("span", {
+			] }), /* @__PURE__ */ v.jsxs("span", {
 				className: `connection-badge connection-${x}`,
 				role: "status",
-				children: [/* @__PURE__ */ m.jsx("span", { className: "status-dot" }), x === "live" ? "Live stream" : x === "connecting" ? "Connecting" : x === "closed" ? "Stream ended" : "Disconnected"]
+				children: [/* @__PURE__ */ v.jsx("span", { className: "status-dot" }), x === "live" ? "Live stream" : x === "connecting" ? "Connecting" : x === "closed" ? "Stream ended" : "Disconnected"]
 			})]
 		}),
-		/* @__PURE__ */ m.jsxs("div", {
+		/* @__PURE__ */ v.jsxs("div", {
 			className: "log-controls",
-			children: [/* @__PURE__ */ m.jsxs("div", {
+			children: [/* @__PURE__ */ v.jsxs("div", {
 				className: "log-controls-group",
-				children: [/* @__PURE__ */ m.jsxs("label", {
+				children: [/* @__PURE__ */ v.jsxs("label", {
 					className: "tail-control",
 					htmlFor: "console-tail",
-					children: ["Initial lines", /* @__PURE__ */ m.jsx("select", {
+					children: ["Initial lines", /* @__PURE__ */ v.jsx("select", {
 						id: "console-tail",
-						value: c,
+						value: s,
 						onChange: (e) => l(Number(e.target.value)),
-						children: pe.map((e) => /* @__PURE__ */ m.jsx("option", {
+						children: pe.map((e) => /* @__PURE__ */ v.jsx("option", {
 							value: e,
 							children: e <= 0 ? "All available" : e.toLocaleString()
 						}, e))
 					})]
-				}), /* @__PURE__ */ m.jsxs("button", {
+				}), /* @__PURE__ */ v.jsxs("button", {
 					className: `button button-secondary ${f ? "" : "button-active"}`,
 					onClick: () => p((e) => !e),
 					"aria-pressed": !f,
-					children: [/* @__PURE__ */ m.jsx(T, { name: f ? "pause" : "play" }), f ? "Pause auto-scroll" : "Resume auto-scroll"]
+					children: [/* @__PURE__ */ v.jsx(k, { name: f ? "pause" : "play" }), f ? "Pause auto-scroll" : "Resume auto-scroll"]
 				})]
-			}), /* @__PURE__ */ m.jsxs("div", {
+			}), /* @__PURE__ */ v.jsxs("div", {
 				className: "log-controls-group",
 				children: [
-					/* @__PURE__ */ m.jsx("button", {
+					/* @__PURE__ */ v.jsx("button", {
 						className: "button button-secondary",
-						"aria-pressed": !!h,
-						onClick: () => g(h ? null : {
+						"aria-pressed": !!m,
+						onClick: () => h(m ? null : {
 							lines: i,
 							lastNumber: oe,
 							dropped: se
 						}),
-						children: h ? "Return to live output" : "Freeze reading view"
+						children: m ? "Return to live output" : "Freeze reading view"
 					}),
-					/* @__PURE__ */ m.jsxs("button", {
+					/* @__PURE__ */ v.jsxs("button", {
 						className: "button button-secondary",
-						onClick: () => te((e) => e + 1),
+						onClick: () => E((e) => e + 1),
 						disabled: x === "connecting",
-						children: [/* @__PURE__ */ m.jsx(T, { name: "refresh" }), "Reconnect"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "refresh" }), "Reconnect"]
 					}),
-					/* @__PURE__ */ m.jsxs("button", {
+					/* @__PURE__ */ v.jsxs("button", {
 						className: "button button-secondary",
 						onClick: () => void fe(),
 						disabled: !le.length,
-						children: [/* @__PURE__ */ m.jsx(T, { name: "copy" }), "Copy visible"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "copy" }), "Copy visible"]
 					}),
-					/* @__PURE__ */ m.jsxs("button", {
+					/* @__PURE__ */ v.jsxs("button", {
 						className: "button button-secondary",
 						onClick: function() {
-							re(i.map((e) => e.text).join("\n"), `${ae.replace(/[^a-zA-Z0-9_.-]/g, "_") || "application"}.log`);
+							ie(i.map((e) => e.text).join("\n"), `${j.replace(/[^a-zA-Z0-9_.-]/g, "_") || "application"}.log`);
 						},
 						disabled: !i.length,
-						children: [/* @__PURE__ */ m.jsx(T, { name: "download" }), "Download live buffer"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "download" }), "Download live buffer"]
 					}),
-					/* @__PURE__ */ m.jsx("button", {
+					/* @__PURE__ */ v.jsx("button", {
 						className: "button button-secondary",
 						disabled: !le.length,
-						onClick: () => v(ue),
+						onClick: () => _(ue),
 						children: "Prepare excerpt"
 					})
 				]
 			})]
 		}),
-		h && /* @__PURE__ */ m.jsxs("p", {
+		m && /* @__PURE__ */ v.jsxs("p", {
 			className: "notice notice-info",
 			children: [
 				"Reading view frozen.",
 				" ",
-				(oe - h.lastNumber).toLocaleString(),
+				(oe - m.lastNumber).toLocaleString(),
 				" new lines received · ",
-				(se - h.dropped).toLocaleString(),
+				(se - m.dropped).toLocaleString(),
 				" live-buffer lines discarded since freezing. Search and Copy visible use this snapshot."
 			]
 		}),
-		C && /* @__PURE__ */ m.jsxs("div", {
+		C && /* @__PURE__ */ v.jsxs("div", {
 			className: `notice ${x === "error" ? "notice-warning" : "notice-info"}`,
 			role: x === "error" ? "alert" : "status",
-			children: [/* @__PURE__ */ m.jsx(T, { name: x === "error" ? "alert" : "check" }), /* @__PURE__ */ m.jsx("span", { children: C })]
+			children: [/* @__PURE__ */ v.jsx(k, { name: x === "error" ? "alert" : "check" }), /* @__PURE__ */ v.jsx("span", { children: C })]
 		}),
-		E && /* @__PURE__ */ m.jsxs("div", {
+		ee && /* @__PURE__ */ v.jsxs("div", {
 			className: "notice notice-info",
 			role: "status",
-			children: [/* @__PURE__ */ m.jsx("span", { children: E }), /* @__PURE__ */ m.jsx("button", {
+			children: [/* @__PURE__ */ v.jsx("span", { children: ee }), /* @__PURE__ */ v.jsx("button", {
 				className: "icon-button",
 				"aria-label": "Dismiss notification",
-				onClick: () => ne(null),
-				children: /* @__PURE__ */ m.jsx(T, { name: "close" })
+				onClick: () => D(null),
+				children: /* @__PURE__ */ v.jsx(k, { name: "close" })
 			})]
 		}),
-		/* @__PURE__ */ m.jsxs("section", {
+		/* @__PURE__ */ v.jsxs("section", {
 			className: "log-card",
 			"aria-label": "Driver logs",
 			children: [
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "log-toolbar",
-					children: [/* @__PURE__ */ m.jsxs("div", {
+					children: [/* @__PURE__ */ v.jsxs("div", {
 						className: "terminal-label",
 						children: [
-							/* @__PURE__ */ m.jsx(T, { name: "terminal" }),
-							/* @__PURE__ */ m.jsx("span", { children: "Driver logs" }),
-							/* @__PURE__ */ m.jsx("span", { className: "terminal-dot" })
+							/* @__PURE__ */ v.jsx(k, { name: "terminal" }),
+							/* @__PURE__ */ v.jsx("span", { children: "Driver logs" }),
+							/* @__PURE__ */ v.jsx("span", { className: "terminal-dot" })
 						]
-					}), /* @__PURE__ */ m.jsxs("div", {
+					}), /* @__PURE__ */ v.jsxs("div", {
 						className: "log-search-controls",
 						children: [
-							/* @__PURE__ */ m.jsxs("label", {
+							/* @__PURE__ */ v.jsxs("label", {
 								className: "search-field log-search",
 								children: [
-									/* @__PURE__ */ m.jsx(T, { name: "search" }),
-									/* @__PURE__ */ m.jsx("span", {
+									/* @__PURE__ */ v.jsx(k, { name: "search" }),
+									/* @__PURE__ */ v.jsx("span", {
 										className: "sr-only",
 										children: "Search logs"
 									}),
-									/* @__PURE__ */ m.jsx("input", {
+									/* @__PURE__ */ v.jsx("input", {
 										type: "search",
 										placeholder: "Find in logs…",
 										value: u,
@@ -11928,59 +12211,59 @@ function sn({ config: e, transport: t, onBack: n }) {
 									})
 								]
 							}),
-							/* @__PURE__ */ m.jsxs("label", {
+							/* @__PURE__ */ v.jsxs("label", {
 								className: "wrap-control",
-								children: [/* @__PURE__ */ m.jsx("input", {
+								children: [/* @__PURE__ */ v.jsx("input", {
 									type: "checkbox",
 									checked: y,
 									onChange: (e) => b(e.target.checked)
 								}), "Wrap lines"]
 							}),
-							/* @__PURE__ */ m.jsx("button", {
+							/* @__PURE__ */ v.jsx("button", {
 								className: "log-clear",
-								onClick: j,
+								onClick: re,
 								disabled: !i.length,
 								children: "Clear"
 							})
 						]
 					})]
 				}),
-				/* @__PURE__ */ m.jsx("div", {
-					ref: A,
+				/* @__PURE__ */ v.jsx("div", {
+					ref: ne,
 					className: `log-viewport ${y ? "log-wrap" : ""}`,
 					tabIndex: 0,
 					"aria-label": "Log output",
 					onScroll: () => {
-						let e = A.current;
+						let e = ne.current;
 						e && f && e.scrollHeight - e.scrollTop - e.clientHeight > 40 && p(!1);
 					},
-					children: le.length ? /* @__PURE__ */ m.jsxs("div", {
+					children: le.length ? /* @__PURE__ */ v.jsxs("div", {
 						className: "log-content",
-						children: [/* @__PURE__ */ m.jsx("pre", {
+						children: [/* @__PURE__ */ v.jsx("pre", {
 							className: "log-numbers",
 							"aria-hidden": "true",
 							children: de
-						}), /* @__PURE__ */ m.jsx("pre", {
+						}), /* @__PURE__ */ v.jsx("pre", {
 							className: "log-text",
 							"data-testid": "log-text",
 							children: ue
 						})]
-					}) : /* @__PURE__ */ m.jsx("div", {
+					}) : /* @__PURE__ */ v.jsx("div", {
 						className: "log-empty",
-						children: u ? /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-							/* @__PURE__ */ m.jsx(T, { name: "search" }),
-							/* @__PURE__ */ m.jsx("strong", { children: "No matching log lines" }),
-							/* @__PURE__ */ m.jsx("span", { children: h ? "Try another search in this frozen snapshot." : "Try another search. New lines continue to arrive." })
-						] }) : /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-							/* @__PURE__ */ m.jsx(T, { name: "terminal" }),
-							/* @__PURE__ */ m.jsx("strong", { children: x === "connecting" ? "Opening the log stream…" : x === "live" ? "Waiting for log output" : "No log lines to display" }),
-							/* @__PURE__ */ m.jsx("span", { children: x === "live" ? "New lines will appear here as the driver writes them." : "Use Reconnect to request available driver logs." })
+						children: u ? /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+							/* @__PURE__ */ v.jsx(k, { name: "search" }),
+							/* @__PURE__ */ v.jsx("strong", { children: "No matching log lines" }),
+							/* @__PURE__ */ v.jsx("span", { children: m ? "Try another search in this frozen snapshot." : "Try another search. New lines continue to arrive." })
+						] }) : /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+							/* @__PURE__ */ v.jsx(k, { name: "terminal" }),
+							/* @__PURE__ */ v.jsx("strong", { children: x === "connecting" ? "Opening the log stream…" : x === "live" ? "Waiting for log output" : "No log lines to display" }),
+							/* @__PURE__ */ v.jsx("span", { children: x === "live" ? "New lines will appear here as the driver writes them." : "Use Reconnect to request available driver logs." })
 						] })
 					})
 				}),
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "log-footer",
-					children: [/* @__PURE__ */ m.jsxs("span", { children: [
+					children: [/* @__PURE__ */ v.jsxs("span", { children: [
 						le.length.toLocaleString(),
 						" ",
 						u ? "matching" : "visible",
@@ -11988,118 +12271,118 @@ function sn({ config: e, transport: t, onBack: n }) {
 						" ",
 						ce.length.toLocaleString(),
 						" ",
-						h ? "snapshot" : "buffered",
+						m ? "snapshot" : "buffered",
 						" lines",
 						se > 0 ? ` · ${se.toLocaleString()} older lines discarded` : ""
-					] }), /* @__PURE__ */ m.jsxs("span", { children: [
-						h ? "Reading view frozen" : f ? "Following output" : "Auto-scroll paused",
+					] }), /* @__PURE__ */ v.jsxs("span", { children: [
+						m ? "Reading view frozen" : f ? "Following output" : "Auto-scroll paused",
 						" ",
 						"· Buffer limit ",
-						on.toLocaleString()
+						_n.toLocaleString()
 					] })]
 				})
 			]
 		}),
-		/* @__PURE__ */ m.jsx("p", {
+		/* @__PURE__ */ v.jsx("p", {
 			className: "log-help",
 			children: "Copy visible uses the current search and reading snapshot. Download live buffer includes all currently buffered lines, including lines hidden by search, and uses the application ID in its filename. Prepare excerpt lets you review and mask a bounded selection locally. Changing the tail limit, reconnecting or clearing starts a fresh buffer and ends a frozen reading view."
 		}),
-		_ !== null && /* @__PURE__ */ m.jsx(D, {
-			text: _,
-			onClose: () => v(null)
+		g !== null && /* @__PURE__ */ v.jsx(ae, {
+			text: g,
+			onClose: () => _(null)
 		})
 	] });
 }
 // src/Runs.tsx
-var cn = {
+var yn = {
 	q: "",
 	from: "",
 	to: ""
 };
-function ln(e) {
+function bn(e) {
 	if (!e) return "—";
 	let t = new Date(e);
 	return Number.isNaN(t.getTime()) ? "—" : t.toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
-function un({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: i }) {
-	let [a, s] = r.useState(e.namespace), [c, l] = r.useState(""), [u, d] = r.useState("all"), [f, p] = r.useState(cn), [h, g] = r.useState(cn), _ = f.from && f.to && f.from > f.to, v = f.q.trim() !== h.q || f.from !== h.from || f.to !== h.to, [y, b] = r.useState([]), [x, S] = r.useState(null), [C, w] = r.useState(!1), [ee, E] = r.useState(null), [ne, re] = r.useState(), [D, O] = r.useState(null), [ie, k] = r.useState(null), A = r.useRef(null), ae = !!(e.runsEnabled && t.listRuns), j = r.useCallback(async (n) => {
-		n && A.current || (A.current?.abort(), A.current = new AbortController());
-		let r = A.current;
+function xn({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: i }) {
+	let [a, s] = r.useState(e.namespace), [l, u] = r.useState(""), [d, f] = r.useState("all"), [p, m] = r.useState(yn), [h, g] = r.useState(yn), _ = p.from && p.to && p.from > p.to, y = p.q.trim() !== h.q || p.from !== h.from || p.to !== h.to, [b, x] = r.useState([]), [S, C] = r.useState(null), [w, T] = r.useState(!1), [E, ee] = r.useState(null), [D, te] = r.useState(), [O, A] = r.useState(null), [j, re] = r.useState(null), ie = r.useRef(null), ae = !!(e.runsEnabled && t.listRuns), oe = r.useCallback(async (n) => {
+		n && ie.current || (ie.current?.abort(), ie.current = new AbortController());
+		let r = ie.current;
 		if (ae && t.listRuns) {
-			w(!0), E(null), !n && t.runsConfig && t.runsConfig(r.signal).then((t) => {
-				r.signal.aborted || k(t.collection?.find((t) => t.namespace === e.namespace) ?? null);
+			T(!0), ee(null), !n && t.runsConfig && t.runsConfig(r.signal).then((t) => {
+				r.signal.aborted || re(t.collection?.find((t) => t.namespace === e.namespace) ?? null);
 			}).catch(() => {
-				r.signal.aborted || k(null);
+				r.signal.aborted || re(null);
 			});
 			try {
 				let i = await t.listRuns({
 					namespace: e.namespace,
-					status: c,
-					presence: u,
+					status: l,
+					presence: d,
 					...h,
 					limit: 50,
 					cursor: n,
 					signal: r.signal
 				});
 				if (r.signal.aborted) return;
-				b((e) => {
+				x((e) => {
 					let t = new Map((n ? e : []).map((e) => [`${e.namespace}/${e.uid}`, e]));
 					for (let e of i.items) t.set(`${e.namespace}/${e.uid}`, e);
 					return [...t.values()];
-				}), S(i.next_cursor);
+				}), C(i.next_cursor);
 			} catch (e) {
-				r.signal.aborted || (E(o(e)), re(n));
+				r.signal.aborted || (ee(c(e)), te(n));
 			} finally {
-				r.signal.aborted || w(!1);
+				r.signal.aborted || T(!1);
 			}
 		}
 	}, [
 		e.namespace,
-		c,
-		u,
+		l,
+		d,
 		h,
 		t,
 		ae
 	]);
-	return r.useEffect(() => (b([]), S(null), O(null), s(e.namespace), j(), () => A.current?.abort()), [j, e.namespace]), ae ? /* @__PURE__ */ m.jsxs(m.Fragment, { children: [
-		/* @__PURE__ */ m.jsxs("header", {
+	return r.useEffect(() => (x([]), C(null), A(null), s(e.namespace), oe(), () => ie.current?.abort()), [oe, e.namespace]), ae ? /* @__PURE__ */ v.jsxs(v.Fragment, { children: [
+		/* @__PURE__ */ v.jsxs("header", {
 			className: "page-heading",
-			children: [/* @__PURE__ */ m.jsxs("div", { children: [
-				/* @__PURE__ */ m.jsx("div", {
+			children: [/* @__PURE__ */ v.jsxs("div", { children: [
+				/* @__PURE__ */ v.jsx("div", {
 					className: "eyebrow",
 					children: "SPARK ON KUBERNETES"
 				}),
-				/* @__PURE__ */ m.jsxs("h1", { children: ["Recorded runs", /* @__PURE__ */ m.jsx("span", {
+				/* @__PURE__ */ v.jsxs("h1", { children: ["Recorded runs", /* @__PURE__ */ v.jsx("span", {
 					className: "heading-dot",
 					children: "."
 				})] }),
-				/* @__PURE__ */ m.jsx("p", {
+				/* @__PURE__ */ v.jsx("p", {
 					className: "page-description",
 					children: "Keep a record after pods are removed. Status is the last observed phase."
 				})
-			] }), /* @__PURE__ */ m.jsxs("button", {
+			] }), /* @__PURE__ */ v.jsxs("button", {
 				className: "button button-secondary refresh-button",
-				disabled: C,
-				onClick: () => void j(),
-				children: [/* @__PURE__ */ m.jsx(T, {
+				disabled: w,
+				onClick: () => void oe(),
+				children: [/* @__PURE__ */ v.jsx(k, {
 					name: "refresh",
-					className: C ? "spinning" : ""
+					className: w ? "spinning" : ""
 				}), "Refresh"]
 			})]
 		}),
-		/* @__PURE__ */ m.jsxs("div", {
+		/* @__PURE__ */ v.jsxs("div", {
 			className: "scope-bar",
-			children: [n ? /* @__PURE__ */ m.jsxs("form", {
+			children: [n ? /* @__PURE__ */ v.jsxs("form", {
 				className: "namespace-form",
 				onSubmit: (e) => {
 					e.preventDefault(), a.trim() && i(a.trim());
 				},
 				children: [
-					/* @__PURE__ */ m.jsxs("label", {
+					/* @__PURE__ */ v.jsxs("label", {
 						htmlFor: "runs-namespace",
-						children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Namespace"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Namespace"]
 					}),
-					/* @__PURE__ */ m.jsx("input", {
+					/* @__PURE__ */ v.jsx("input", {
 						id: "runs-namespace",
 						value: a,
 						onChange: (e) => s(e.target.value),
@@ -12109,56 +12392,56 @@ function un({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: 
 						autoComplete: "off",
 						spellCheck: !1
 					}),
-					/* @__PURE__ */ m.jsx("button", {
+					/* @__PURE__ */ v.jsx("button", {
 						className: "button button-small button-secondary",
 						type: "submit",
 						disabled: !a.trim() || a.trim() === e.namespace,
 						children: "Apply"
 					})
 				]
-			}) : /* @__PURE__ */ m.jsxs("span", {
+			}) : /* @__PURE__ */ v.jsxs("span", {
 				className: "namespace-label",
-				children: ["Namespace ", /* @__PURE__ */ m.jsx("strong", { children: e.namespace })]
-			}), /* @__PURE__ */ m.jsx("span", {
+				children: ["Namespace ", /* @__PURE__ */ v.jsx("strong", { children: e.namespace })]
+			}), /* @__PURE__ */ v.jsx("span", {
 				className: "muted",
 				children: "Read-only metadata · refreshed on request"
 			})]
 		}),
-		ie?.namespace === e.namespace && !ie.fresh && /* @__PURE__ */ m.jsxs("div", {
+		j?.namespace === e.namespace && !j.fresh && /* @__PURE__ */ v.jsxs("div", {
 			className: "notice notice-warning",
 			role: "status",
-			children: [/* @__PURE__ */ m.jsx(T, { name: "alert" }), /* @__PURE__ */ m.jsxs("span", { children: [
-				/* @__PURE__ */ m.jsxs("strong", { children: [
+			children: [/* @__PURE__ */ v.jsx(k, { name: "alert" }), /* @__PURE__ */ v.jsxs("span", { children: [
+				/* @__PURE__ */ v.jsxs("strong", { children: [
 					"Collection for ",
-					ie.namespace,
+					j.namespace,
 					" is stale."
 				] }),
 				" ",
 				"Records may not reflect current pods. Last successful collection:",
 				" ",
-				ie.last_success ? ln(ie.last_success) : "never",
-				ie.last_error && ` · last error: ${ie.last_error.replace(/_/g, " ")}`,
+				j.last_success ? bn(j.last_success) : "never",
+				j.last_error && ` · last error: ${j.last_error.replace(/_/g, " ")}`,
 				"."
 			] })]
 		}),
-		/* @__PURE__ */ m.jsxs("section", {
+		/* @__PURE__ */ v.jsxs("section", {
 			className: "applications-card",
 			"aria-label": "Recorded runs",
 			children: [
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "table-toolbar runs-toolbar",
-					children: [/* @__PURE__ */ m.jsx("h2", { children: "Run history" }), /* @__PURE__ */ m.jsxs("div", {
+					children: [/* @__PURE__ */ v.jsx("h2", { children: "Run history" }), /* @__PURE__ */ v.jsxs("div", {
 						className: "table-filters runs-filters",
 						children: [
-							/* @__PURE__ */ m.jsx("label", {
+							/* @__PURE__ */ v.jsx("label", {
 								htmlFor: "runs-status",
 								children: "Last status"
 							}),
-							/* @__PURE__ */ m.jsxs("select", {
+							/* @__PURE__ */ v.jsxs("select", {
 								id: "runs-status",
-								value: c,
-								onChange: (e) => l(e.target.value),
-								children: [/* @__PURE__ */ m.jsx("option", {
+								value: l,
+								onChange: (e) => u(e.target.value),
+								children: [/* @__PURE__ */ v.jsx("option", {
 									value: "",
 									children: "All statuses"
 								}), [
@@ -12167,26 +12450,26 @@ function un({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: 
 									"Succeeded",
 									"Failed",
 									"Unknown"
-								].map((e) => /* @__PURE__ */ m.jsx("option", { children: e }, e))]
+								].map((e) => /* @__PURE__ */ v.jsx("option", { children: e }, e))]
 							}),
-							/* @__PURE__ */ m.jsx("label", {
+							/* @__PURE__ */ v.jsx("label", {
 								htmlFor: "runs-presence",
 								children: "Pod observation"
 							}),
-							/* @__PURE__ */ m.jsxs("select", {
+							/* @__PURE__ */ v.jsxs("select", {
 								id: "runs-presence",
-								value: u,
-								onChange: (e) => d(e.target.value),
+								value: d,
+								onChange: (e) => f(e.target.value),
 								children: [
-									/* @__PURE__ */ m.jsx("option", {
+									/* @__PURE__ */ v.jsx("option", {
 										value: "all",
 										children: "All records"
 									}),
-									/* @__PURE__ */ m.jsx("option", {
+									/* @__PURE__ */ v.jsx("option", {
 										value: "present",
 										children: "Seen in latest collection"
 									}),
-									/* @__PURE__ */ m.jsx("option", {
+									/* @__PURE__ */ v.jsx("option", {
 										value: "missing",
 										children: "No longer observed"
 									})
@@ -12195,105 +12478,105 @@ function un({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: 
 						]
 					})]
 				}),
-				/* @__PURE__ */ m.jsxs("form", {
+				/* @__PURE__ */ v.jsxs("form", {
 					className: "runs-search",
 					role: "search",
 					"aria-label": "Recorded runs",
 					onSubmit: (e) => {
 						e.preventDefault(), _ || g({
-							...f,
-							q: f.q.trim()
+							...p,
+							q: p.q.trim()
 						});
 					},
 					children: [
-						/* @__PURE__ */ m.jsxs("label", {
+						/* @__PURE__ */ v.jsxs("label", {
 							className: "runs-query",
-							children: ["Application ID or name", /* @__PURE__ */ m.jsx("input", {
+							children: ["Application ID or name", /* @__PURE__ */ v.jsx("input", {
 								type: "search",
 								maxLength: 256,
 								placeholder: "Search recorded applications",
 								spellCheck: !1,
 								autoComplete: "off",
-								value: f.q,
-								onChange: (e) => p({
-									...f,
+								value: p.q,
+								onChange: (e) => m({
+									...p,
 									q: e.target.value
 								})
 							})]
 						}),
-						/* @__PURE__ */ m.jsxs("label", { children: ["First seen from (UTC)", /* @__PURE__ */ m.jsx("input", {
+						/* @__PURE__ */ v.jsxs("label", { children: ["First seen from (UTC)", /* @__PURE__ */ v.jsx("input", {
 							type: "date",
 							max: "9999-12-31",
-							value: f.from,
-							onChange: (e) => p({
-								...f,
+							value: p.from,
+							onChange: (e) => m({
+								...p,
 								from: e.target.value
 							})
 						})] }),
-						/* @__PURE__ */ m.jsxs("label", { children: ["First seen through (UTC)", /* @__PURE__ */ m.jsx("input", {
+						/* @__PURE__ */ v.jsxs("label", { children: ["First seen through (UTC)", /* @__PURE__ */ v.jsx("input", {
 							type: "date",
 							max: "9999-12-31",
-							value: f.to,
+							value: p.to,
 							"aria-invalid": !!_,
 							"aria-describedby": _ ? "runs-date-error" : void 0,
-							onChange: (e) => p({
-								...f,
+							onChange: (e) => m({
+								...p,
 								to: e.target.value
 							})
 						})] }),
-						/* @__PURE__ */ m.jsxs("div", {
+						/* @__PURE__ */ v.jsxs("div", {
 							className: "runs-actions",
-							children: [/* @__PURE__ */ m.jsxs("button", {
+							children: [/* @__PURE__ */ v.jsxs("button", {
 								type: "submit",
 								className: "button button-secondary",
 								disabled: !!_,
-								children: [/* @__PURE__ */ m.jsx(T, { name: "search" }), "Search"]
-							}), /* @__PURE__ */ m.jsx("button", {
+								children: [/* @__PURE__ */ v.jsx(k, { name: "search" }), "Search"]
+							}), /* @__PURE__ */ v.jsx("button", {
 								type: "button",
 								className: "button button-secondary",
 								onClick: () => {
-									p(cn), g(cn), l(""), d("all");
+									m(yn), g(yn), u(""), f("all");
 								},
 								children: "Reset filters"
 							})]
 						}),
-						_ ? /* @__PURE__ */ m.jsx("p", {
+						_ ? /* @__PURE__ */ v.jsx("p", {
 							id: "runs-date-error",
 							role: "alert",
 							children: "The end date must be on or after the start date."
-						}) : v ? /* @__PURE__ */ m.jsx("p", {
+						}) : y ? /* @__PURE__ */ v.jsx("p", {
 							className: "muted",
 							role: "status",
 							children: "Select Search to apply changes."
 						}) : null
 					]
 				}),
-				ee && /* @__PURE__ */ m.jsxs("div", {
+				E && /* @__PURE__ */ v.jsxs("div", {
 					className: "notice notice-error",
 					role: "alert",
-					children: [/* @__PURE__ */ m.jsx("p", { children: ee }), /* @__PURE__ */ m.jsx("button", {
+					children: [/* @__PURE__ */ v.jsx("p", { children: E }), /* @__PURE__ */ v.jsx("button", {
 						className: "button button-secondary",
-						disabled: C,
-						onClick: () => void j(ne),
+						disabled: w,
+						onClick: () => void oe(D),
 						children: "Retry"
 					})]
 				}),
-				C && !y.length && /* @__PURE__ */ m.jsxs("div", {
+				w && !b.length && /* @__PURE__ */ v.jsxs("div", {
 					className: "empty-state",
 					role: "status",
-					children: [/* @__PURE__ */ m.jsx("span", { className: "loading-ring" }), "Loading recorded runs…"]
+					children: [/* @__PURE__ */ v.jsx("span", { className: "loading-ring" }), "Loading recorded runs…"]
 				}),
-				!C && !ee && !y.length && /* @__PURE__ */ m.jsxs("div", {
+				!w && !E && !b.length && /* @__PURE__ */ v.jsxs("div", {
 					className: "empty-state",
 					role: "status",
-					children: [/* @__PURE__ */ m.jsx("h3", { children: "No recorded runs" }), /* @__PURE__ */ m.jsx("p", { children: "Try another filter or refresh after the recorder observes a driver pod." })]
+					children: [/* @__PURE__ */ v.jsx("h3", { children: "No recorded runs" }), /* @__PURE__ */ v.jsx("p", { children: "Try another filter or refresh after the recorder observes a driver pod." })]
 				}),
-				y.length > 0 && /* @__PURE__ */ m.jsx("div", {
+				b.length > 0 && /* @__PURE__ */ v.jsx("div", {
 					className: "table-scroll",
-					children: /* @__PURE__ */ m.jsxs("table", {
+					children: /* @__PURE__ */ v.jsxs("table", {
 						className: "application-table",
 						children: [
-							/* @__PURE__ */ m.jsxs("caption", {
+							/* @__PURE__ */ v.jsxs("caption", {
 								className: "sr-only",
 								children: [
 									"Recorded runs in ",
@@ -12301,83 +12584,99 @@ function un({ config: e, transport: t, namespaceEditable: n, onNamespaceChange: 
 									"; status is the last observed phase."
 								]
 							}),
-							/* @__PURE__ */ m.jsx("thead", { children: /* @__PURE__ */ m.jsxs("tr", { children: [
-								/* @__PURE__ */ m.jsx("th", { children: "Application" }),
-								/* @__PURE__ */ m.jsx("th", { children: "Last status" }),
-								/* @__PURE__ */ m.jsx("th", { children: "Pod observation" }),
-								/* @__PURE__ */ m.jsx("th", { children: "First seen" }),
-								/* @__PURE__ */ m.jsx("th", { children: "Last seen" })
+							/* @__PURE__ */ v.jsx("thead", { children: /* @__PURE__ */ v.jsxs("tr", { children: [
+								/* @__PURE__ */ v.jsx("th", { children: "Application" }),
+								/* @__PURE__ */ v.jsx("th", { children: "Last status" }),
+								/* @__PURE__ */ v.jsx("th", { children: "Pod observation" }),
+								/* @__PURE__ */ v.jsx("th", { children: "First seen" }),
+								/* @__PURE__ */ v.jsx("th", { children: "Last seen" })
 							] }) }),
-							/* @__PURE__ */ m.jsx("tbody", { children: y.map((e) => /* @__PURE__ */ m.jsxs("tr", { children: [
-								/* @__PURE__ */ m.jsxs("td", { children: [/* @__PURE__ */ m.jsx("button", {
+							/* @__PURE__ */ v.jsx("tbody", { children: b.map((e) => /* @__PURE__ */ v.jsxs("tr", { children: [
+								/* @__PURE__ */ v.jsxs("td", { children: [/* @__PURE__ */ v.jsx("button", {
 									className: "application-name",
-									onClick: () => O(e),
+									onClick: () => A(e),
 									children: e.name
-								}), /* @__PURE__ */ m.jsx("div", {
+								}), /* @__PURE__ */ v.jsx("div", {
 									className: "application-meta mono",
 									children: e.app_id || e.driver_pod
 								})] }),
-								/* @__PURE__ */ m.jsx("td", { children: /* @__PURE__ */ m.jsx(_t, { status: e.status }) }),
-								/* @__PURE__ */ m.jsx("td", { children: e.disappeared_at ? "No longer observed" : "Seen in latest collection" }),
-								/* @__PURE__ */ m.jsx("td", { children: ln(e.first_seen) }),
-								/* @__PURE__ */ m.jsx("td", { children: ln(e.last_seen) })
+								/* @__PURE__ */ v.jsx("td", { children: /* @__PURE__ */ v.jsx(M, { status: e.status }) }),
+								/* @__PURE__ */ v.jsx("td", { children: e.disappeared_at ? "No longer observed" : "Seen in latest collection" }),
+								/* @__PURE__ */ v.jsx("td", { children: bn(e.first_seen) }),
+								/* @__PURE__ */ v.jsx("td", { children: bn(e.last_seen) })
 							] }, `${e.namespace}/${e.uid}`)) })
 						]
 					})
 				}),
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "table-footer",
-					children: [/* @__PURE__ */ m.jsxs("span", { children: [
-						y.length,
+					children: [/* @__PURE__ */ v.jsxs("span", { children: [
+						b.length,
 						" recorded ",
-						y.length === 1 ? "run" : "runs",
+						b.length === 1 ? "run" : "runs",
 						" loaded"
-					] }), x && /* @__PURE__ */ m.jsx("button", {
+					] }), S && /* @__PURE__ */ v.jsx("button", {
 						className: "button button-secondary",
-						disabled: C,
-						onClick: () => void j(x),
-						children: C ? "Loading…" : "Load more"
+						disabled: w,
+						onClick: () => void oe(S),
+						children: w ? "Loading…" : "Load more"
 					})]
 				})
 			]
 		}),
-		D && /* @__PURE__ */ m.jsxs(te, {
-			title: D.name,
-			onClose: () => O(null),
-			children: [/* @__PURE__ */ m.jsx("p", {
-				className: "notice",
-				children: "This is a recorded snapshot. A missing pod does not establish that its application failed."
-			}), /* @__PURE__ */ m.jsx("dl", {
-				className: "run-details",
-				children: [
-					["Run identity", D.uid],
-					["Namespace", D.namespace],
-					["Application ID", D.app_id],
-					["Driver pod", D.driver_pod],
-					["Last status", D.status],
-					["Image", D.image],
-					["Spark version", D.spark_version],
-					["Created", ln(D.created_at)],
-					["First seen", ln(D.first_seen)],
-					["Last seen", ln(D.last_seen)],
-					["No longer observed since", ln(D.disappeared_at)]
-				].map(([e, t]) => /* @__PURE__ */ m.jsxs("div", { children: [/* @__PURE__ */ m.jsx("dt", { children: e }), /* @__PURE__ */ m.jsx("dd", { children: t || "—" })] }, e))
-			})]
+		O && /* @__PURE__ */ v.jsxs(ne, {
+			title: O.name,
+			onClose: () => A(null),
+			children: [
+				/* @__PURE__ */ v.jsx("p", {
+					className: "notice",
+					children: "This is a recorded snapshot. A missing pod does not establish that its application failed."
+				}),
+				/* @__PURE__ */ v.jsx("dl", {
+					className: "run-details",
+					children: [
+						["Run identity", O.uid],
+						["Namespace", O.namespace],
+						["Application ID", O.app_id],
+						["Driver pod", O.driver_pod],
+						["Last status", O.status],
+						["Image", O.image],
+						["Spark version", O.spark_version],
+						["Created", bn(O.created_at)],
+						["First seen", bn(O.first_seen)],
+						["Last seen", bn(O.last_seen)],
+						["No longer observed since", bn(O.disappeared_at)]
+					].map(([e, t]) => /* @__PURE__ */ v.jsxs("div", { children: [/* @__PURE__ */ v.jsx("dt", { children: e }), /* @__PURE__ */ v.jsx("dd", { children: t || "—" })] }, e))
+				}),
+				!e.embedded && !O.disappeared_at && O.app_id && O.driver_pod && O.uid && /* @__PURE__ */ v.jsx("div", {
+					className: "dialog-actions",
+					children: /* @__PURE__ */ v.jsxs("a", {
+						className: "button button-secondary",
+						href: o(e, {
+							namespace: O.namespace,
+							app_id: O.app_id,
+							driver_pod: O.driver_pod,
+							driver_uid: O.uid
+						}),
+						children: ["Check live driver ", /* @__PURE__ */ v.jsx(k, { name: "arrow" })]
+					})
+				})
+			]
 		})
-	] }) : /* @__PURE__ */ m.jsxs("div", {
+	] }) : /* @__PURE__ */ v.jsxs("div", {
 		className: "empty-state",
 		role: "status",
-		children: [/* @__PURE__ */ m.jsx("h1", { children: "Run history is not available" }), /* @__PURE__ */ m.jsx("p", { children: "Ask the service administrator to enable the metadata recorder." })]
+		children: [/* @__PURE__ */ v.jsx("h1", { children: "Run history is not available" }), /* @__PURE__ */ v.jsx("p", { children: "Ask the service administrator to enable the metadata recorder." })]
 	});
 }
-function dn({ config: e, transport: t, Submit: n, ConnectServers: i, Resources: o, namespaceEditable: s = e.namespaceEditable ?? !0 }) {
-	let c = r.useMemo(() => t ?? l({ basePath: e.basePath }), [t, e.basePath]), [u, d] = r.useState({
+function Sn({ config: e, transport: t, Submit: n, RunView: i, ConnectServers: o, Resources: s, namespaceEditable: c = e.namespaceEditable ?? !0 }) {
+	let l = r.useMemo(() => t ?? d({ basePath: e.basePath }), [t, e.basePath]), [u, f] = r.useState({
 		view: e.view,
 		namespace: e.namespace,
 		appId: e.appId
 	});
 	r.useEffect(() => {
-		d({
+		f({
 			view: e.view,
 			namespace: e.namespace,
 			appId: e.appId
@@ -12387,16 +12686,16 @@ function dn({ config: e, transport: t, Submit: n, ConnectServers: i, Resources: 
 		e.namespace,
 		e.appId
 	]);
-	let f = r.useRef(null), p = r.useRef(!1), h = r.useRef(void 0), [g, _] = r.useState();
+	let p = r.useRef(null), m = r.useRef(!1), h = r.useRef(void 0), [g, _] = r.useState();
 	r.useEffect(() => {
-		p.current && (p.current = !1, f.current?.querySelector("h1")?.focus());
+		m.current && (m.current = !1, p.current?.querySelector("h1")?.focus());
 	}, [u.view]);
-	let v = {
+	let y = {
 		...e,
 		...u
 	};
-	function y(t) {
-		if (d((e) => ({
+	function b(t) {
+		if (f((e) => ({
 			...e,
 			namespace: t
 		})), !e.embedded) {
@@ -12404,36 +12703,36 @@ function dn({ config: e, transport: t, Submit: n, ConnectServers: i, Resources: 
 			e.searchParams.set("namespace", t), window.history.replaceState(window.history.state, "", e);
 		}
 	}
-	return /* @__PURE__ */ m.jsxs("div", {
+	return /* @__PURE__ */ v.jsxs("div", {
 		className: `spark-console ${e.embedded ? "console-embedded" : "console-standalone"}`,
-		children: [!e.embedded && /* @__PURE__ */ m.jsxs("aside", {
+		children: [!e.embedded && /* @__PURE__ */ v.jsxs("aside", {
 			className: "console-sidebar",
 			"aria-label": "Console navigation",
 			children: [
-				/* @__PURE__ */ m.jsxs("a", {
+				/* @__PURE__ */ v.jsxs("a", {
 					className: "brand",
 					href: a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(u.namespace)}`),
-					children: [/* @__PURE__ */ m.jsx(ee, {}), /* @__PURE__ */ m.jsxs("span", { children: ["spark", /* @__PURE__ */ m.jsx("span", {
+					children: [/* @__PURE__ */ v.jsx(A, {}), /* @__PURE__ */ v.jsxs("span", { children: ["spark", /* @__PURE__ */ v.jsx("span", {
 						className: "brand-subtitle",
 						children: "ON KUBERNETES"
 					})] })]
 				}),
-				/* @__PURE__ */ m.jsx("div", {
+				/* @__PURE__ */ v.jsx("div", {
 					className: "sidebar-section-label",
 					children: "WORKSPACE"
 				}),
-				/* @__PURE__ */ m.jsxs("nav", { children: [
-					/* @__PURE__ */ m.jsxs("a", {
-						className: `sidebar-link ${u.view === "apps" ? "sidebar-link-active" : ""}`,
-						"aria-current": u.view === "apps" ? "page" : void 0,
+				/* @__PURE__ */ v.jsxs("nav", { children: [
+					/* @__PURE__ */ v.jsxs("a", {
+						className: `sidebar-link ${["apps", "run"].includes(u.view) ? "sidebar-link-active" : ""}`,
+						"aria-current": ["apps", "run"].includes(u.view) ? "page" : void 0,
 						href: a(e.basePath, `/webserver/apps?namespace=${encodeURIComponent(u.namespace)}`),
-						children: [/* @__PURE__ */ m.jsx(T, { name: "grid" }), "Applications"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "grid" }), "Applications"]
 					}),
-					e.runsEnabled && /* @__PURE__ */ m.jsxs("a", {
+					e.runsEnabled && /* @__PURE__ */ v.jsxs("a", {
 						className: `sidebar-link ${u.view === "runs" ? "sidebar-link-active" : ""}`,
 						"aria-current": u.view === "runs" ? "page" : void 0,
 						href: a(e.basePath, `/webserver/runs?namespace=${encodeURIComponent(u.namespace)}`),
-						children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Recorded runs"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Recorded runs"]
 					}),
 					[[
 						"submit",
@@ -12444,128 +12743,134 @@ function dn({ config: e, transport: t, Submit: n, ConnectServers: i, Resources: 
 						"connect",
 						"Spark Connect",
 						"terminal",
-						e.connectEnabled && i
-					]].map(([t, n, r, i]) => i && /* @__PURE__ */ m.jsxs("a", {
+						e.connectEnabled && o
+					]].map(([t, n, r, i]) => i && /* @__PURE__ */ v.jsxs("a", {
 						className: `sidebar-link ${u.view === t ? "sidebar-link-active" : ""}`,
 						"aria-current": u.view === t ? "page" : void 0,
 						href: a(e.basePath, `/webserver/${t}?namespace=${encodeURIComponent(u.namespace)}`),
-						children: [/* @__PURE__ */ m.jsx(T, { name: r }), n]
+						children: [/* @__PURE__ */ v.jsx(k, { name: r }), n]
 					}, t)),
-					u.view === "logs" && /* @__PURE__ */ m.jsxs("span", {
+					u.view === "logs" && /* @__PURE__ */ v.jsxs("span", {
 						className: "sidebar-link sidebar-link-active",
 						"aria-current": "page",
-						children: [/* @__PURE__ */ m.jsx(T, { name: "terminal" }), "Driver logs"]
+						children: [/* @__PURE__ */ v.jsx(k, { name: "terminal" }), "Driver logs"]
 					})
 				] }),
-				/* @__PURE__ */ m.jsxs("div", {
+				/* @__PURE__ */ v.jsxs("div", {
 					className: "sidebar-footer",
-					children: [/* @__PURE__ */ m.jsxs("span", {
+					children: [/* @__PURE__ */ v.jsxs("span", {
 						className: "sidebar-status",
-						children: [/* @__PURE__ */ m.jsx(T, { name: "layers" }), "Kubernetes console"]
-					}), /* @__PURE__ */ m.jsxs("span", {
+						children: [/* @__PURE__ */ v.jsx(k, { name: "layers" }), "Kubernetes console"]
+					}), /* @__PURE__ */ v.jsxs("span", {
 						className: "sidebar-version",
 						children: ["v", e.version]
 					})]
 				})
 			]
-		}), /* @__PURE__ */ m.jsxs("main", {
+		}), /* @__PURE__ */ v.jsxs("main", {
 			className: "console-main",
-			children: [/* @__PURE__ */ m.jsx("div", {
+			children: [/* @__PURE__ */ v.jsx("div", {
 				className: "console-content",
-				ref: f,
-				children: !e.embedded && u.view === "submit" && e.submissionEnabled && n ? /* @__PURE__ */ m.jsx(n, { config: v }) : !e.embedded && u.view === "connect" && e.connectEnabled && i ? /* @__PURE__ */ m.jsx(i, {
-					config: v,
-					onNamespaceChange: y
-				}) : u.view === "runs" ? /* @__PURE__ */ m.jsx(un, {
-					config: v,
-					transport: c,
-					namespaceEditable: s,
-					onNamespaceChange: y
-				}) : u.view === "logs" ? /* @__PURE__ */ m.jsx(sn, {
-					config: v,
-					transport: c,
+				ref: p,
+				children: !e.embedded && u.view === "run" && i ? /* @__PURE__ */ v.jsx(i, {
+					config: y,
+					transport: l
+				}, JSON.stringify(e.run)) : !e.embedded && u.view === "submit" && e.submissionEnabled && n ? /* @__PURE__ */ v.jsx(n, { config: y }) : !e.embedded && u.view === "connect" && e.connectEnabled && o ? /* @__PURE__ */ v.jsx(o, {
+					config: y,
+					onNamespaceChange: b
+				}) : u.view === "runs" ? /* @__PURE__ */ v.jsx(xn, {
+					config: y,
+					transport: l,
+					namespaceEditable: c,
+					onNamespaceChange: b
+				}) : u.view === "logs" ? /* @__PURE__ */ v.jsx(vn, {
+					config: y,
+					transport: l,
 					onBack: function() {
-						p.current = !0, _(h.current), d({
+						m.current = !0, _(h.current), f({
 							view: "apps",
 							namespace: u.namespace,
 							appId: void 0
 						});
 					}
-				}) : /* @__PURE__ */ m.jsx(bt, {
-					Resources: o,
+				}) : /* @__PURE__ */ v.jsx(_e, {
+					Resources: s,
 					restoreLogsFor: g,
 					onFocusRestored: () => _(void 0),
-					config: v,
-					transport: c,
-					namespaceEditable: s,
+					config: y,
+					transport: l,
+					namespaceEditable: c,
 					onOpenLogs: function(t) {
-						p.current = !0, h.current = t.app_id, d({
+						m.current = !0, h.current = t.app_id, f({
 							view: "logs",
 							namespace: t.namespace || e.namespace,
 							appId: t.app_id
 						});
 					},
-					onNamespaceChange: y
+					onNamespaceChange: b
 				})
-			}), /* @__PURE__ */ m.jsxs("footer", {
+			}), /* @__PURE__ */ v.jsxs("footer", {
 				className: "console-footer",
-				children: [/* @__PURE__ */ m.jsx("span", { children: "Spark on Kubernetes" }), /* @__PURE__ */ m.jsxs("a", {
+				children: [/* @__PURE__ */ v.jsx("span", { children: "Spark on Kubernetes" }), /* @__PURE__ */ v.jsxs("a", {
 					href: "https://hussein.awala.fr/spark-on-k8s/",
 					target: "_blank",
 					rel: "noopener noreferrer",
-					children: ["Documentation", /* @__PURE__ */ m.jsx(T, { name: "external" })]
+					children: ["Documentation", /* @__PURE__ */ v.jsx(k, { name: "external" })]
 				})]
 			})]
 		})]
 	});
 }
 // src/standalone.tsx
-var fn = document.getElementById("spark-console-root"), pn = document.getElementById("spark-console-config");
-if (fn && pn) {
-	let e = JSON.parse(pn.textContent || "{}");
-	an.createRoot(fn).render(/* @__PURE__ */ m.jsx(
+var Cn = document.getElementById("spark-console-root"), wn = document.getElementById("spark-console-config");
+if (Cn && wn) {
+	let e = JSON.parse(wn.textContent || "{}");
+	gn.createRoot(Cn).render(/* @__PURE__ */ v.jsx(
 		// src/SparkConsole.tsx
 		function(e) {
 			try {
 				a(e.config.basePath, "/");
 			} catch {
-				return /* @__PURE__ */ m.jsx("div", {
+				return /* @__PURE__ */ v.jsx("div", {
 					className: "spark-console console-embedded",
-					children: /* @__PURE__ */ m.jsx("div", {
+					children: /* @__PURE__ */ v.jsx("div", {
 						className: "console-content",
-						children: /* @__PURE__ */ m.jsx("p", {
+						children: /* @__PURE__ */ v.jsx("p", {
 							role: "alert",
 							children: "The console base path is invalid. Check the deployment configuration."
 						})
 					})
 				});
 			}
-			return /* @__PURE__ */ m.jsx(dn, { ...e });
+			return /* @__PURE__ */ v.jsx(Sn, { ...e });
 		},
 		{
+			RunView: function({ config: e, transport: t }) {
+				return !e.run || e.run.namespace !== e.namespace || e.embedded ? /* @__PURE__ */ v.jsx("p", {
+					role: "alert",
+					children: "This run link is incomplete."
+				}) : /* @__PURE__ */ v.jsx(nt, {
+					config: e,
+					run: e.run,
+					transport: t
+				});
+			},
 			ConnectServers: function(e) {
 				let { config: t } = e;
-				return !t.connectEnabled || t.embedded ? /* @__PURE__ */ m.jsx("p", {
+				return !t.connectEnabled || t.embedded ? /* @__PURE__ */ v.jsx("p", {
 					role: "status",
 					children: "Spark Connect is unavailable."
-				}) : /* @__PURE__ */ m.jsx(wt, { ...e }, JSON.stringify([t.basePath, t.namespace]));
+				}) : /* @__PURE__ */ v.jsx(cn, { ...e }, JSON.stringify([t.basePath, t.namespace]));
 			},
 			Submit: function({ config: e }) {
-				return e.embedded || !e.submissionEnabled ? null : /* @__PURE__ */ m.jsx(xe, { config: e }, JSON.stringify([
+				return e.embedded || !e.submissionEnabled ? null : /* @__PURE__ */ v.jsx(Et, { config: e }, JSON.stringify([
 					e.basePath,
 					e.namespace,
 					e.namespaceEditable,
 					e.namespaces
 				]));
 			},
-			Resources: function({ config: e, app: t }) {
-				if (e.embedded || t.source !== "kubernetes" || !t.namespace || !t.driver_pod || !t.driver_uid) return null;
-				let n = new URLSearchParams({ driver_uid: t.driver_uid }), r = a(e.basePath, `/webserver/api/apps/${encodeURIComponent(t.namespace)}/pods/${encodeURIComponent(t.driver_pod)}/resources?${n}`);
-				return /* @__PURE__ */ m.jsx(C, {
-					url: r,
-					app: t
-				}, r);
-			},
+			Resources: et,
 			config: e
 		}
 	));

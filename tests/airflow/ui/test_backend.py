@@ -212,6 +212,93 @@ def test_authorized_writes_resolve_actual_id_and_use_separate_permissions(
         assert h.authorized.call_args.args[-1] == permission
         assert h.requests[-1].method == upstream_method
         assert str(h.requests[-1].url) == f"https://spark.example/service/app/spark/{APP_ID}"
+        assert "x-spark-driver-uid" not in h.requests[-1].headers
+
+
+@pytest.mark.parametrize("method,path", [("post", "/api/kill"), ("delete", "/api/application")])
+@pytest.mark.parametrize("browser_uid", [None, "driver-123"])
+def test_write_sends_only_the_freshly_verified_driver_uid(harness, method, path, browser_uid):
+    import httpx
+
+    with harness(writes=True) as h:
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = httpx.Response(
+            200, json={**APPLICATION, "driver_uid": "driver-123"}
+        )
+        headers = {
+            "Origin": "https://airflow.example",
+            "X-Spark-On-K8s-Action": "true",
+            "Authorization": "Bearer browser-secret",
+        }
+        if browser_uid is not None:
+            headers["X-Spark-Driver-Uid"] = browser_uid
+        response = getattr(h.client, method)(path, params=QUERY, headers=headers)
+        assert response.status_code == 204
+        lookup, action = h.requests
+        assert "x-spark-driver-uid" not in lookup.headers
+        assert action.headers.get_list("x-spark-driver-uid") == ["driver-123"]
+        assert "authorization" not in action.headers
+
+
+@pytest.mark.parametrize("method,path", [("post", "/api/kill"), ("delete", "/api/application")])
+@pytest.mark.parametrize("current_uid", [None, "replacement"])
+def test_confirmed_uid_requires_a_matching_live_driver_and_invalidates_cache(
+    harness, method, path, current_uid
+):
+    import httpx
+
+    with harness(writes=True, snapshot_ttl=60) as h:
+        lookup = f"/service/webserver/api/apps/spark/pods/{POD}"
+        h.responses[lookup] = httpx.Response(200, json={**APPLICATION, "driver_uid": "original"})
+        assert h.client.get("/api/application", params=QUERY).json()["driver_uid"] == "original"
+        h.responses[lookup] = httpx.Response(200, json={**APPLICATION, "driver_uid": current_uid})
+        response = getattr(h.client, method)(
+            path,
+            params=QUERY,
+            headers={
+                "Origin": "https://airflow.example",
+                "X-Spark-On-K8s-Action": "true",
+                "X-Spark-Driver-Uid": "original",
+            },
+        )
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "driver_changed"
+        assert h.client.get("/api/application", params=QUERY).json()["driver_uid"] == current_uid
+        assert [request.method for request in h.requests] == ["GET", "GET", "GET"]
+
+
+@pytest.mark.parametrize("values", [[""], ["a", "a"], ["a,b"], ["a b"], ["a" * 129]])
+def test_malformed_driver_uid_stops_before_lookup(harness, values):
+    with harness(writes=True) as h:
+        response = h.client.post(
+            "/api/kill",
+            params=QUERY,
+            headers=[
+                ("Origin", "https://airflow.example"),
+                ("X-Spark-On-K8s-Action", "true"),
+                *(("X-Spark-Driver-Uid", value) for value in values),
+            ],
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"]["code"] == "invalid_request"
+        assert not h.requests
+
+
+def test_malformed_service_uid_never_becomes_a_request_header(harness):
+    import httpx
+
+    with harness(writes=True) as h:
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}"] = httpx.Response(
+            200, json={**APPLICATION, "driver_uid": "invalid\nprivate"}
+        )
+        response = h.client.delete(
+            "/api/application",
+            params=QUERY,
+            headers={"Origin": "https://airflow.example", "X-Spark-On-K8s-Action": "true"},
+        )
+        assert response.status_code == 502
+        assert response.json()["detail"]["code"] == "invalid_response"
+        assert "private" not in response.text
+        assert [request.method for request in h.requests] == ["GET"]
 
 
 def test_writes_disabled_by_default_and_capabilities_match(harness):

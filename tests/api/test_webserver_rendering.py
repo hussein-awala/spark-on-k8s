@@ -133,3 +133,22 @@ def test_optional_console_pages(monkeypatch, view, flag):
         assert config[flag] and config["watchEnabled"]
         assert config["view"] == view and config["namespace"] == "analytics"
         assert client.get(f"{path}?namespace=another").status_code == 403
+
+
+def test_run_link_validates_identity_and_preserves_gateway_scope(monkeypatch):
+    monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_NAMESPACES", "analytics")
+    client = make_client("/platform/spark")
+    run = {"namespace": "analytics", "app_id": "job-01", "driver_pod": "short-driver", "driver_uid": "uid-1"}
+    path = "/webserver/run"
+    with mock.patch("spark_on_k8s.api.KubernetesClientSingleton.client") as kubernetes:
+        config = bootstrap(client.get(path, params=run))
+        assert config["view"] == "run"
+        assert config["basePath"] == "/platform/spark"
+        assert config["run"] == run
+        assert config["namespace"] == run["namespace"]
+        assert client.get(path, params={**run, "namespace": "other"}).status_code == 403
+        assert client.get(path, params={"namespace": "analytics"}).status_code == 422
+        for key in ("driver_pod", "app_id", "driver_uid"):
+            for value in ("", "two words", [run[key], "replacement"]):
+                assert client.get(path, params={**run, key: value}).status_code == 400
+        kubernetes.assert_not_called()

@@ -1,0 +1,33 @@
+.spark-console .run-view {
+  max-width: 1000px;
+  overflow-wrap: anywhere;
+}
+.spark-console .run-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+.spark-console .run-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+  margin-bottom: 22px;
+  font-size: 12px;
+}
+.spark-console .run-view > .text-link {
+  display: inline-flex;
+  white-space: normal;
+}
+.spark-console .run-view .page-heading > div {
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .spark-console .run-view .page-heading {
+    flex-wrap: wrap;
+  }
+}

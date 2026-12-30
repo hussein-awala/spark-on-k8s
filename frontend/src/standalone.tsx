@@ -1,3 +1,4 @@
+import { RunView } from "./RunView";
 import { Resources } from "./Resources";
 import { Submit } from "./Submit";
 import { ConnectServers } from "./ConnectServers";
@@ -11,6 +12,7 @@ if (element && bootstrap) {
   const config = JSON.parse(bootstrap.textContent || "{}") as ConsoleConfig;
   createRoot(element).render(
     <SparkConsole
+      RunView={RunView}
       ConnectServers={ConnectServers}
       Submit={Submit}
       Resources={Resources}

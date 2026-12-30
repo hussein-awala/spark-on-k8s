@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusBadge } from "./Applications";
-import { errorMessage } from "./client";
+import { errorMessage, runPath } from "./client";
 import { Dialog } from "./Dialog";
 import { Icon } from "./icons";
 import "./runs.css";
@@ -433,6 +433,25 @@ export function Runs({
               </div>
             ))}
           </dl>
+          {!config.embedded &&
+            !selected.disappeared_at &&
+            selected.app_id &&
+            selected.driver_pod &&
+            selected.uid && (
+              <div className="dialog-actions">
+                <a
+                  className="button button-secondary"
+                  href={runPath(config, {
+                    namespace: selected.namespace,
+                    app_id: selected.app_id,
+                    driver_pod: selected.driver_pod,
+                    driver_uid: selected.uid,
+                  })}
+                >
+                  Check live driver <Icon name="arrow" />
+                </a>
+              </div>
+            )}
         </Dialog>
       )}
     </>

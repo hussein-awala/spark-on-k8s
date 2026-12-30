@@ -281,11 +281,16 @@ and runs Airflow 2.11.2 and 3.4.1 in service-account-bearing pods against the
 representative Spark 4.0.5 image. It checks successful work, deliberate Spark
 failure after real executor work, and an unschedulable startup timeout, each in
 synchronous and deferred mode. Deferred cases run and resume the real trigger.
-Each case also checks that the driver carries its task-key label.
+Mapped cases cover deferred execution and a retry after Airflow clears XCom.
+The `worker-reattach` case kills a separate submission process before the
+driver XCom write. The retry must find the original driver by its task-key
+label. Compare `submitted_driver_uid` with `driver_uid` in the result to
+confirm that the same driver finished the application.
 
-This uses Airflow's `DAG.test()` engine, metadata database and XCom. It does not
-qualify a separately deployed scheduler, executor or triggerer process,
-worker-crash recovery, or a retry reattaching by label. The broader Spark runtime matrix remains in the Spark
+This uses Airflow's `DAG.test()` engine, metadata database and XCom. The test
+task reports the submission process's death to Airflow. Coverage excludes
+worker-loss detection by a deployed scheduler, executor recovery and a separate
+triggerer process. The broader Spark runtime matrix remains in the Spark
 compatibility workflow. Follow the Airflow workflow's image-building and kind
 setup, then run its exact host command from the repository root:
 
@@ -299,7 +304,7 @@ setup, then run its exact host command from the repository root:
 ```
 
 The default context is `kind-airflow-compat`; the runner refuses non-kind
-contexts. Inspect all six cases in `result.json`, the Airflow log, cluster
+contexts. Inspect all nine cases in `result.json`, the Airflow log, cluster
 pods/events/logs and kind logs. A passing unit suite or an unexecuted workflow is
 not real-cluster evidence. See the [development guide](../development.md) for
 installed-wheel checks and the complete validation policy.

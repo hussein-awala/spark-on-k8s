@@ -6,17 +6,14 @@ image as a Kubernetes pod with an in-cluster service account. It uses Airflow's
 trigger runner and deferred-task resumption. Spark drivers and executors run as
 separate real Kubernetes pods. No Kubernetes or trigger calls are mocked.
 
-This is **not** a deployed scheduler/executor/triggerer-process test. It does not
-establish worker-crash recovery, scheduler retry behavior, or a retry reattaching
-after Airflow clears XCom. Each case checks that the real driver carries the
-task-key label matching its ownership annotation, after the operator's label
-lookup has run against the cluster. Reattachment decisions by label and by retained
-XCom are covered by the operator regression tests. Production scheduler coverage
-needs a separate, explicitly scoped deployment fixture.
+Each case checks that the driver carries the task-key label matching its ownership
+annotation. The suite exercises retries inside `DAG.test()`. It does not cover a
+deployed scheduler detecting a dead executor worker, recovery from loss of the
+Airflow pod, or a separate triggerer process.
 
 The workflow runs Airflow 2.11.2 and 3.4.1 on Python 3.12 against one representative
 Spark 4.0.5 image. Existing Spark compatibility CI owns the broader Spark matrix.
-Each Airflow version runs six cases: successful Spark execution, deliberate
+Each Airflow version runs nine cases. The first six cover successful Spark execution, deliberate
 application failure after actual executor work, and an unschedulable startup
 timeout, each with synchronous and deferrable execution. The startup-timeout
 cases require a real Pending/Unschedulable pod and operator cleanup even when
@@ -24,6 +21,22 @@ cases require a real Pending/Unschedulable pod and operator cleanup even when
 Failure and timeout cases must log the operator's failure postmortem: the failures
 a driver log tail, the timeouts an `unschedulable` finding read before deletion.
 Successful cases must not log one.
+
+Two cases exercise dynamically mapped tasks. `mapped-deferred` resumes both
+mapped instances. In `mapped-reattach`, index 1 raises an exception after
+submitting and writing XCom. Airflow clears the XCom, and the retry must adopt
+that index's driver by its task-key label.
+
+In `worker-reattach`, the first attempt starts a separate Python process with
+the task's identity. It runs the installed operator's submission code, reads
+the driver UID from Kubernetes, writes it to a temporary file and kills itself
+with `SIGKILL` before the operator can persist a driver XCom. The supervising
+task waits up to 90 seconds and reports the loss to Airflow. Only the harness
+uses the file. The retry has to find the driver by label. The result must show
+`submission_worker_signal` of `SIGKILL`, `task_try_number` of 2 and identical
+`submitted_driver_uid` and `driver_uid`. The observer must see just that UID,
+the Spark job must complete real executor work and the harness checks garbage
+collection for up to 90 seconds after deleting the retained driver.
 
 The successful and deliberately failing applications also check environment
 variables inside the driver and executor Python workers. `spark.kubernetes.driverEnv.*`

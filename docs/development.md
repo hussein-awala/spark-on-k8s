@@ -217,12 +217,13 @@ at an arbitrary current kubeconfig context.
   `tests/integration/airflow/run_kubernetes.py` against Airflow 2.11.2 and 3.4.1
   on Python 3.12 with one representative Spark 4.0.5 image. Six cases cover success,
   executor-backed application failure and Pending/Unschedulable startup timeout,
-  each synchronously and with real deferred-task resumption. The runner uses
-  `DAG.test()` in a Kubernetes pod with real database/XCom/inline triggers; this
-  does not exercise a deployed scheduler, separate triggerer process, worker crash
-  or a retry reattaching after XCom clearing. Each case checks that the real driver
-  carries its task-key label after the operator's label lookup. Reattachment
-  decisions by label and retained XCom remain covered by operator regression tests.
+  each synchronously and with real deferred-task resumption. Two mapped cases
+  exercise deferred tasks and reattachment after Airflow clears XCom. A ninth
+  case kills the submission process before the driver XCom write. The retry
+  must adopt the original driver by task-key label and finish with the same UID.
+  The runner uses `DAG.test()` in a Kubernetes pod with a real database, XCom and
+  inline triggers. A deployed scheduler detecting worker loss and a separate
+  triggerer process remain outside this coverage.
 - `.github/workflows/spark-connect.yml` runs `tests/integration/connect/run.py`
   against a separate local Spark Connect server for client compatibility. Its
   Kubernetes job additionally creates Spark 4.0.5/4.3.0 servers with real executors
@@ -308,7 +309,7 @@ host command is:
   --artifacts "$RUNNER_TEMP/airflow-kubernetes-results"
 ```
 
-A valid result includes `result.json` with all six cases passed, the Airflow log,
+A valid result includes `result.json` with all nine cases passed, the Airflow log,
 Kubernetes pod/event/log evidence and kind logs. See the
 [harness boundary](https://github.com/hussein-awala/spark-on-k8s/blob/main/tests/integration/airflow/README.md)
 before claiming broader scheduler coverage.

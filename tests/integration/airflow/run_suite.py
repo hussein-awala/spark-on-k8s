@@ -18,6 +18,7 @@ CASES = (
     "deferred-timeout",
     "mapped-deferred",
     "mapped-reattach",
+    "worker-reattach",
 )
 PREFIX = "AIRFLOW_K8S_CASE_RESULT "
 
@@ -68,8 +69,7 @@ def main():
                 assert "Spark application startup timeout exceeded" in result.stdout, "Wrong failure reason"
             # The operator logs a postmortem before cleanup for unsuccessful applications only.
             postmortem = "Spark failure postmortem for "
-            # Both mapped cases end with succeeded applications.
-            if scenario.endswith("success") or scenario.startswith("mapped"):
+            if scenario.endswith(("success", "reattach")) or scenario == "mapped-deferred":
                 assert postmortem not in result.stdout, "Postmortem logged for a successful application"
             else:
                 assert postmortem in result.stdout, "Missing failure postmortem"
@@ -81,8 +81,8 @@ def main():
             if scenario.startswith("deferred") or scenario == "mapped-deferred":
                 # Both supported Airflow versions emit this only after running the inline trigger.
                 assert "Trigger completed" in result.stdout, "Airflow did not resume a real trigger"
-            if scenario == "mapped-reattach":
-                # Airflow cleared the lost try's XCom, so only the task-key label can find its driver.
+            if scenario.endswith("reattach"):
+                # The first try's driver XCom was either cleared or never written.
                 assert "found by its task-key label" in result.stdout, "The retry did not reattach by label"
         except Exception as error:
             if isinstance(error, subprocess.TimeoutExpired) and error.stdout:

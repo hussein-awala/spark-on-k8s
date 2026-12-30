@@ -8,11 +8,17 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from airflow.exceptions import AirflowException
 from kubernetes import client as k8s, config
 from spark_on_k8s.airflow.operators import SparkOnK8SOperator
 from spark_on_k8s.client import ExecutorInstances, PodResources
@@ -20,20 +26,54 @@ from spark_on_k8s.utils.console_models import AirflowTaskContext
 
 from airflow import DAG
 
+if version("apache-airflow").startswith("2."):
+    from airflow.exceptions import AirflowFailException
+else:
+    from airflow.sdk.exceptions import AirflowFailException
+
 CASE = os.environ["AIRFLOW_K8S_CASE"]
 NAMESPACE = os.environ["AIRFLOW_K8S_NAMESPACE"]
 MODE, OUTCOME = CASE.split("-", 1)
+WORKER_LOSS = CASE == "worker-reattach"
+if WORKER_LOSS:
+    OUTCOME = "success"
 TIMEOUT = 15
 REQUEST_TIMEOUT = (5, 15)
+
+
+class LoseSubmissionWorker(SparkOnK8SOperator):
+    """Keep DAG.test alive to retry when the process submitting the driver dies before XCom."""
+
+    def _submit_new_job(self, context):
+        identity = self._task_identity(context)
+        if not identity or identity.try_number != 1:
+            raise AirflowFailException("Retry tried to submit a second driver")
+        # A fresh interpreter avoids forking Airflow's DB sessions and the observer thread.
+        try:
+            worker = subprocess.run(
+                [sys.executable, "-I", __file__, "--submit-worker"],
+                input=identity.model_dump_json(),
+                text=True,
+                timeout=90,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise AirflowFailException("Submission worker timed out before confirming its loss") from error
+        receipt = Path(os.environ["AIRFLOW_K8S_WORKER_RECEIPT"])
+        if worker.returncode != -signal.SIGKILL or not receipt.is_file():
+            raise AirflowFailException(f"Expected SIGKILL after driver creation, got {worker.returncode}")
+        receipt.rename(receipt.with_suffix(".verified"))
+        raise AirflowException("Submission worker died by SIGKILL before the driver XCom write")
+
 
 with DAG(
     dag_id="spark_kubernetes_" + CASE.replace("-", "_"),
     start_date=datetime(2026, 1, 1, tzinfo=UTC),
     schedule=None,
     catchup=False,
-    default_args={"retries": 0},
+    default_args={"retries": 1 if WORKER_LOSS else 0, "retry_delay": timedelta(seconds=0)},
 ) as dag:
-    SparkOnK8SOperator(
+    operator = LoseSubmissionWorker if WORKER_LOSS else SparkOnK8SOperator
+    operator(
         task_id="spark",
         namespace=NAMESPACE,
         image=os.environ["AIRFLOW_K8S_SPARK_IMAGE"],
@@ -65,7 +105,36 @@ with DAG(
         startup_timeout=TIMEOUT if OUTCOME == "timeout" else 120,
         execution_timeout=timedelta(seconds=300),
         on_finish_action="keep",
+        reattach_succeeded=WORKER_LOSS,
     )
+
+
+def submit_worker():
+    # Only the public task identity crosses the process boundary. This DAG has no templates.
+    identity = AirflowTaskContext.model_validate_json(sys.stdin.read())
+    assert WORKER_LOSS and identity.try_number == 1
+    task = dag.get_task("spark")
+    SparkOnK8SOperator._submit_new_job(task, {"ti": identity})
+    config.load_incluster_config()
+    driver = k8s.CoreV1Api().read_namespaced_pod(
+        task._driver_pod_name, NAMESPACE, _request_timeout=REQUEST_TIMEOUT
+    )
+    assert driver.metadata.labels["spark-on-k8s.io/airflow-task-key"] == identity.task_key()
+    assert driver.metadata.uid
+    Path(os.environ["AIRFLOW_K8S_WORKER_RECEIPT"]).write_text(driver.metadata.uid)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def recovery_evidence(task, owner, observed, final_uid):
+    receipt = Path(os.environ["AIRFLOW_K8S_WORKER_RECEIPT"]).with_suffix(".verified")
+    original_uid = receipt.read_text()
+    assert owner.try_number == 1 and task.try_number == 2, (owner.try_number, task.try_number)
+    assert original_uid == final_uid and set(observed) == {original_uid}, "Driver replaced after worker loss"
+    return {
+        "submission_worker_signal": "SIGKILL",
+        "submitted_driver_uid": original_uid,
+        "task_try_number": task.try_number,
+    }
 
 
 def main():
@@ -110,7 +179,8 @@ def main():
     owner = driver.metadata.annotations.get("spark-on-k8s.io/airflow-task")
     assert owner, "Missing real task attribution"
     # Retries select earlier attempts' drivers by this label; the operator listed it before submitting.
-    task_key = AirflowTaskContext.model_validate_json(owner).task_key()
+    owner = AirflowTaskContext.model_validate_json(owner)
+    task_key = owner.task_key()
     assert driver.metadata.labels.get("spark-on-k8s.io/airflow-task-key") == task_key, "Missing task key"
     driver_container = next(container for container in driver.spec.containers if container.name == "driver")
     # The Kubernetes API may omit value="" while retaining the environment entry.
@@ -194,6 +264,9 @@ def main():
             assert {name: executor_env.get(name) for name in expected_driver_env} == environment["executors"][
                 0
             ]
+    recovery = (
+        recovery_evidence(task_instances[0], owner, observed, driver.metadata.uid) if WORKER_LOSS else {}
+    )
     if remaining:
         api.delete_namespaced_pod(driver.metadata.name, NAMESPACE, _request_timeout=REQUEST_TIMEOUT)
     app_id = driver.metadata.labels["spark-app-id"]
@@ -226,6 +299,7 @@ def main():
                 "state": run.state,
                 "task_state": task_instances[0].state,
                 "driver_uid": driver.metadata.uid,
+                **recovery,
                 "driver_phase": driver.status.phase,
                 "driver_conditions": [
                     {"type": condition.type, "status": condition.status, "reason": condition.reason}
@@ -245,4 +319,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--submit-worker"]:
+        submit_worker()
+    elif WORKER_LOSS:
+        with TemporaryDirectory() as directory:
+            os.environ["AIRFLOW_K8S_WORKER_RECEIPT"] = str(Path(directory) / "driver")
+            main()
+    else:
+        main()

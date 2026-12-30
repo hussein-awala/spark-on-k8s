@@ -21,6 +21,7 @@ CASES = {
     "deferred-timeout",
     "mapped-deferred",
     "mapped-reattach",
+    "worker-reattach",
 }
 
 

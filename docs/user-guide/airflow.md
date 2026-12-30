@@ -170,6 +170,23 @@ and cannot be overridden by user annotations or labels. Previously literal Jinja
 expressions in these newly templated fields will now be rendered; review existing
 DAGs when upgrading.
 
+### Choose node pools per run
+
+Both `SparkOnK8SOperator` and `SparkSqlOnK8SOperator` render the values of
+`driver_node_selector` and `executor_node_selector` as inline Jinja templates.
+For example, add these arguments to the task above to keep the driver on a
+fixed pool and select a larger executor pool for a backfill:
+
+```python
+params={"workload": "daily"},
+driver_node_selector={"pool": "drivers"},
+executor_node_selector={"pool": "{{ 'large' if params.workload == 'backfill' else 'standard' }}"},
+```
+
+Use label keys and values that exist on your nodes. Keys stay literal and
+values stay strings even with native rendering enabled. A retry that reattaches
+to an existing driver leaves its placement unchanged.
+
 ### Retries and reattachment
 
 Each driver the operator submits carries the reserved `spark-on-k8s.io/airflow-task`

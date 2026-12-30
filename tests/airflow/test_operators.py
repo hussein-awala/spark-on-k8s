@@ -432,6 +432,35 @@ class TestSparkOnK8SOperator:
             )
 
 
+@pytest.mark.parametrize("sql", [False, True])
+@pytest.mark.parametrize("native", [False, True])
+def test_node_selector_values_render_as_inline_strings(sql, native):
+    from spark_on_k8s.airflow._compat import DAG
+    from spark_on_k8s.airflow.operators import SparkOnK8SOperator, SparkSqlOnK8SOperator
+
+    dag = DAG(dag_id="placement", schedule=None, render_template_as_native_obj=native)
+    driver = {"pool": "driver-{{ params.pool }}", "zone": "1"}
+    executor = {"pool": "{{ params.pool }}", "workload": "batch.sql"}
+    operator = SparkSqlOnK8SOperator if sql else SparkOnK8SOperator
+    task = operator(
+        task_id="spark",
+        image="spark:test",
+        dag=dag,
+        app_waiter="no_wait",
+        driver_node_selector=driver,
+        executor_node_selector=executor,
+        **({"sql": "SELECT 1"} if sql else {"app_path": "local:///job.py"}),
+    )
+    task.render_template_fields(context={"params": {"pool": "2"}})
+    with mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="driver") as submit:
+        task.execute({"ti": mock.Mock(xcom_pull=mock.Mock(return_value=None))})
+
+    assert submit.call_args.kwargs["driver_node_selector"] == {"pool": "driver-2", "zone": "1"}
+    assert submit.call_args.kwargs["executor_node_selector"] == {"pool": "2", "workload": "batch.sql"}
+    assert driver["pool"] == "driver-{{ params.pool }}"
+    assert executor["pool"] == "{{ params.pool }}"
+
+
 class TestSparkSqlOnK8SOperator:
     @mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app")
     def test_rendering_templates(self, mock_submit_app):

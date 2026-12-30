@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import re
 import time
+from collections import ChainMap
 from dataclasses import replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -111,8 +112,8 @@ class SparkOnK8SOperator(BaseOperator):
         volumes: List of volumes to mount to the driver and/or executors.
         driver_volume_mounts: List of volume mounts to mount to the driver.
         executor_volume_mounts: List of volume mounts to mount to the executors.
-        driver_node_selector: Node selector for the driver pod.
-        executor_node_selector: Node selector for the executor pods.
+        driver_node_selector: Node selector for the driver pod. Values support inline Jinja templates.
+        executor_node_selector: Node selector for the executor pods. Values support inline Jinja templates.
         driver_tolerations: Tolerations for the driver pod.
         driver_ephemeral_configmaps_volumes: List of ConfigMaps to mount as ephemeral volumes to the driver.
         driver_init_containers: List of init containers for the driver pod.
@@ -173,6 +174,8 @@ class SparkOnK8SOperator(BaseOperator):
         "image_pull_policy",
         "driver_resources",
         "executor_resources",
+        "driver_node_selector",
+        "executor_node_selector",
         "driver_labels",
         "executor_labels",
         "driver_annotations",
@@ -293,6 +296,30 @@ class SparkOnK8SOperator(BaseOperator):
         self.max_runtime = max_runtime
         self.reattach_by_label = reattach_by_label
         self.reattach_succeeded = reattach_succeeded
+
+    def render_template(
+        self,
+        content: Any,
+        context: Context,
+        jinja_env: jinja2.Environment | None = None,
+        seen_oids: set[int] | None = None,
+    ) -> Any:
+        if isinstance(content, dict) and (
+            content is self.driver_node_selector or content is self.executor_node_selector
+        ):
+            env = jinja_env or self.get_template_env()
+            rendered = {}
+            for key, value in content.items():
+                if not isinstance(value, str):
+                    rendered[key] = self.render_template(value, context, env, seen_oids)
+                    continue
+                # "batch.sql" is a label, never a SQL file. Keep Airflow's lazy
+                # context lookups and join fragments as text even in native DAGs.
+                template = env.from_string(value)
+                scope = template.new_context(ChainMap(context, template.globals), shared=True)
+                rendered[key] = "".join(map(str, template.root_render_func(scope)))
+            return rendered
+        return super().render_template(content, context, jinja_env, seen_oids)
 
     def _render_nested_template_fields(
         self,

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="9ee4bfc904f6c7880f713d6e9ead3ad05556899a">
+    <meta name="documentation-source" content="a6424f13b26b192b80c358e7612604ff79ebc476">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/9ee4bfc904f6c7880f713d6e9ead3ad05556899a"><code>9ee4bfc904f6</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/a6424f13b26b192b80c358e7612604ff79ebc476"><code>a6424f13b26b</code></a>.
   
 
           </div>
@@ -1224,6 +1224,17 @@
     <span class="md-ellipsis">
       
         Job file and CronJob
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#recover-after-losing-the-submitter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover after losing the submitter
       
     </span>
   </a>
@@ -5943,6 +5954,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#recover-after-losing-the-submitter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recover after losing the submitter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#failure-and-concurrency-semantics" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6162,21 +6184,31 @@ relative paths still resolve next to <code>job.yaml</code>.</p>
 <span class="w">              </span><span class="nt">persistentVolumeClaim</span><span class="p">:</span>
 <span class="w">                </span><span class="nt">claimName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">spark-receipts</span>
 </code></pre></div>
-<p>The receipt is written before waiting starts, to a new file named after the
-submitter pod, so a crashed or deleted submitter still leaves the run's namespace,
-application ID and driver UID. Use a volume the container user can write; the JSON
-result on stdout (kept in the pod log while Kubernetes retains the Job) carries the
-same identity. Resume observation or cancel from any machine with access to the
-cluster:</p>
-<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--namespace<span class="w"> </span>reporting<span class="w"> </span>--app-id<span class="w"> </span><span class="s2">"</span><span class="nv">$APP_ID</span><span class="s2">"</span><span class="w"> </span>--output<span class="w"> </span>json
-spark-on-k8s<span class="w"> </span>app<span class="w"> </span>cancel<span class="w"> </span>--receipt<span class="w"> </span>nightly-report-29000000-abcde.json<span class="w"> </span>--output<span class="w"> </span>json
+<h3 id="recover-after-losing-the-submitter">Recover after losing the submitter<a class="headerlink" href="#recover-after-losing-the-submitter" title="Permanent link">&para;</a></h3>
+<p>Use a persistent volume that supports hard links and allows the container
+user to create files. The submitter writes <code>/receipts/&lt;pod-name&gt;.json</code> before
+waiting. Its final JSON on stdout includes the same run identity if it
+finishes. After a crash, copy the saved file for that Job pod to your working
+directory and select the same Kubernetes cluster. Replace the example filename
+with your own.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>nightly-report-29000000-abcde.json<span class="w"> </span>--timeout<span class="w"> </span><span class="m">900</span><span class="w"> </span>--output<span class="w"> </span>json
+</code></pre></div>
+<p>This <a href="../automation/#observe-a-saved-run">resumes observation</a> without submitting
+another job. Each poll checks the recorded driver UID. If the driver is missing
+or has been replaced, the original outcome remains unknown. Check the output
+and any retained evidence before deciding whether to resubmit.</p>
+<p>If you decide to stop the original run, use the same receipt separately.
+The caller needs permission to read and delete the driver pod. An accepted
+deletion request does not establish that cleanup has finished.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span>cancel<span class="w"> </span>--receipt<span class="w"> </span>nightly-report-29000000-abcde.json<span class="w"> </span>--output<span class="w"> </span>json
 </code></pre></div>
 <h3 id="failure-and-concurrency-semantics">Failure and concurrency semantics<a class="headerlink" href="#failure-and-concurrency-semantics" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>A receipt is not data success.</strong> Exit code <code>0</code> with <code>app_waiter: wait</code> means
-  the application reached <code>Succeeded</code>; your application still owns output
-  correctness. Exit <code>3</code> means it failed; <code>5</code> and <code>6</code> mean observation timed out or
-  the outcome is unknown, and the application may still be running.</li>
+  the application reached <code>Succeeded</code>. Check the application output separately.
+  Exit <code>3</code> means it failed. Exit <code>4</code> during observation means the original
+  driver could no longer be found. Exit <code>5</code> signals a timeout and <code>6</code> an unknown
+  outcome. None of these three codes establishes workload failure.</li>
 <li><strong>Retries resubmit.</strong> Kubernetes retries a failed Job pod by starting a new
   pod, which submits a new application. <code>backoffLimit: 0</code> avoids duplicate runs
   after an ambiguous failure. To retry only confirmed Spark failures, add a
@@ -6364,7 +6396,7 @@ cannot detect credentials written under unrecognized names.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 10, 2026 11:31:12 UTC">November 10, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:27:53 UTC">December 30, 2026</span>
   </span>
 
     

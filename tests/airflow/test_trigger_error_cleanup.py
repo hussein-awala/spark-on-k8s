@@ -304,6 +304,8 @@ def test_driver_already_deleted_is_not_reported_as_a_cleanup_failure():
 @pytest.mark.parametrize(
     "fields",
     [
+        {"status": "Succeeded", "driver_uid": None},
+        {"status": "startup_timeout", "driver_uid": " "},
         {"status": "Pending"},
         {"status": "Running"},
         {"status": "success"},

@@ -167,3 +167,97 @@ def test_mapped_metadata_restoration_selects_only_the_current_map_index():
     task._driver_pod_name = POD
     task._restore_console_metadata({"ti": ti})
     assert task._spark_app_id == APP_ID
+
+
+def test_submitted_uid_follows_status_and_cleanup_without_an_extra_read():
+    from kubernetes import client as k8s
+    from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
+    from spark_on_k8s.utils.run import RunHandle
+
+    def submit(client, **kwargs):
+        client.last_submitted_app_id = APP_ID
+        client.last_submitted_run = RunHandle(
+            namespace="spark", app_id=APP_ID, driver_pod=POD, driver_uid="submitted"
+        )
+        return POD
+
+    task = make_task(on_finish_action="delete")
+    ti = mock.Mock(xcom_pull=mock.Mock(return_value=None))
+    api = mock.Mock()
+    api.read_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name=POD, uid="submitted"), status=k8s.V1PodStatus(phase="Succeeded")
+    )
+    with (
+        mock.patch("spark_on_k8s.airflow.operators._AirflowKubernetesClientManager", mock.MagicMock()),
+        mock.patch("kubernetes.client.CoreV1Api", return_value=api),
+        mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", autospec=True, side_effect=submit),
+    ):
+        assert task.execute({"ti": ti}) == "Succeeded"
+
+    pushed = {call.kwargs["key"]: call.kwargs["value"] for call in ti.xcom_push.call_args_list}
+    assert pushed[CONSOLE_XCOM_KEY]["driver_uid"] == "submitted"
+    api.read_namespaced_pod.assert_called_once_with(name=POD, namespace="spark")
+    assert api.delete_namespaced_pod.call_args.kwargs["body"].preconditions.uid == "submitted"
+
+
+@pytest.mark.parametrize("uid", ["replacement", "  ", 42])
+def test_retained_xcom_disallows_adoption_or_resubmission_on_identity_conflict(uid):
+    from airflow.exceptions import AirflowException
+    from kubernetes import client as k8s
+    from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
+
+    record = {"version": 1, "namespace": "spark", "driver_pod": POD, "driver_uid": uid, "app_id": APP_ID}
+    values = {"driver_pod_namespace": "spark", "driver_pod_name": POD, CONSOLE_XCOM_KEY: record}
+    ti = mock.Mock(xcom_pull=mock.Mock(side_effect=lambda **kwargs: values.get(kwargs["key"])))
+    task = make_task(reattach_succeeded=True, on_finish_action="delete")
+    api = mock.Mock()
+    api.read_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name=POD, uid="current"), status=k8s.V1PodStatus(phase="Succeeded")
+    )
+    with (
+        mock.patch("spark_on_k8s.airflow.operators._AirflowKubernetesClientManager", mock.MagicMock()),
+        mock.patch("kubernetes.client.CoreV1Api", return_value=api),
+        mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app") as submit,
+        pytest.raises(AirflowException, match="refusing to submit another application") as error,
+    ):
+        task.execute({"ti": ti})
+    assert "driver UID" in str(error.value.__cause__)
+    submit.assert_not_called()
+    api.list_namespaced_pod.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize("event_uid", ["different", None])
+def test_deferred_event_cannot_override_a_recorded_uid(event_uid):
+    from airflow.exceptions import AirflowException
+
+    metadata = {
+        "version": 1,
+        "namespace": "spark",
+        "driver_pod": POD,
+        "app_id": APP_ID,
+        "driver_uid": "submitted",
+    }
+    ti = mock.Mock(xcom_pull=mock.Mock(return_value=metadata))
+    task = make_task(on_finish_action="delete", deferrable=True, app_waiter="log")
+    event = {"namespace": "spark", "pod_name": POD, "status": "Succeeded"}
+    if event_uid:
+        event["driver_uid"] = event_uid
+    with (
+        mock.patch("spark_on_k8s.airflow.operators.SparkAppManager") as manager,
+        pytest.raises(AirflowException, match="disagree"),
+    ):
+        task.execute_complete({"ti": ti}, event)
+    manager.assert_not_called()
+    assert task._driver_pod_name is None
+
+
+def test_deferred_uid_still_protects_cleanup_when_xcom_unavailable():
+    ti = mock.Mock(xcom_pull=mock.Mock(side_effect=ConnectionError()))
+    task = make_task(on_finish_action="delete", deferrable=True)
+    event = {"namespace": "spark", "pod_name": POD, "status": "Succeeded", "driver_uid": "submitted"}
+    with mock.patch("spark_on_k8s.airflow.operators.SparkAppManager") as manager:
+        assert task.execute_complete({"ti": ti}, event) == "Succeeded"
+    manager.return_value.delete_app.assert_called_once_with(
+        namespace="spark", pod_name=POD, expected_driver_uid="submitted"
+    )

@@ -128,6 +128,20 @@ the driver stopped submits a new application with a new deadline. See
 | Finish cleanup fails for another reason | Task fails with the cleanup error as the cause of the Spark outcome: the failure or timeout, or `Succeeded`, so a retry is not mistaken for a Spark failure |
 | Airflow invokes `on_kill` with a known driver | `on_kill_action="keep"` retains, `"delete"` requests deletion, and `"kill"` requests process termination; default is `delete` |
 
+The operator records the Kubernetes driver pod UID at submission or label-based
+adoption. Both worker and triggerer check it on every status poll. If a new pod
+reuses that name, the task treats the original driver's outcome as unknown and
+leaves the replacement alone. A deferred trigger carries the UID through restarts
+and back to the worker, even if XCom is unavailable when the task resumes.
+
+Kubernetes enforces the recorded UID on deletion, including after a startup
+timeout and during `on_kill`. A UID conflict fails cleanup without retrying by
+name. The operator also checks the UID before opening a log stream, collecting
+failure evidence or signalling a driver. Kubernetes addresses log and exec
+requests by name, so replacement between verification and the request remains
+possible. Older XCom records and deferred triggers without a UID keep their
+previous name-based behavior. Upgrade workers and triggerers together.
+
 Do not assume every scheduler state change, worker loss or manual task-state
 edit invokes `on_kill`. A termination request also does not prove that application
 output was rolled back. The SDK/CLI retain applications after observation timeout
@@ -201,8 +215,9 @@ When an attempt starts, before submitting, the operator looks for an earlier
 driver of the same task instance in its `namespace`:
 
 1. If task XCom still records a driver, that driver is checked first. A Pending or
-   Running driver is adopted. Status lookup failures and Unknown status fail the
-   attempt. A confirmed absent (404) or terminal driver continues to step 2.
+   Running driver is adopted. An unreadable identity record, a changed driver UID,
+   a status lookup failure or Unknown status fails the attempt. A confirmed absent
+   (404) or terminal driver continues to step 2.
 2. With `reattach_by_label=True`, the default, it lists the drivers carrying the
    attempt's task key and acts as in the table below. Otherwise it submits a new
    application.
@@ -447,7 +462,9 @@ root-relative plugin URL needs to be configured.
 The tab uses the selected DAG, run, task, mapped index or region, and current
 attempt to resolve a small metadata record in XCom. Live data is checked against
 the `spark-on-k8s.io/airflow-task` annotation written on the driver by the operator.
-A mismatched or missing ownership annotation is rejected. A retry may adopt its
+A mismatched or missing ownership annotation is rejected. When the metadata
+record contains a driver UID, the tab also requires a matching live UID before
+showing live driver data or forwarding an action. A retry may adopt its
 own earlier attempt's driver; another task's driver cannot be selected by editing
 XCom. Older task submissions without the new metadata retain their existing
 operator links but cannot use the task tab's live features.

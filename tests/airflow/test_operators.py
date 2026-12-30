@@ -255,7 +255,7 @@ class TestSparkOnK8SOperator:
         spark_app_task.execute(
             {
                 "ti": mock.MagicMock(
-                    xcom_pull=mock.MagicMock(side_effect=["test-namespace", "existing-pod"]),
+                    xcom_pull=mock.MagicMock(side_effect=["test-namespace", "existing-pod", None]),
                 )
             }
         )
@@ -279,7 +279,7 @@ class TestSparkOnK8SOperator:
 
         task = SparkOnK8SOperator(task_id="spark", image="spark:test", app_path="local:///job.py")
         ti = mock.Mock(dag_id="dag", task_id="spark", map_index=map_index)
-        ti.xcom_pull.side_effect = ["default", "existing-driver"]
+        ti.xcom_pull.side_effect = ["default", "existing-driver", None]
         error = ApiException(status=status) if status is not None else ConnectionError("unreachable")
         with (
             mock.patch("spark_on_k8s.utils.app_manager.SparkAppManager.app_status", side_effect=error),
@@ -299,7 +299,7 @@ class TestSparkOnK8SOperator:
         task = SparkOnK8SOperator(
             task_id="spark", image="spark:test", app_path="local:///job.py", app_waiter="no_wait"
         )
-        ti = mock.Mock(xcom_pull=mock.Mock(side_effect=["default", "missing-driver"]))
+        ti = mock.Mock(xcom_pull=mock.Mock(side_effect=["default", "missing-driver", None]))
         with (
             mock.patch(
                 "spark_on_k8s.utils.app_manager.SparkAppManager.app_status",
@@ -316,7 +316,7 @@ class TestSparkOnK8SOperator:
         from spark_on_k8s.airflow.operators import SparkOnK8SOperator
 
         task = SparkOnK8SOperator(task_id="spark", image="spark:test", app_path="local:///job.py")
-        ti = mock.Mock(xcom_pull=mock.Mock(side_effect=["default", "existing-driver"]))
+        ti = mock.Mock(xcom_pull=mock.Mock(side_effect=["default", "existing-driver", None]))
         with (
             mock.patch(
                 "spark_on_k8s.utils.app_manager.SparkAppManager.app_status",
@@ -413,7 +413,7 @@ class TestSparkOnK8SOperator:
         spark_app_task.execute(
             {
                 "ti": mock.MagicMock(
-                    xcom_pull=mock.MagicMock(side_effect=["test-namespace", "existing-pod"]),
+                    xcom_pull=mock.MagicMock(side_effect=["test-namespace", "existing-pod", None]),
                 )
             }
         )

@@ -31,3 +31,13 @@
     flex-wrap: wrap;
   }
 }
+.spark-console .run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.spark-console .run-actions .muted {
+  font-size: 13px;
+}

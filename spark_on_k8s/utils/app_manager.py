@@ -25,6 +25,7 @@ from spark_on_k8s.utils.spark_app_status import (
     SparkAppDeletedError,
     SparkAppStartupTimeoutError,
     SparkAppStatus,
+    check_observed_driver,
     driver_container_name,
     driver_pod_selector,
     get_app_status,
@@ -164,6 +165,7 @@ class SparkAppManager(LoggingMixin):
         app_id: str | None = None,
         client: k8s.CoreV1Api | None = None,
         request_timeout: float | None = None,
+        expected_driver_uid: str | None = None,
     ) -> SparkAppStatus:
         """Get app status.
 
@@ -171,6 +173,7 @@ class SparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name. Defaults to None.
             app_id (str): App ID. Defaults to None.
+            expected_driver_uid: Reject a replacement before reading the driver phase.
             client (k8s.CoreV1Api, optional): Kubernetes client. Defaults to None.
 
         Returns:
@@ -199,6 +202,7 @@ class SparkAppManager(LoggingMixin):
                 if not pods:
                     raise ApiException(status=404, reason=f"No pods found for app {app_id}")
                 _pod = select_driver_pod(pods, app_id)
+            check_observed_driver(_pod, expected_driver_uid)
             return get_app_status(_pod)
 
         if client is None:
@@ -217,6 +221,7 @@ class SparkAppManager(LoggingMixin):
         should_print: bool = False,
         startup_timeout: float = 0,
         timeout: float | None = None,
+        expected_driver_uid: str | None = None,
     ) -> SparkAppStatus:
         """Wait for a Spark app to finish and return the observed status.
 
@@ -224,6 +229,7 @@ class SparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Require the original driver UID on every status read.
             poll_interval (float, optional): Poll interval in seconds. Defaults to 10.
             startup_timeout (float, optional): Timeout in seconds to wait for the app to start.
                 Defaults to 0 (no timeout).
@@ -246,6 +252,7 @@ class SparkAppManager(LoggingMixin):
                         pod_name=pod_name,
                         app_id=app_id,
                         client=api,
+                        expected_driver_uid=expected_driver_uid,
                         **({"request_timeout": deadline.remaining()} if timeout is not None else {}),
                     )
                     failed_reads = 0
@@ -304,6 +311,7 @@ class SparkAppManager(LoggingMixin):
         startup_timeout: float = 0,
         timeout: float | None = None,
         should_print: bool = False,
+        expected_driver_uid: str | None = None,
     ):
         """Stream logs from a Spark app.
 
@@ -311,6 +319,7 @@ class SparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Verify the driver UID before opening the log stream.
             startup_timeout (float, optional): Timeout in seconds to wait for the app to start.
                 Defaults to 0 (no timeout).
             timeout (float, optional): Overall observation deadline in seconds, including running jobs.
@@ -338,6 +347,7 @@ class SparkAppManager(LoggingMixin):
                     name=pod_name,
                     **deadline.request_options(),
                 )
+                check_observed_driver(pod, expected_driver_uid)
                 if pod.status.phase != "Pending":
                     break
                 deadline.sleep(_pending_poll_interval(start_time, startup_timeout, 5))
@@ -392,6 +402,11 @@ class SparkAppManager(LoggingMixin):
                         )
                         retries -= 1
                         deadline.sleep(5)
+                        if expected_driver_uid is not None:
+                            pod = api.read_namespaced_pod(
+                                namespace=namespace, name=pod_name, **deadline.request_options()
+                            )
+                            check_observed_driver(pod, expected_driver_uid)
                     finally:
                         close = getattr(stream, "close", None)
                         if close is not None:
@@ -429,6 +444,8 @@ class SparkAppManager(LoggingMixin):
         pod_name: str | None = None,
         app_id: str | None = None,
         should_print: bool = False,
+        *,
+        expected_driver_uid: str | None = None,
     ):
         """Signal a running driver and check the exec command's exit status.
 
@@ -439,6 +456,7 @@ class SparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Verify the driver UID before the name-based exec request.
             should_print (bool, optional): Whether to print logs instead of logging them.
 
         Raises:
@@ -460,6 +478,8 @@ class SparkAppManager(LoggingMixin):
                     namespace=namespace,
                     name=pod_name,
                 )
+            if expected_driver_uid is not None:
+                require_driver_uid(pod, expected_driver_uid)
             container_name = driver_container_name(pod)
             if pod.status.phase != "Running":
                 self.log(
@@ -511,7 +531,13 @@ class SparkAppManager(LoggingMixin):
             )
 
     def delete_app(
-        self, namespace: str, pod_name: str | None = None, app_id: str | None = None, force: bool = False
+        self,
+        namespace: str,
+        pod_name: str | None = None,
+        app_id: str | None = None,
+        force: bool = False,
+        *,
+        expected_driver_uid: str | None = None,
     ):
         """Delete an app.
 
@@ -519,13 +545,14 @@ class SparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Require this UID as a Kubernetes deletion precondition.
             force (bool, optional): Whether to force delete the app. Defaults to False.
         """
         if pod_name is None and app_id is None:
             raise ValueError("Either pod_name or app_id must be specified")
         with self.k8s_client_manager.client() as client:
             api = k8s.CoreV1Api(client)
-            preconditions = None
+            uid = expected_driver_uid
             if app_id:
                 # we don't use `delete_collection_namespaced_pod` to know if the app exists or not
                 pods = api.list_namespaced_pod(
@@ -535,14 +562,14 @@ class SparkAppManager(LoggingMixin):
                 pod = select_driver_pod(pods, app_id)
                 pod_name = pod.metadata.name
                 # Delete exactly the selected driver, not a replacement created after the lookup.
-                preconditions = k8s.V1Preconditions(uid=require_driver_uid(pod))
+                uid = require_driver_uid(pod, expected_driver_uid)
             api.delete_namespaced_pod(
                 name=pod_name,
                 namespace=namespace,
                 body=k8s.V1DeleteOptions(
                     grace_period_seconds=0 if force else None,
                     propagation_policy="Foreground",
-                    preconditions=preconditions,
+                    preconditions=k8s.V1Preconditions(uid=uid) if uid is not None else None,
                 ),
             )
 

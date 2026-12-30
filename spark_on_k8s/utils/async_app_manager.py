@@ -19,6 +19,7 @@ from spark_on_k8s.utils.spark_app_status import (
     SparkAppStartupTimeoutError,
     SparkAppStatus,
     SparkAppTargetError,
+    check_observed_driver,
     driver_container_name,
     driver_pod_selector,
     get_app_status,
@@ -26,13 +27,6 @@ from spark_on_k8s.utils.spark_app_status import (
     require_driver_uid,
     select_driver_pod,
 )
-
-
-def _checked_driver_uid(pod: k8s_async.V1Pod, expected: str | None) -> str:
-    uid = require_driver_uid(pod)
-    if expected is not None and expected != uid:
-        raise SparkAppTargetError("The Spark driver has changed since it was observed")
-    return uid
 
 
 async def _check_kill_status(websocket: aiohttp.ClientWebSocketResponse) -> None:
@@ -79,6 +73,7 @@ class AsyncSparkAppManager(LoggingMixin):
         pod_name: str | None = None,
         app_id: str | None = None,
         client: k8s_async.CoreV1Api | None = None,
+        expected_driver_uid: str | None = None,
     ) -> SparkAppStatus:
         """Get app status asynchronously.
 
@@ -86,6 +81,7 @@ class AsyncSparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name. Defaults to None.
             app_id (str): App ID. Defaults to None.
+            expected_driver_uid: Reject a replacement before reading the driver phase.
             client (k8s.CoreV1Api, optional): Kubernetes client. Defaults to None.
 
         Returns:
@@ -114,6 +110,7 @@ class AsyncSparkAppManager(LoggingMixin):
                 if not pods:
                     raise ApiException(status=404, reason=f"No pods found for app {app_id}")
                 _pod = select_driver_pod(pods, app_id)
+            check_observed_driver(_pod, expected_driver_uid)
             return get_app_status(_pod)
 
         if client is None:
@@ -131,6 +128,7 @@ class AsyncSparkAppManager(LoggingMixin):
         poll_interval: float = 10,
         should_print: bool = False,
         startup_deadline: float | None = None,
+        expected_driver_uid: str | None = None,
     ) -> SparkAppStatus | None:
         """Wait for a Spark app to finish asynchronously.
 
@@ -138,6 +136,7 @@ class AsyncSparkAppManager(LoggingMixin):
             namespace (str): Namespace.
             pod_name (str): Pod name.
             app_id (str): App ID.
+            expected_driver_uid: Require the original driver UID on every status read.
             poll_interval (float, optional): Poll interval in seconds. Defaults to 10.
             should_print (bool, optional): Whether to print logs instead of logging them.
             startup_deadline (float, optional): Absolute Unix timestamp after which a Pending
@@ -159,7 +158,11 @@ class AsyncSparkAppManager(LoggingMixin):
                 sleep_interval = poll_interval
                 try:
                     status = await self.app_status(
-                        namespace=namespace, pod_name=pod_name, app_id=app_id, client=api
+                        namespace=namespace,
+                        pod_name=pod_name,
+                        app_id=app_id,
+                        client=api,
+                        expected_driver_uid=expected_driver_uid,
                     )
                 except (ApiException, aiohttp.ClientError, TimeoutError) as e:
                     if isinstance(e, ApiException) and e.status == 404:
@@ -300,7 +303,7 @@ class AsyncSparkAppManager(LoggingMixin):
                     name=pod_name,
                 )
             if expected_driver_uid is not None:
-                _checked_driver_uid(pod, expected_driver_uid)
+                require_driver_uid(pod, expected_driver_uid)
             container_name = driver_container_name(pod)
             if pod.status.phase != "Running":
                 raise SparkAppTargetError(f"Pod {pod.metadata.name} is not running")
@@ -360,7 +363,7 @@ class AsyncSparkAppManager(LoggingMixin):
                 pod = select_driver_pod(pods, app_id)
                 pod_name = pod.metadata.name
                 # Delete exactly the selected driver, not a replacement created after the lookup.
-                uid = _checked_driver_uid(pod, expected_driver_uid)
+                uid = require_driver_uid(pod, expected_driver_uid)
             await api.delete_namespaced_pod(
                 name=pod_name,
                 namespace=namespace,

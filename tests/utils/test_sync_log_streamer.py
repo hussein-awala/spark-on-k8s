@@ -186,3 +186,17 @@ def test_a_rejected_log_request_for_a_running_driver_still_retries_then_raises(l
 
     assert raised.value is error
     assert log_case.watcher.stream.call_count == 4
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_stream_checks_driver_identity_before_each_connection(log_case, retry):
+    from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError
+
+    original = log_case.api.read_namespaced_pod.return_value
+    original.metadata = SimpleNamespace(name="driver", uid="original")
+    replacement = SimpleNamespace(metadata=SimpleNamespace(name="driver", uid="replacement"))
+    log_case.api.read_namespaced_pod.side_effect = ([original] if retry else []) + [replacement]
+    log_case.watcher.stream.side_effect = app_manager.ApiException(status=500)
+    with pytest.raises(SparkAppDeletedError, match="recorded driver UID"):
+        log_case.manager.stream_logs(namespace="spark", pod_name="driver", expected_driver_uid="original")
+    assert log_case.watcher.stream.call_count == int(retry)

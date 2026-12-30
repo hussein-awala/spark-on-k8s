@@ -280,31 +280,62 @@ export async function readDiagnosis(
   return diagnosis;
 }
 
+export interface ApplicationRow extends ConsoleApplication {
+  rowKey: string;
+  sharedId: boolean;
+}
+
 export function mergeApplications(
   live: ConsoleApplication[],
   history: ConsoleApplication[],
-): ConsoleApplication[] {
-  const applications = new Map(live.map((app) => [app.app_id, app]));
-  for (const archive of history) {
-    const existing = applications.get(archive.app_id);
-    applications.set(
-      archive.app_id,
-      existing
-        ? { ...existing, spark_history_proxy: true }
-        : {
-            ...archive,
-            source: "history",
-            namespace: null,
-            driver_logs: false,
-            spark_ui_proxy: false,
-          },
-    );
+): ApplicationRow[] {
+  // Overlapping pages can repeat a driver. A second pod with the same
+  // application ID is a distinct workload, even if their names match.
+  const rows = new Map<string, ApplicationRow>();
+  for (const app of live) {
+    const rowKey = JSON.stringify([
+      app.app_id,
+      app.namespace,
+      app.driver_pod,
+      app.driver_uid,
+    ]);
+    rows.set(rowKey, { ...app, rowKey, sharedId: false });
   }
-  return [...applications.values()];
+  const byId = new Map<string, ApplicationRow>();
+  for (const row of rows.values()) {
+    const other = byId.get(row.app_id);
+    if (other) {
+      other.sharedId = true;
+      row.sharedId = true;
+    }
+    byId.set(row.app_id, row);
+  }
+  for (const archive of history) {
+    const existing = byId.get(archive.app_id);
+    if (existing) {
+      // History has no driver identity. Never guess which live pod owns it.
+      if (!existing.sharedId) existing.spark_history_proxy = true;
+      continue;
+    }
+    const rowKey = JSON.stringify([archive.app_id]);
+    rows.set(rowKey, {
+      ...archive,
+      rowKey,
+      sharedId: false,
+      source: "history",
+      namespace: null,
+      driver_logs: false,
+      spark_ui_proxy: false,
+    });
+  }
+  return [...rows.values()];
 }
 
-export function canManage(app: ConsoleApplication): boolean {
+export function canManage(app: ApplicationRow): boolean {
   return (
-    app.source === "kubernetes" && app.driver_logs && Boolean(app.namespace)
+    !app.sharedId &&
+    app.source === "kubernetes" &&
+    app.driver_logs &&
+    Boolean(app.namespace)
   );
 }

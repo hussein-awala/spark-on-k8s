@@ -28,6 +28,7 @@ class TaskBinding(BaseModel):
     version: Literal[1]
     namespace: str = Field(min_length=1, max_length=63, pattern=KUBERNETES_NAME)
     driver_pod: str = Field(min_length=1, max_length=63, pattern=KUBERNETES_NAME)
+    driver_uid: str | None = Field(default=None, min_length=1, max_length=128)
     try_number: int = Field(ge=1, strict=True)
     service_url: str | None = None
     app_id: str | None = Field(default=None, min_length=1, max_length=63, pattern=KUBERNETES_NAME)

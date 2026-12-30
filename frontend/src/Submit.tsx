@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { consolePath, errorMessage, runPath } from "./client";
+import { RunReceipt } from "./RunReceipt";
 import { Dialog } from "./Dialog";
 import { Icon } from "./icons";
 import { downloadText } from "./LogExcerpt";
@@ -259,19 +260,7 @@ function JobForm({ config }: { config: ConsoleConfig }) {
             View applications <Icon name="arrow" />
           </a>
           {!unknown && result.driver_uid && (
-            <button
-              className={secondary}
-              onClick={() =>
-                downloadText(
-                  JSON.stringify({ schema_version: 1, run: result }, null, 2) +
-                    "\n",
-                  `${result.app_id}.json`,
-                )
-              }
-            >
-              <Icon name="download" />
-              Download receipt
-            </button>
+            <RunReceipt run={{ ...result, driver_uid: result.driver_uid }} />
           )}
         </div>
       </section>

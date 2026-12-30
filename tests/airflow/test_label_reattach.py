@@ -556,3 +556,75 @@ def test_reused_operator_only_keeps_the_history_id_for_the_same_deferred_driver(
     assert pushed(ti)["spark_ui_link"].endswith("/previous-full-id")
     assert task.execute_complete({"ti": ti}, current) == "Succeeded"
     assert pushed(ti)["spark_ui_link"].endswith(f"/{expected_id}")
+
+
+def test_adopted_uid_is_kept_for_cancellation_and_reset_between_attempts(cluster):
+    from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
+
+    task = make_operator(app_waiter="no_wait", on_kill_action="kill")
+    adopted = driver("existing-driver", "Running")
+    adopted.metadata.uid = "adopted"
+    found(cluster, adopted)
+    ti = task_instance()
+    task.execute({"ti": ti})
+    assert pushed(ti)[CONSOLE_XCOM_KEY]["driver_uid"] == "adopted"
+    with (
+        mock.patch("spark_on_k8s.airflow.operators.get_current_context", return_value={"ti": ti}),
+        mock.patch("spark_on_k8s.utils.app_manager.SparkAppManager.kill_app") as kill,
+    ):
+        task.on_kill()
+    kill.assert_called_once_with(
+        namespace=NAMESPACE, pod_name="existing-driver", expected_driver_uid="adopted"
+    )
+
+    found(cluster)
+    task.execute({"ti": task_instance(try_number=3)})
+    assert task._driver_uid is None
+
+
+@pytest.mark.parametrize("current_uid", ["adopted", "replacement"])
+def test_deferred_retry_preserves_uid_across_trigger_restart_and_worker_change(cluster, current_uid):
+    import asyncio
+    import json
+
+    from airflow.exceptions import AirflowException
+    from kubernetes_asyncio import client as k8s_async
+    from spark_on_k8s.airflow.triggers import SparkOnK8STrigger
+
+    adopted = driver("existing-driver", "Running")
+    adopted.metadata.uid = "adopted"
+    found(cluster, adopted)
+    with pytest.raises(task_deferred()) as deferred:
+        make_operator(deferrable=True).execute({"ti": task_instance()})
+    _, kwargs = deferred.value.trigger.serialize()
+    trigger = SparkOnK8STrigger(**json.loads(json.dumps(kwargs)))
+    api = mock.AsyncMock()
+    api.read_namespaced_pod.return_value = k8s_async.V1Pod(
+        metadata=k8s_async.V1ObjectMeta(name="existing-driver", uid=current_uid),
+        status=k8s_async.V1PodStatus(phase="Succeeded"),
+    )
+
+    async def collect():
+        return [event.payload async for event in trigger.run()]
+
+    with (
+        mock.patch("spark_on_k8s.airflow.triggers._AirflowKubernetesAsyncClientManager", mock.MagicMock()),
+        mock.patch("kubernetes_asyncio.client.CoreV1Api", return_value=api),
+    ):
+        (event,) = asyncio.run(collect())
+    assert event["driver_uid"] == "adopted"
+    task = make_operator(deferrable=True, on_finish_action="delete", app_waiter="log")
+    with mock.patch("spark_on_k8s.utils.app_manager.SparkAppManager.stream_logs") as stream:
+        if current_uid == "adopted":
+            assert (
+                task.execute_complete({"ti": task_instance()}, json.loads(json.dumps(event))) == "Succeeded"
+            )
+            target = {"namespace": NAMESPACE, "pod_name": "existing-driver", "expected_driver_uid": "adopted"}
+            stream.assert_called_once_with(**target)
+            cluster.delete.assert_called_once_with(**target)
+        else:
+            assert event["status"] == "deleted"
+            with pytest.raises(AirflowException, match="outcome is unknown"):
+                task.execute_complete({}, event)
+            stream.assert_not_called()
+            cluster.delete.assert_not_called()

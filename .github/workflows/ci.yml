@@ -22,6 +22,7 @@ jobs:
       pull-requests: read
     outputs:
       tests: ${{ steps.filter.outputs.tests }}
+      core_matrix: ${{ steps.core.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -39,6 +40,41 @@ jobs:
               - "pyproject.toml"
               - ".github/workflows/**"
               - ".github/actions/install-kind/**"
+            # Keep this a subset of tests so equal counts rule out mixed changes.
+            ui:
+              - "frontend/**"
+              - "spark_on_k8s/airflow/ui/static/airflow.js"
+              - "spark_on_k8s/airflow/ui/static/console.css"
+              - "spark_on_k8s/airflow/ui/static/licenses.md"
+              - "spark_on_k8s/api/webserver/static/ui/console.css"
+              - "spark_on_k8s/api/webserver/static/ui/console.js"
+              - "spark_on_k8s/api/webserver/static/ui/licenses.md"
+      - name: Select Core/API platforms
+        id: core
+        shell: python
+        env:
+          TEST_FILES: ${{ steps.filter.outputs.tests_count }}
+          UI_FILES: ${{ steps.filter.outputs.ui_count }}
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          import json
+          import os
+
+          # GitHub's PR files API returns at most 3000 files. Keep the full
+          # matrix on larger or unknown diffs, pushes and manual dispatches.
+          ui_only = (
+              os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+              and 0 < int(os.environ["PR_FILES"] or 0) <= 3000
+              and int(os.environ["UI_FILES"] or 0) > 0
+              and os.environ["UI_FILES"] == os.environ["TEST_FILES"]
+          )
+          matrix = {"os": ["ubuntu-26.04"], "python-version": ["3.11", "3.12", "3.13", "3.14", "3.15"]}
+          if not ui_only:
+              matrix["include"] = [
+                  {"os": "macos-26", "python-version": version} for version in ("3.11", "3.14", "3.15")
+              ]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"matrix={json.dumps(matrix)}", file=output)
 
   core-api:
     name: Core/API (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -48,16 +84,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-26.04]
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        include:
-          - os: macos-26
-            python-version: "3.11"
-          - os: macos-26
-            python-version: "3.14"
-          - os: macos-26
-            python-version: "3.15"
+      matrix: ${{ fromJSON(needs.changed-files.outputs.core_matrix) }}
     env:
       PYTHON_VERSION: ${{ matrix.python-version }}
       COVERAGE_FILE: .coverage.core-api

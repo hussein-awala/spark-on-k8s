@@ -239,3 +239,52 @@ def test_console_url_encodes_opaque_uid():
     for uid in (None, " ", "two,values", "a" * 129):
         with pytest.raises(ValueError, match="UID"):
             replace(RUN, driver_uid=uid).console_url("https://example.test")
+
+
+@pytest.mark.parametrize("by_receipt", [False, True])
+def test_redacted_diagnosis_is_a_standalone_document_without_identity(receipt, by_receipt, monkeypatch):
+    from spark_on_k8s.cli.app import app_cli
+    from spark_on_k8s.diagnostics import DiagnosticFinding
+
+    report = Diagnosis(
+        RUN.namespace,
+        RUN.app_id,
+        RUN.driver_pod,
+        inspected_pods=1,
+        incomplete=True,
+        findings=[
+            DiagnosticFinding("image_pull_failed", "error", RUN.driver_pod, "private", "event", "next")
+        ],
+    )
+
+    def noisy_client(*args, **kwargs):
+        print("private progress")
+        return report
+
+    command, args, method = (
+        (run_cli, [str(receipt)], "diagnose_run")
+        if by_receipt
+        else (app_cli, ["--namespace", RUN.namespace, "--app-id", RUN.app_id], "diagnose_app")
+    )
+    monkeypatch.setattr(SparkOnK8S, method, noisy_client)
+    invocation = ["diagnose", *args, "--output", "redacted-json"]
+    result = CliRunner().invoke(command, invocation)
+    assert result.exit_code == 0, result.output
+    assert "private progress" in result.stderr
+    assert json.loads(result.stdout) == report.redacted_report()
+    assert "private" not in result.stdout and RUN.driver_pod not in result.stdout
+
+    monkeypatch.setattr(SparkOnK8S, method, Mock(side_effect=k8s.ApiException(status=404)))
+    failure = CliRunner().invoke(command, invocation)
+    assert failure.exit_code == (4 if by_receipt else 1)
+    assert failure.stdout == ""
+    assert failure.stderr
+
+
+def test_redacted_diagnosis_still_checks_the_saved_driver(receipt, api):
+    api.read_namespaced_pod.return_value.metadata.uid = "replacement"
+    result = invoke(receipt, "diagnose", output="redacted-json")
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    api.list_namespaced_pod.assert_not_called()
+    api.list_namespaced_event.assert_not_called()

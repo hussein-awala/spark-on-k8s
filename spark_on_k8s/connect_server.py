@@ -15,7 +15,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError a
 
 from spark_on_k8s.client import ExecutorInstances, PodResources
 from spark_on_k8s.connect import ConnectClientUnavailable, ConnectError, ConnectProfile
-from spark_on_k8s.utils.run import RunHandle, WaitDeadline, validate_max_runtime
+from spark_on_k8s.utils.run import RunHandle, WaitDeadline, is_transport_timeout, validate_max_runtime
 from spark_on_k8s.utils.spark_app_status import driver_container_image
 
 if TYPE_CHECKING:
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from spark_on_k8s.planning import ApplicationPlan
 
 _SERVER_LABEL = "spark-on-k8s.io/connect-server"
+_SERVER_RESOURCES = ("driver", "driver_service", "connect_service")
 _SERVER_CLASS = "org.apache.spark.sql.connect.service.SparkConnectServer"
 _PROTECTED_CONF = {
     "spark.master",
@@ -399,6 +400,20 @@ class ConnectServerTimeout(TimeoutError):
         self.run = handle.run
         self.phase = "readiness"
         self.cleanup = {"status": "not_attempted", "reason": "Readiness timeout does not delete the server"}
+
+
+class ConnectServerDeletionTimeout(TimeoutError):
+    """Deletion was not confirmed. Only a complete poll can report remaining resources."""
+
+    def __init__(self, handle: ConnectServerHandle, remaining_resources: list[str] | None):
+        detail = (
+            "No complete observation."
+            if remaining_resources is None
+            else f"Last observed resources: {', '.join(remaining_resources)}."
+        )
+        super().__init__(f"Timed out waiting for Spark Connect resource removal. {detail}")
+        self.handle = handle
+        self.remaining_resources = remaining_resources
 
 
 def _pod_options(config: ConnectServerConfig) -> dict:
@@ -794,9 +809,7 @@ def connect_server_status(client: SparkOnK8S, handle: ConnectServerHandle, *, ti
         pod, transport, service = _resources(_api(raw), handle, deadline)
     deadline.remaining()
     missing = [
-        name
-        for name, obj in (("driver", pod), ("driver_service", transport), ("connect_service", service))
-        if obj is None
+        name for name, obj in zip(_SERVER_RESOURCES, (pod, transport, service), strict=True) if obj is None
     ]
     phase = pod.status.phase if pod is not None and pod.status else None
     # Kubernetes sets a pod-level reason such as DeadlineExceeded (max_runtime) or Evicted.
@@ -894,6 +907,12 @@ def _listed_servers(pods, namespace: str) -> list[dict]:
     return [server for _, server in servers]
 
 
+def _wait_deadline(timeout, poll_interval):
+    if type(poll_interval) not in {int, float} or not math.isfinite(poll_interval) or poll_interval <= 0:
+        raise ValueError("poll_interval must be positive and finite")
+    return _deadline(timeout)
+
+
 def wait_connect_server_ready(
     client: SparkOnK8S,
     handle: ConnectServerHandle,
@@ -905,9 +924,7 @@ def wait_connect_server_ready(
     """Require a real query against this application, then revalidate Kubernetes identity."""
     if not isinstance(profile, ConnectProfile):
         raise ValueError("profile must be a reachable ConnectProfile")
-    if type(poll_interval) not in {int, float} or not math.isfinite(poll_interval) or poll_interval <= 0:
-        raise ValueError("poll_interval must be positive and finite")
-    deadline = _deadline(timeout)
+    deadline = _wait_deadline(timeout, poll_interval)
     last_failure = None
 
     def observe() -> dict:
@@ -1001,3 +1018,33 @@ def delete_connect_server(client: SparkOnK8S, handle: ConnectServerHandle, *, ti
         "requested": requested,
         "message": "Resource deletion and executor garbage collection are asynchronous",
     }
+
+
+def wait_connect_server_deleted(
+    client: SparkOnK8S, handle: ConnectServerHandle, *, timeout: float = 60, poll_interval: float = 1
+) -> dict:
+    """Wait for a confirmed 404 for the driver and both Services in one poll.
+
+    This read-only check never requests deletion or infers executor cleanup.
+    A same-name replacement fails identity verification even after an earlier 404.
+    """
+    if not isinstance(handle, ConnectServerHandle):
+        raise ValueError("handle must be ConnectServerHandle")
+    deadline = _wait_deadline(timeout, poll_interval)
+    remaining = None
+    try:
+        with client.k8s_client_manager.client() as raw:
+            api = _api(raw)
+            while True:
+                resources = _resources(api, handle, deadline)
+                deadline.remaining()
+                remaining = [
+                    name for name, obj in zip(_SERVER_RESOURCES, resources, strict=True) if obj is not None
+                ]
+                if not remaining:
+                    return {"status": "absent", "remaining_resources": []}
+                deadline.sleep(poll_interval)
+    except (TimeoutError, TransportTimeoutError, MaxRetryError) as error:
+        if not isinstance(error, TimeoutError) and not is_transport_timeout(error):
+            raise
+        raise ConnectServerDeletionTimeout(handle, remaining) from None

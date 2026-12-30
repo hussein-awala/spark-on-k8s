@@ -31,6 +31,7 @@ class TaskBinding(BaseModel):
     driver_uid: str | None = Field(default=None, min_length=1, max_length=128)
     try_number: int = Field(ge=1, strict=True)
     service_url: str | None = None
+    submission_phase: str | None = None
     app_id: str | None = Field(default=None, min_length=1, max_length=63, pattern=KUBERNETES_NAME)
 
 

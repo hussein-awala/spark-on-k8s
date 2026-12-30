@@ -34,7 +34,7 @@ def _timeout(default):
         callback=validate_timeout,
         default=default,
         show_default=True,
-        help="Total seconds for this operation. A readiness timeout retains the server.",
+        help="Total seconds for this operation. A timeout never initiates or reverses deletion.",
     )
 
 
@@ -471,6 +471,30 @@ def delete(receipt, kubeconfig, context, timeout, output):
                 click.echo(
                     "Deletion requested for the recorded server. Kubernetes cleanup may still be in progress."
                 )
+
+
+@server_cli.command(
+    name="wait-deleted",
+    help="Wait for the recorded driver and both Services to disappear. Never requests deletion.",
+)
+@click.argument("receipt", type=click.Path(dir_okay=False, path_type=Path))
+@_cluster_options
+@_timeout(60)
+@output_option
+def wait_deleted(receipt, kubeconfig, context, timeout, output):
+    from spark_on_k8s.connect_server import ConnectServerDeletionTimeout
+
+    with execution("connect_server_wait_deleted", "", output) as result:
+        result.update(status=None, remaining_resources=None)
+        handle = _read_server_receipt(receipt)
+        result.update(namespace=handle.run.namespace, server=handle.to_dict())
+        try:
+            result.update(_client(kubeconfig, context).wait_connect_server_deleted(handle, timeout=timeout))
+        except ConnectServerDeletionTimeout as error:
+            result["remaining_resources"] = error.remaining_resources
+            raise
+        if output == "text":
+            click.echo("The recorded driver and both Services are absent.")
 
 
 @server_cli.command(name="activity", help="Read Spark 4.3 UI session and operation counts without a query.")

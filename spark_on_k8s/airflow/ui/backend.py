@@ -361,6 +361,7 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
                     permissions[name] = True
         return {
             "namespace": binding.namespace,
+            "partial_submission": binding.submission_phase == "driver_created",
             **permissions,
             **external_links(
                 settings, binding, application, history_enabled=await history_configured(request)

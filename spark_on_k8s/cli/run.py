@@ -8,7 +8,7 @@ from pathlib import Path
 import click
 
 from spark_on_k8s.cli.automation import execution, output_option, validate_timeout
-from spark_on_k8s.cli.diagnostics import display_report
+from spark_on_k8s.cli.diagnostics import diagnosis_output, diagnostic_stream, display_report
 from spark_on_k8s.cli.receipts import read_receipt
 
 
@@ -92,7 +92,7 @@ def logs(receipt, timeout, tail_lines, output):
 
 @run_cli.command()
 @receipt_argument
-@output_option
+@diagnosis_output
 @_timeout(maximum=30)
 @click.option("--pod-limit", type=click.IntRange(1, 50), default=20, show_default=True)
 @click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
@@ -100,14 +100,17 @@ def diagnose(receipt, timeout, pod_limit, event_limit, output):
     """Collect diagnostic evidence for the recorded driver and its executors."""
     from spark_on_k8s.client import SparkOnK8S
 
-    with _observe("run_diagnose", receipt, output, diagnosis=None) as (run, result):
+    with (
+        diagnostic_stream(output),
+        _observe("run_diagnose", receipt, output, diagnosis=None) as (run, result),
+    ):
         report = SparkOnK8S().diagnose_run(run, pod_limit=pod_limit, event_limit=event_limit, timeout=timeout)
-        if output == "text":
-            if report.incomplete:
-                click.echo("Warning: diagnostic evidence is incomplete.", err=True)
-            display_report(report, output)
-        else:
+        if output == "json":
             result["diagnosis"] = report.to_dict()
+            return
+    if output == "text" and report.incomplete:
+        click.echo("Warning: diagnostic evidence is incomplete.", err=True)
+    display_report(report, output)
 
 
 @run_cli.command()

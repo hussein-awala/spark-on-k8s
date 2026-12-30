@@ -391,7 +391,7 @@ class SparkOnK8SOperator(BaseOperator):
             target["expected_driver_uid"] = self._driver_uid
         return target
 
-    def _persist_console_metadata(self, context: Context):
+    def _persist_console_metadata(self, context: Context, *, submission_phase: str | None = None):
         from spark_on_k8s.airflow.ui_config import CONSOLE_XCOM_KEY
 
         try_number = getattr(context["ti"], "try_number", 1)
@@ -404,6 +404,7 @@ class SparkOnK8SOperator(BaseOperator):
                 "try_number": try_number if isinstance(try_number, int) else 1,
                 "service_url": self.spark_on_k8s_service_url,
                 **({"driver_uid": self._driver_uid} if self._driver_uid else {}),
+                **({"submission_phase": submission_phase} if submission_phase else {}),
                 **({"app_id": self._spark_app_id} if self._spark_app_id else {}),
             },
         )
@@ -684,7 +685,7 @@ class SparkOnK8SOperator(BaseOperator):
             submit_app_kwargs["driver_container_name"] = self.driver_container_name
         if self.max_runtime is not None:
             submit_app_kwargs["max_runtime"] = self.max_runtime
-        self._driver_pod_name = spark_client.submit_app(
+        submit_app_kwargs.update(
             image=self.image,
             app_path=self.app_path,
             namespace=self.namespace,
@@ -715,8 +716,35 @@ class SparkOnK8SOperator(BaseOperator):
             driver_tolerations=self.driver_tolerations,
             driver_ephemeral_configmaps_volumes=self.driver_ephemeral_configmaps_volumes,
             executor_pod_template_path=self.executor_pod_template_path,
-            **submit_app_kwargs,
         )
+        try:
+            self._driver_pod_name = spark_client.submit_app(**submit_app_kwargs)
+        except Exception:
+            # The driver can already be running when an owner patch or Service creation fails.
+            run = spark_client.last_submitted_run
+            if run is not None and run.driver_uid:
+                self._driver_pod_name = run.driver_pod
+                self._driver_uid = run.driver_uid
+                self._spark_app_id = run.app_id
+                self.log.warning(
+                    "Spark submission failed after driver creation (phase=%s). "
+                    "Inspect %s/%s (UID %s, application %s) before retrying. It may still be running.",
+                    spark_client.last_submission_phase,
+                    run.namespace,
+                    run.driver_pod,
+                    run.driver_uid,
+                    run.app_id,
+                )
+                # Only expose evidence. Do not populate the legacy adoption keys or a Service link.
+                try:
+                    self._persist_console_metadata(
+                        context, submission_phase=spark_client.last_submission_phase
+                    )
+                except Exception as error:
+                    self.log.warning(
+                        "Could not save the Spark driver identity to XCom (%s).", describe_error(error)
+                    )
+            raise
         self._spark_app_id = spark_client.last_submitted_app_id
         if spark_client.last_submitted_run is not None:
             self._driver_uid = spark_client.last_submitted_run.driver_uid

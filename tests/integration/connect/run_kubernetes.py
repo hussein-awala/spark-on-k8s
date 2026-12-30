@@ -414,6 +414,9 @@ def run_execution(api, client, args, namespace):
             assert stopped["deletion"]["status"] == "deletion_requested"
         else:
             cli(args, "delete", "delete", str(other_receipt))
+        removed = cli(args, "wait-deleted", "wait-deleted", str(other_receipt), "--timeout", "90")
+        assert removed["status"] == "absent" and removed["remaining_resources"] == []
+        assert removed["server"] == other.to_dict()
         wait_for_cleanup(api, other, [pod.metadata.uid for pod in other_executors])
         cli(args, "delete-again", "delete", str(other_receipt))
         # Every stale UID must fail before any deletion, including the headless Service.
@@ -481,6 +484,9 @@ def run_execution(api, client, args, namespace):
     )
     deletion = client.delete_connect_server(handle)
     save(args.artifacts / "sdk-deletion.json", deletion)
+    removed = client.wait_connect_server_deleted(handle, timeout=90)
+    assert removed == {"status": "absent", "remaining_resources": []}
+    save(args.artifacts / "sdk-wait-deleted.json", removed)
     wait_for_cleanup(api, handle, [pod.metadata.uid for pod in executors])
     client.delete_connect_server(handle)
     return {

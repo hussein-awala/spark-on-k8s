@@ -268,6 +268,45 @@ def test_lifecycle_uses_receipt_and_explicit_cluster_without_overwriting_it(serv
     assert receipt.read_bytes() == original
 
 
+@pytest.mark.parametrize("output", ["json", "text"])
+def test_wait_deleted_is_read_only_and_uses_the_receipt(server, output):
+    handle, client, factory, receipt, _ = server
+    save(handle, receipt)
+    original = receipt.read_bytes()
+    client.wait_connect_server_deleted.return_value = {"status": "absent", "remaining_resources": []}
+    result = CliRunner().invoke(
+        connect_cli,
+        ["server", "wait-deleted", str(receipt), "--context", "chosen", "--timeout", "8", "--output", output],
+    )
+    assert result.exit_code == 0, result.output
+    factory.assert_called_once_with(None, "chosen")
+    client.wait_connect_server_deleted.assert_called_once_with(handle, timeout=8)
+    client.delete_connect_server.assert_not_called()
+    assert receipt.read_bytes() == original
+    if output == "json":
+        value = json.loads(result.stdout)
+        assert value["operation"] == "connect_server_wait_deleted" and value["schema_version"] == 1
+        assert value["status"] == "absent" and value["remaining_resources"] == []
+        assert value["server"] == handle.to_dict() and value["error"] is None
+    else:
+        assert "driver and both Services are absent" in result.stdout
+
+
+@pytest.mark.parametrize("remaining", [None, ["driver_service"]])
+def test_wait_deleted_timeout_keeps_last_observation(server, remaining):
+    from spark_on_k8s.connect_server import ConnectServerDeletionTimeout
+
+    handle, client, _, receipt, _ = server
+    save(handle, receipt)
+    client.wait_connect_server_deleted.side_effect = ConnectServerDeletionTimeout(handle, remaining)
+    result = CliRunner().invoke(connect_cli, ["server", "wait-deleted", str(receipt), "--output", "json"])
+    assert result.exit_code == 5
+    value = json.loads(result.stdout)
+    assert value["error"]["code"] == "timeout" and value["status"] is None
+    assert value["remaining_resources"] == remaining and value["server"] == handle.to_dict()
+    client.delete_connect_server.assert_not_called()
+
+
 def test_readiness_timeout_retains_receipt_and_reports_not_ready(server):
     handle, client, _, receipt, profile = server
     save(handle, receipt)

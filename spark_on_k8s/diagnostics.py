@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -10,6 +11,30 @@ from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
 _NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 _POD_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
 _LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$")
+
+
+# Match frontend/src/diagnosticReport.ts. Future finding values must be
+# reviewed before appearing in a report that can leave the cluster.
+_REPORT_CODES = frozenset(
+    {
+        "cause_unknown",
+        "collection_incomplete",
+        "container_failed",
+        "crash_loop",
+        "deadline_exceeded",
+        "image_pull_failed",
+        "insufficient_resources",
+        "oom_killed",
+        "permission_denied",
+        "pvc_missing",
+        "taint_mismatch",
+        "unschedulable",
+    }
+)
+
+
+def _report_count(value: int) -> int | None:
+    return value if type(value) is int and 0 <= value < 2**53 else None
 
 
 @dataclass(frozen=True)
@@ -37,6 +62,29 @@ class Diagnosis:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def redacted_report(self) -> dict[str, Any]:
+        """Summarize this snapshot without run identifiers, timestamps or free text.
+
+        Only recognized codes and severities are exported. Review counts and
+        categories before sharing. The original findings remain unchanged.
+        """
+        groups = Counter(
+            (
+                item.code if item.code in _REPORT_CODES else "unknown",
+                item.severity if item.severity in {"info", "warning", "error"} else "unknown",
+            )
+            for item in self.findings
+        )
+        return {
+            "incomplete": self.incomplete is not False,
+            "inspected_pods": _report_count(self.inspected_pods),
+            "inspected_events": _report_count(self.inspected_events),
+            "findings": [
+                {"code": code, "severity": severity, "count": count}
+                for (code, severity), count in groups.items()
+            ],
+        }
 
 
 def validate_target(namespace: str, value: str, *, label: bool = False) -> None:

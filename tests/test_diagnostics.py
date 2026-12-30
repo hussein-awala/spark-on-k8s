@@ -622,3 +622,50 @@ def test_unexplained_waiting_container_is_named_in_the_evidence(reason, message)
 
     assert finding.code == "cause_unknown"
     assert finding.evidence == f"container driver waiting: {reason} ({message})"
+
+
+def test_redacted_snapshot_groups_categories_and_discards_free_text():
+    from dataclasses import replace
+
+    from spark_on_k8s.diagnostics import Diagnosis, DiagnosticFinding
+
+    finding = DiagnosticFinding("oom_killed", "error", "private-pod", "summary", "evidence", "next", "driver")
+    report = Diagnosis(
+        "spark",
+        "report",
+        "driver",
+        findings=[
+            finding,
+            replace(finding, resource="executor-2"),
+            replace(finding, severity="warning"),
+            replace(finding, code="new-private-code", severity="private-severity"),
+        ],
+        inspected_pods=4,
+        inspected_events=9,
+        incomplete=True,
+    )
+    before = report.to_dict()
+    assert report.redacted_report() == {
+        "incomplete": True,
+        "inspected_pods": 4,
+        "inspected_events": 9,
+        "findings": [
+            {"code": "oom_killed", "severity": "error", "count": 2},
+            {"code": "oom_killed", "severity": "warning", "count": 1},
+            {"code": "unknown", "severity": "unknown", "count": 1},
+        ],
+    }
+    assert report.to_dict() == before
+
+
+@pytest.mark.parametrize("value", [-1, 2**53, True, "private"])
+def test_redacted_snapshot_excludes_invalid_counts(value):
+    from spark_on_k8s.diagnostics import Diagnosis
+
+    report = Diagnosis("spark", "report", "driver", inspected_pods=value, inspected_events=value)
+    assert report.redacted_report() == {
+        "incomplete": False,
+        "inspected_pods": None,
+        "inspected_events": None,
+        "findings": [],
+    }

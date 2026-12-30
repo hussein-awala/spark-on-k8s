@@ -292,6 +292,26 @@ messages. Keep it separate from the machine-readable result.
 spark-on-k8s run logs run.json --output json > log-result.json 2> driver.log
 ```
 
+## Link a receipt to the console
+
+Generate a read-only link locally. Supply the deployment base URL including
+any path prefix, using `--api-url` or `SPARK_ON_K8S_API_URL`.
+
+```bash
+spark-on-k8s run link run.json --api-url https://example.org/platform/spark
+```
+
+In Python, call `run.console_url("https://example.org/platform/spark")` on
+a `RunHandle` with a driver UID. Both methods encode only the four run
+identifiers. Treat the URL as operational metadata and share it only with
+authorized readers. Use HTTPS except for local loopback testing.
+
+Generating the link needs no cluster connection, token or browser. Opening
+it uses the reader's existing access to the console, which checks the live
+driver identity before showing details. A generated link alone cannot tell
+you whether the driver still exists. With `--output json`, the result includes
+`operation: "run_link"`, `run` and `url`. On failure the URL is null.
+
 ## Cancel the recorded run
 
 ```bash
@@ -399,6 +419,7 @@ an `operation_error`; an interruption exits 130 and reports the requests made so
 | Command family | Structured success | Structured runtime failures | Completion meaning |
 | --- | --- | --- | --- |
 | app submit/wait, job submit, sql submit | `--output json` | Versioned result after CLI parsing | Inspect terminal `status`; detached submit means accepted |
+| run link | `--output json` | Versioned result with the saved identity and URL | Offline link generation |
 | run status, wait, logs, diagnose | `--output json` | Versioned result with the saved identity when available | Only `run wait` reports the workload outcome via its exit code |
 | app status, apps list, app cancel | `--output json` | Versioned result | Query/deletion request succeeded, not data correctness |
 | apps prune | `--output json` | Versioned result with per-driver errors | Selection only, or deletion requests accepted; not completed cleanup |

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from os import getenv
 
-from kubernetes import client as k8s
-
 from spark_on_k8s.utils.env import env_client_config, env_float, env_int, env_json, env_optional_int
 
 
@@ -48,7 +46,13 @@ class Configuration:
     # K8S client configuration
     SPARK_ON_K8S_CONFIG_FILE = getenv("SPARK_ON_K8S_CONFIG_FILE", None)
     SPARK_ON_K8S_CONTEXT = getenv("SPARK_ON_K8S_CONTEXT", None)
-    SPARK_ON_K8S_CLIENT_CONFIG = env_client_config("SPARK_ON_K8S_CLIENT_CONFIG", k8s.Configuration)
+    # CLI help and offline commands need these defaults without importing the
+    # Kubernetes model libraries. Configured clients are still validated eagerly.
+    SPARK_ON_K8S_CLIENT_CONFIG = None
+    if getenv("SPARK_ON_K8S_CLIENT_CONFIG"):
+        from kubernetes import client as k8s
+
+        SPARK_ON_K8S_CLIENT_CONFIG = env_client_config("SPARK_ON_K8S_CLIENT_CONFIG", k8s.Configuration)
     SPARK_ON_K8S_IN_CLUSTER = getenv("SPARK_ON_K8S_IN_CLUSTER", "false").lower() == "true"
     SPARK_ON_K8S_SPARK_DRIVER_NODE_SELECTOR = env_json("SPARK_ON_K8S_SPARK_DRIVER_NODE_SELECTOR", {}, dict)
     SPARK_ON_K8S_SPARK_EXECUTOR_NODE_SELECTOR = env_json(
@@ -60,11 +64,13 @@ class Configuration:
     SPARK_ON_K8S_SPARK_EXECUTOR_ANNOTATIONS = env_json("SPARK_ON_K8S_SPARK_EXECUTOR_ANNOTATIONS", {}, dict)
     SPARK_ON_K8S_EXECUTOR_POD_TEMPLATE_PATH = getenv("SPARK_ON_K8S_EXECUTOR_POD_TEMPLATE_PATH", None)
     SPARK_ON_K8S_EXECUTOR_TEMPLATE = getenv("SPARK_ON_K8S_EXECUTOR_TEMPLATE", None)
-    try:
-        from kubernetes_asyncio import client as async_k8s
-
-        SPARK_ON_K8S_ASYNC_CLIENT_CONFIG = env_client_config(
-            "SPARK_ON_K8S_ASYNC_CLIENT_CONFIG", async_k8s.Configuration
-        )
-    except ImportError:
-        SPARK_ON_K8S_ASYNC_CLIENT_CONFIG = None
+    SPARK_ON_K8S_ASYNC_CLIENT_CONFIG = None
+    if getenv("SPARK_ON_K8S_ASYNC_CLIENT_CONFIG"):
+        try:
+            from kubernetes_asyncio import client as async_k8s
+        except ImportError:
+            pass  # The asynchronous client is optional.
+        else:
+            SPARK_ON_K8S_ASYNC_CLIENT_CONFIG = env_client_config(
+                "SPARK_ON_K8S_ASYNC_CLIENT_CONFIG", async_k8s.Configuration
+            )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from importlib.util import find_spec
+
 import click
 
 from spark_on_k8s.utils.env import ConfigurationError
@@ -42,6 +44,10 @@ def _commands():
     from spark_on_k8s.cli.sql import sql_cli
 
     try:
+        # Importing the API package initializes its client managers. Keep the
+        # base install's missing-extra message without loading either client.
+        if find_spec("httpx") is None or find_spec("kubernetes_asyncio") is None:
+            raise ImportError
         from spark_on_k8s.cli.api import api_cli
     except ImportError:
         api_cli = _missing_api_cli()

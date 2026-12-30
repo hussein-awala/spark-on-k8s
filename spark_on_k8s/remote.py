@@ -25,29 +25,33 @@ class RemoteError(Exception):
         self.status = status
 
 
+def _api_url(api_url: str):
+    url = urlsplit(api_url)
+    try:
+        loopback = ipaddress.ip_address(url.hostname or "").is_loopback
+    except ValueError:
+        loopback = url.hostname == "localhost"
+    if (
+        url.scheme not in {"https", "http"}
+        or not url.hostname
+        or url.username is not None
+        or url.password is not None
+        or url.query
+        or url.fragment
+        or url.scheme == "http"
+        and not loopback
+    ):
+        raise ValueError(
+            "Use an HTTPS API URL without credentials, query or fragment; HTTP is allowed only on loopback."
+        )
+    return url
+
+
 class RemoteClient:
     """Bounded, authenticated requests without local Kubernetes credentials or automatic retries."""
 
     def __init__(self, api_url: str, token: str, *, timeout: float = 30):
-        url = urlsplit(api_url)
-        try:
-            loopback = ipaddress.ip_address(url.hostname or "").is_loopback
-        except ValueError:
-            loopback = url.hostname == "localhost"
-        if (
-            url.scheme not in {"https", "http"}
-            or not url.hostname
-            or url.username is not None
-            or url.password is not None
-            or url.query
-            or url.fragment
-            or url.scheme == "http"
-            and not loopback
-        ):
-            raise ValueError(
-                "Use an HTTPS API URL without credentials, query or fragment; "
-                "HTTP is allowed only on loopback."
-            )
+        url = _api_url(api_url)
         if not isinstance(token, str) or not token or any(ord(c) < 33 or ord(c) > 126 for c in token):
             raise ValueError("A nonempty printable ASCII API token without spaces is required.")
         if not math.isfinite(timeout) or not 0 < timeout <= 300:

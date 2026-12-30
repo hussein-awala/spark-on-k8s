@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this type at runtime.
 from typing import Literal
 from uuid import UUID  # noqa: TC003 - Pydantic resolves this type at runtime.
@@ -10,6 +9,7 @@ from uuid import UUID  # noqa: TC003 - Pydantic resolves this type at runtime.
 from pydantic import BaseModel, Field
 
 from spark_on_k8s.diagnostics import Diagnosis  # noqa: TC001 - Runtime model field.
+from spark_on_k8s.utils.run import valid_driver_uid
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus  # noqa: TC001 - Runtime model field.
 
 AIRFLOW_TASK_ANNOTATION = "spark-on-k8s.io/airflow-task"
@@ -24,7 +24,7 @@ def expected_driver_uid(values: list[str] | None) -> str | None:
     """Parse one opaque UID, rejecting duplicate headers even when joined by a proxy."""
     if not values:
         return None
-    if len(values) != 1 or "," in values[0] or not re.fullmatch(r"[!-~]{1,128}", values[0]):
+    if len(values) != 1 or not valid_driver_uid(values[0]):
         raise ValueError("Provide exactly one valid X-Spark-Driver-Uid header.")
     return values[0]
 

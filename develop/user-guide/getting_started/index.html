@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="56e5eae7a04f149de15f1ae6ddb7759eeff6898a">
+    <meta name="documentation-source" content="9ee4bfc904f6c7880f713d6e9ead3ad05556899a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/56e5eae7a04f149de15f1ae6ddb7759eeff6898a"><code>56e5eae7a04f</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/9ee4bfc904f6c7880f713d6e9ead3ad05556899a"><code>9ee4bfc904f6</code></a>.
   
 
           </div>
@@ -6187,6 +6187,10 @@ include another page. Background refresh keeps your filters and sort order.
 Check the last successful fetch time and polling state before acting on a driver.
 Open application details to confirm a stop or delete action. Completed applications
 from the configured history server appear as archive entries without live-driver actions.</p>
+<p>If multiple loaded drivers share an application ID, the console lists each
+driver separately. Check the pod name in the details and choose <strong>View this run</strong>
+when a UID is available. The console hides logs, Spark UI, history, stop and
+delete controls for that ID, even when a filter shows only one matching row.</p>
 <p>The time beneath <strong>Created</strong> measures driver execution, starting when the driver
 container starts. Open the application for start and finish timestamps. Running
 durations use the browser clock between observations. They can look stale if
@@ -6201,22 +6205,32 @@ Only configured pages appear in the sidebar.</p>
 <p>In the standalone console, choose <strong>View this run</strong> from a successful submission
 or a live application's details. Bookmark the resulting page to follow the same
 driver. The URL includes the namespace, application ID, pod name and pod UID.
-Share it only with people allowed to see those identifiers.</p>
+Choose <strong>Copy run link</strong> to share those identifiers with another authorized
+reader. <strong>Download receipt</strong> saves the same identity as a version 1 JSON file
+for the <a href="../automation/#observe-a-saved-run">run commands</a>. These controls
+appear only after the driver matches the link.</p>
 <p>The page checks a single pod, even if the driver lies beyond the first page of
 the application list. It displays status, execution times and diagnostics.
 Choose <strong>Resources and executors</strong> for a resource snapshot. Automatic status
 checks pause in a hidden tab and stop on completion or a failed identity check.
-<strong>Refresh</strong> retries the lookup. A missing driver leaves the result unknown.
+With automatic refresh enabled, network interruptions, throttling and server
+errors trigger up to three retries at one, two and four times the refresh
+interval. The page hides the previous data until verification succeeds.
+<strong>Refresh</strong> retries immediately. A missing driver leaves the result unknown.
 If the name now identifies a different pod, the page withholds its data.</p>
 <p>Run links are read-only. To stop or delete a driver, open <strong>Applications</strong>,
 review the live details and confirm. The console sends the displayed driver UID
 to the <a href="../operations/">API</a>. After a conflict, cancel the confirmation and
 refresh the application snapshot before deciding whether to act.</p>
 <h3 id="read-driver-logs">Read driver logs<a class="headerlink" href="#read-driver-logs" title="Permanent link">&para;</a></h3>
-<p>The driver-log view supports search, a configurable tail and frozen reading while
-new lines arrive. Its live buffer retains the most recent 10,000 lines. Download
-exports that buffered text; it is not a complete historical log archive. The excerpt
-preview lets you review and edit bounded text before copying or sharing it.
+<p>Use <strong>Initial lines</strong> to choose how much driver output to request on connection.
+Even with <strong>All available</strong>, the browser retains the latest 10,000 lines and
+updates changed blocks as output arrives. Search covers the entire reading view.
+<strong>Pause auto-scroll</strong> holds the scroll position while older lines can still be
+discarded. Choose <strong>Freeze reading view</strong> to keep those lines available for
+search and <strong>Copy visible</strong> as the live buffer changes. <strong>Download live buffer</strong>
+exports all currently buffered lines, even during a search or a freeze. The
+excerpt preview lets you review and edit bounded text before sharing it.
 Connection failures appear separately from log text, and a history-server outage
 leaves live applications available. JavaScript and CSS are packaged with the Python
 distribution; no CDN is needed.</p>
@@ -6597,7 +6611,7 @@ as <code>10s</code> are invalid because the setting is parsed as an integer.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:45:57 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:16:36 UTC">December 30, 2026</span>
   </span>
 
     

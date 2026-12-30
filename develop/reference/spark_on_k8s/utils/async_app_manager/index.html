@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="56e5eae7a04f149de15f1ae6ddb7759eeff6898a">
+    <meta name="documentation-source" content="9ee4bfc904f6c7880f713d6e9ead3ad05556899a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/56e5eae7a04f149de15f1ae6ddb7759eeff6898a"><code>56e5eae7a04f</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/9ee4bfc904f6c7880f713d6e9ead3ad05556899a"><code>9ee4bfc904f6</code></a>.
   
 
           </div>
@@ -6125,7 +6125,13 @@
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 58</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 52</span>
+<span class="normal"> 53</span>
+<span class="normal"> 54</span>
+<span class="normal"> 55</span>
+<span class="normal"> 56</span>
+<span class="normal"> 57</span>
+<span class="normal"> 58</span>
 <span class="normal"> 59</span>
 <span class="normal"> 60</span>
 <span class="normal"> 61</span>
@@ -6439,7 +6445,10 @@
 <span class="normal">369</span>
 <span class="normal">370</span>
 <span class="normal">371</span>
-<span class="normal">372</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AsyncSparkAppManager</span><span class="p">(</span><span class="n">LoggingMixin</span><span class="p">):</span>
+<span class="normal">372</span>
+<span class="normal">373</span>
+<span class="normal">374</span>
+<span class="normal">375</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AsyncSparkAppManager</span><span class="p">(</span><span class="n">LoggingMixin</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Manage Spark apps on Kubernetes asynchronously.</span>
 
 <span class="sd">    Args:</span>
@@ -6463,6 +6472,7 @@
         <span class="n">pod_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">client</span><span class="p">:</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">CoreV1Api</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">expected_driver_uid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SparkAppStatus</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Get app status asynchronously.</span>
 
@@ -6470,6 +6480,7 @@
 <span class="sd">            namespace (str): Namespace.</span>
 <span class="sd">            pod_name (str): Pod name. Defaults to None.</span>
 <span class="sd">            app_id (str): App ID. Defaults to None.</span>
+<span class="sd">            expected_driver_uid: Reject a replacement before reading the driver phase.</span>
 <span class="sd">            client (k8s.CoreV1Api, optional): Kubernetes client. Defaults to None.</span>
 
 <span class="sd">        Returns:</span>
@@ -6498,6 +6509,7 @@
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">pods</span><span class="p">:</span>
                     <span class="k">raise</span> <span class="n">ApiException</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="sa">f</span><span class="s2">"No pods found for app </span><span class="si">{</span><span class="n">app_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
                 <span class="n">_pod</span> <span class="o">=</span> <span class="n">select_driver_pod</span><span class="p">(</span><span class="n">pods</span><span class="p">,</span> <span class="n">app_id</span><span class="p">)</span>
+            <span class="n">check_observed_driver</span><span class="p">(</span><span class="n">_pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">get_app_status</span><span class="p">(</span><span class="n">_pod</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -6515,6 +6527,7 @@
         <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
         <span class="n">should_print</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">startup_deadline</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">expected_driver_uid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SparkAppStatus</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Wait for a Spark app to finish asynchronously.</span>
 
@@ -6522,6 +6535,7 @@
 <span class="sd">            namespace (str): Namespace.</span>
 <span class="sd">            pod_name (str): Pod name.</span>
 <span class="sd">            app_id (str): App ID.</span>
+<span class="sd">            expected_driver_uid: Require the original driver UID on every status read.</span>
 <span class="sd">            poll_interval (float, optional): Poll interval in seconds. Defaults to 10.</span>
 <span class="sd">            should_print (bool, optional): Whether to print logs instead of logging them.</span>
 <span class="sd">            startup_deadline (float, optional): Absolute Unix timestamp after which a Pending</span>
@@ -6543,7 +6557,11 @@
                 <span class="n">sleep_interval</span> <span class="o">=</span> <span class="n">poll_interval</span>
                 <span class="k">try</span><span class="p">:</span>
                     <span class="n">status</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">app_status</span><span class="p">(</span>
-                        <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span> <span class="n">client</span><span class="o">=</span><span class="n">api</span>
+                        <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span>
+                        <span class="n">pod_name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
+                        <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span>
+                        <span class="n">client</span><span class="o">=</span><span class="n">api</span><span class="p">,</span>
+                        <span class="n">expected_driver_uid</span><span class="o">=</span><span class="n">expected_driver_uid</span><span class="p">,</span>
                     <span class="p">)</span>
                 <span class="k">except</span> <span class="p">(</span><span class="n">ApiException</span><span class="p">,</span> <span class="n">aiohttp</span><span class="o">.</span><span class="n">ClientError</span><span class="p">,</span> <span class="ne">TimeoutError</span><span class="p">)</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="n">ApiException</span><span class="p">)</span> <span class="ow">and</span> <span class="n">e</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="mi">404</span><span class="p">:</span>
@@ -6684,7 +6702,7 @@
                     <span class="n">name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
                 <span class="p">)</span>
             <span class="k">if</span> <span class="n">expected_driver_uid</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">_checked_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
+                <span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
             <span class="n">container_name</span> <span class="o">=</span> <span class="n">driver_container_name</span><span class="p">(</span><span class="n">pod</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">pod</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">phase</span> <span class="o">!=</span> <span class="s2">"Running"</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">SparkAppTargetError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Pod </span><span class="si">{</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> is not running"</span><span class="p">)</span>
@@ -6744,7 +6762,7 @@
                 <span class="n">pod</span> <span class="o">=</span> <span class="n">select_driver_pod</span><span class="p">(</span><span class="n">pods</span><span class="p">,</span> <span class="n">app_id</span><span class="p">)</span>
                 <span class="n">pod_name</span> <span class="o">=</span> <span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span>
                 <span class="c1"># Delete exactly the selected driver, not a replacement created after the lookup.</span>
-                <span class="n">uid</span> <span class="o">=</span> <span class="n">_checked_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
+                <span class="n">uid</span> <span class="o">=</span> <span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
             <span class="k">await</span> <span class="n">api</span><span class="o">.</span><span class="n">delete_namespaced_pod</span><span class="p">(</span>
                 <span class="n">name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
                 <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span>
@@ -6774,7 +6792,7 @@
 
 
 <h3 id="spark_on_k8s.utils.async_app_manager.AsyncSparkAppManager.app_status" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">app_status</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">client</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">app_status</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">client</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -6841,6 +6859,22 @@
             <td>
               <div class="doc-md-description">
                 <p>App ID. Defaults to None.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>expected_driver_uid</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Reject a replacement before reading the driver phase.</p>
               </div>
             </td>
             <td>
@@ -6925,7 +6959,13 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 75</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 69</span>
+<span class="normal"> 70</span>
+<span class="normal"> 71</span>
+<span class="normal"> 72</span>
+<span class="normal"> 73</span>
+<span class="normal"> 74</span>
+<span class="normal"> 75</span>
 <span class="normal"> 76</span>
 <span class="normal"> 77</span>
 <span class="normal"> 78</span>
@@ -6970,16 +7010,14 @@
 <span class="normal">117</span>
 <span class="normal">118</span>
 <span class="normal">119</span>
-<span class="normal">120</span>
-<span class="normal">121</span>
-<span class="normal">122</span>
-<span class="normal">123</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">app_status</span><span class="p">(</span>
+<span class="normal">120</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">app_status</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">pod_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">client</span><span class="p">:</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">CoreV1Api</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">expected_driver_uid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SparkAppStatus</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Get app status asynchronously.</span>
 
@@ -6987,6 +7025,7 @@
 <span class="sd">        namespace (str): Namespace.</span>
 <span class="sd">        pod_name (str): Pod name. Defaults to None.</span>
 <span class="sd">        app_id (str): App ID. Defaults to None.</span>
+<span class="sd">        expected_driver_uid: Reject a replacement before reading the driver phase.</span>
 <span class="sd">        client (k8s.CoreV1Api, optional): Kubernetes client. Defaults to None.</span>
 
 <span class="sd">    Returns:</span>
@@ -7015,6 +7054,7 @@
             <span class="k">if</span> <span class="ow">not</span> <span class="n">pods</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">ApiException</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="sa">f</span><span class="s2">"No pods found for app </span><span class="si">{</span><span class="n">app_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
             <span class="n">_pod</span> <span class="o">=</span> <span class="n">select_driver_pod</span><span class="p">(</span><span class="n">pods</span><span class="p">,</span> <span class="n">app_id</span><span class="p">)</span>
+        <span class="n">check_observed_driver</span><span class="p">(</span><span class="n">_pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">get_app_status</span><span class="p">(</span><span class="n">_pod</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -7143,10 +7183,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">329</span>
-<span class="normal">330</span>
-<span class="normal">331</span>
-<span class="normal">332</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">332</span>
 <span class="normal">333</span>
 <span class="normal">334</span>
 <span class="normal">335</span>
@@ -7186,7 +7223,10 @@
 <span class="normal">369</span>
 <span class="normal">370</span>
 <span class="normal">371</span>
-<span class="normal">372</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_app</span><span class="p">(</span>
+<span class="normal">372</span>
+<span class="normal">373</span>
+<span class="normal">374</span>
+<span class="normal">375</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_app</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">pod_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -7220,7 +7260,7 @@
             <span class="n">pod</span> <span class="o">=</span> <span class="n">select_driver_pod</span><span class="p">(</span><span class="n">pods</span><span class="p">,</span> <span class="n">app_id</span><span class="p">)</span>
             <span class="n">pod_name</span> <span class="o">=</span> <span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span>
             <span class="c1"># Delete exactly the selected driver, not a replacement created after the lookup.</span>
-            <span class="n">uid</span> <span class="o">=</span> <span class="n">_checked_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
+            <span class="n">uid</span> <span class="o">=</span> <span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
         <span class="k">await</span> <span class="n">api</span><span class="o">.</span><span class="n">delete_namespaced_pod</span><span class="p">(</span>
             <span class="n">name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
             <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span>
@@ -7360,10 +7400,7 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">264</span>
-<span class="normal">265</span>
-<span class="normal">266</span>
-<span class="normal">267</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">267</span>
 <span class="normal">268</span>
 <span class="normal">269</span>
 <span class="normal">270</span>
@@ -7423,7 +7460,10 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
 <span class="normal">324</span>
 <span class="normal">325</span>
 <span class="normal">326</span>
-<span class="normal">327</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">kill_app</span><span class="p">(</span>
+<span class="normal">327</span>
+<span class="normal">328</span>
+<span class="normal">329</span>
+<span class="normal">330</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">kill_app</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">pod_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -7462,7 +7502,7 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
                 <span class="n">name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">if</span> <span class="n">expected_driver_uid</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">_checked_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
+            <span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="p">)</span>
         <span class="n">container_name</span> <span class="o">=</span> <span class="n">driver_container_name</span><span class="p">(</span><span class="n">pod</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">pod</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">phase</span> <span class="o">!=</span> <span class="s2">"Running"</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">SparkAppTargetError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Pod </span><span class="si">{</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> is not running"</span><span class="p">)</span>
@@ -7592,10 +7632,7 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">205</span>
-<span class="normal">206</span>
-<span class="normal">207</span>
-<span class="normal">208</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">208</span>
 <span class="normal">209</span>
 <span class="normal">210</span>
 <span class="normal">211</span>
@@ -7649,7 +7686,10 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
 <span class="normal">259</span>
 <span class="normal">260</span>
 <span class="normal">261</span>
-<span class="normal">262</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">logs_streamer</span><span class="p">(</span>
+<span class="normal">262</span>
+<span class="normal">263</span>
+<span class="normal">264</span>
+<span class="normal">265</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">logs_streamer</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -7717,7 +7757,7 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
 
 
 <h3 id="spark_on_k8s.utils.async_app_manager.AsyncSparkAppManager.wait_for_app" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">wait_for_app</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">should_print</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">startup_deadline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">wait_for_app</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_interval</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">should_print</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">startup_deadline</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -7784,6 +7824,22 @@ addresses the pod by name and cannot enforce an atomic UID precondition.</p>
             <td>
               <div class="doc-md-description">
                 <p>App ID.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>expected_driver_uid</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Require the original driver UID on every status read.</p>
               </div>
             </td>
             <td>
@@ -7892,7 +7948,10 @@ are not limited by this deadline.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/async_app_manager.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">125</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">122</span>
+<span class="normal">123</span>
+<span class="normal">124</span>
+<span class="normal">125</span>
 <span class="normal">126</span>
 <span class="normal">127</span>
 <span class="normal">128</span>
@@ -7970,7 +8029,10 @@ are not limited by this deadline.</p>
 <span class="normal">200</span>
 <span class="normal">201</span>
 <span class="normal">202</span>
-<span class="normal">203</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_app</span><span class="p">(</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wait_for_app</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -7979,6 +8041,7 @@ are not limited by this deadline.</p>
     <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
     <span class="n">should_print</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">startup_deadline</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">expected_driver_uid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SparkAppStatus</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Wait for a Spark app to finish asynchronously.</span>
 
@@ -7986,6 +8049,7 @@ are not limited by this deadline.</p>
 <span class="sd">        namespace (str): Namespace.</span>
 <span class="sd">        pod_name (str): Pod name.</span>
 <span class="sd">        app_id (str): App ID.</span>
+<span class="sd">        expected_driver_uid: Require the original driver UID on every status read.</span>
 <span class="sd">        poll_interval (float, optional): Poll interval in seconds. Defaults to 10.</span>
 <span class="sd">        should_print (bool, optional): Whether to print logs instead of logging them.</span>
 <span class="sd">        startup_deadline (float, optional): Absolute Unix timestamp after which a Pending</span>
@@ -8007,7 +8071,11 @@ are not limited by this deadline.</p>
             <span class="n">sleep_interval</span> <span class="o">=</span> <span class="n">poll_interval</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">status</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">app_status</span><span class="p">(</span>
-                    <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">pod_name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span> <span class="n">client</span><span class="o">=</span><span class="n">api</span>
+                    <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span>
+                    <span class="n">pod_name</span><span class="o">=</span><span class="n">pod_name</span><span class="p">,</span>
+                    <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span>
+                    <span class="n">client</span><span class="o">=</span><span class="n">api</span><span class="p">,</span>
+                    <span class="n">expected_driver_uid</span><span class="o">=</span><span class="n">expected_driver_uid</span><span class="p">,</span>
                 <span class="p">)</span>
             <span class="k">except</span> <span class="p">(</span><span class="n">ApiException</span><span class="p">,</span> <span class="n">aiohttp</span><span class="o">.</span><span class="n">ClientError</span><span class="p">,</span> <span class="ne">TimeoutError</span><span class="p">)</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="n">ApiException</span><span class="p">)</span> <span class="ow">and</span> <span class="n">e</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="mi">404</span><span class="p">:</span>
@@ -8091,7 +8159,7 @@ are not limited by this deadline.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:11:05 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:17:24 UTC">December 30, 2026</span>
   </span>
 
     

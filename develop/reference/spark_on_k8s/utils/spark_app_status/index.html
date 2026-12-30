@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="56e5eae7a04f149de15f1ae6ddb7759eeff6898a">
+    <meta name="documentation-source" content="9ee4bfc904f6c7880f713d6e9ead3ad05556899a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/56e5eae7a04f149de15f1ae6ddb7759eeff6898a"><code>56e5eae7a04f</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/9ee4bfc904f6c7880f713d6e9ead3ad05556899a"><code>9ee4bfc904f6</code></a>.
   
 
           </div>
@@ -4935,6 +4935,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#spark_on_k8s.utils.spark_app_status.check_observed_driver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_observed_driver
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#spark_on_k8s.utils.spark_app_status.driver_container_image" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6017,6 +6028,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#spark_on_k8s.utils.spark_app_status.check_observed_driver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_observed_driver
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#spark_on_k8s.utils.spark_app_status.driver_container_image" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6333,6 +6355,39 @@
 <div class="doc doc-object doc-function">
 
 
+<h2 id="spark_on_k8s.utils.spark_app_status.check_observed_driver" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">check_observed_driver</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected_uid</span><span class="p">)</span></code>
+
+<a href="#spark_on_k8s.utils.spark_app_status.check_observed_driver" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents ">
+
+        <p>A replacement means the recorded driver disappeared, even if the name still resolves.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>spark_on_k8s/utils/spark_app_status.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">71</span>
+<span class="normal">72</span>
+<span class="normal">73</span>
+<span class="normal">74</span>
+<span class="normal">75</span>
+<span class="normal">76</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_observed_driver</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">,</span> <span class="n">expected_uid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""A replacement means the recorded driver disappeared, even if the name still resolves."""</span>
+    <span class="k">if</span> <span class="n">expected_uid</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="o">!=</span> <span class="n">expected_uid</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">SparkAppDeletedError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Pod </span><span class="si">{</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> no longer matches the recorded driver UID; its outcome is unknown"</span>
+        <span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h2 id="spark_on_k8s.utils.spark_app_status.driver_container_image" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">driver_container_image</span><span class="p">(</span><span class="n">pod</span><span class="p">)</span></code>
 
@@ -6346,12 +6401,12 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/spark_app_status.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">90</span>
-<span class="normal">91</span>
-<span class="normal">92</span>
-<span class="normal">93</span>
-<span class="normal">94</span>
-<span class="normal">95</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">driver_container_image</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">100</span>
+<span class="normal">101</span>
+<span class="normal">102</span>
+<span class="normal">103</span>
+<span class="normal">104</span>
+<span class="normal">105</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">driver_container_image</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Use the same driver as log streaming, allowing sparse display metadata."""</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">pod</span><span class="o">.</span><span class="n">spec</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">pod</span><span class="o">.</span><span class="n">spec</span><span class="o">.</span><span class="n">containers</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
@@ -6379,15 +6434,15 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/spark_app_status.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">79</span>
-<span class="normal">80</span>
-<span class="normal">81</span>
-<span class="normal">82</span>
-<span class="normal">83</span>
-<span class="normal">84</span>
-<span class="normal">85</span>
-<span class="normal">86</span>
-<span class="normal">87</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">driver_container_name</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">89</span>
+<span class="normal">90</span>
+<span class="normal">91</span>
+<span class="normal">92</span>
+<span class="normal">93</span>
+<span class="normal">94</span>
+<span class="normal">95</span>
+<span class="normal">96</span>
+<span class="normal">97</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">driver_container_name</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Name the submitted driver container, even if an admission webhook prepended a sidecar."""</span>
     <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">container</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">container</span> <span class="ow">in</span> <span class="n">pod</span><span class="o">.</span><span class="n">spec</span><span class="o">.</span><span class="n">containers</span><span class="p">]</span>
     <span class="n">metadata</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -6505,28 +6560,32 @@
 
 
 <h2 id="spark_on_k8s.utils.spark_app_status.require_driver_uid" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">,</span> <span class="n">expected</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#spark_on_k8s.utils.spark_app_status.require_driver_uid" class="headerlink" title="Permanent link">&para;</a></h2>
 
 
     <div class="doc doc-contents ">
 
-        <p>Require the selected driver's identity before deleting it by name.</p>
+        <p>Require the selected driver's identity before acting on it by name.</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/utils/spark_app_status.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">71</span>
-<span class="normal">72</span>
-<span class="normal">73</span>
-<span class="normal">74</span>
-<span class="normal">75</span>
-<span class="normal">76</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Require the selected driver's identity before deleting it by name."""</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">79</span>
+<span class="normal">80</span>
+<span class="normal">81</span>
+<span class="normal">82</span>
+<span class="normal">83</span>
+<span class="normal">84</span>
+<span class="normal">85</span>
+<span class="normal">86</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">require_driver_uid</span><span class="p">(</span><span class="n">pod</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="n">k8s_async</span><span class="o">.</span><span class="n">V1Pod</span><span class="p">,</span> <span class="n">expected</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Require the selected driver's identity before acting on it by name."""</span>
     <span class="n">uid</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">uid</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">uid</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
         <span class="k">raise</span> <span class="n">SparkAppTargetError</span><span class="p">(</span><span class="s2">"Deletion by application ID requires a driver UID"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">expected</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">expected</span> <span class="o">!=</span> <span class="n">uid</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">SparkAppTargetError</span><span class="p">(</span><span class="s2">"The Spark driver has changed since it was observed"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">uid</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -6596,7 +6655,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:11:05 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:17:24 UTC">December 30, 2026</span>
   </span>
 
     

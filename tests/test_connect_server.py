@@ -9,8 +9,10 @@ import pytest
 import yaml
 from kubernetes import client as k8s
 from kubernetes.client.exceptions import ApiException
+from spark_on_k8s import connect_activity
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.connect import ConnectClientUnavailable, ConnectError, ConnectProfile
+from spark_on_k8s.connect_activity import connect_server_activity, stop_connect_server_when_idle
 from spark_on_k8s.connect_server import (
     ConnectServerConfig,
     ConnectServerCreateError,
@@ -262,6 +264,8 @@ def test_list_reports_only_helper_labeled_drivers_oldest_first_without_mutation(
     now = datetime.now(UTC).replace(microsecond=0)
     objects["pod"][older.run.driver_pod].metadata.creation_timestamp = now - timedelta(days=3, hours=4)
     objects["pod"][older.run.driver_pod].metadata.labels["spark-version"] = "4.0.5"
+    objects["pod"][older.run.driver_pod].spec.active_deadline_seconds = 3600
+    objects["pod"][older.run.driver_pod].status.start_time = now - timedelta(minutes=5)
     objects["pod"][newer.run.driver_pod].metadata.creation_timestamp = now - timedelta(minutes=10)
     objects["pod"][newer.run.driver_pod].metadata.deletion_timestamp = now
     objects["pod"][newer.run.driver_pod].status.phase = "Running"
@@ -297,7 +301,11 @@ def test_list_reports_only_helper_labeled_drivers_oldest_first_without_mutation(
         "image": "apache/spark:4.0.5",
         "created_at": (now - timedelta(days=3, hours=4)).isoformat().replace("+00:00", "Z"),
         "age_seconds": servers[0]["age_seconds"],
+        "max_runtime": 3600,
+        "remaining_seconds": servers[0]["remaining_seconds"],
     }
+    assert 3240 < servers[0]["remaining_seconds"] <= 3300
+    assert servers[1]["max_runtime"] is servers[1]["remaining_seconds"] is None
     assert 273600 <= servers[0]["age_seconds"] < 273660
     assert (servers[1]["status"], servers[1]["driver_phase"], servers[1]["spark_version"]) == (
         "deleting",
@@ -940,3 +948,171 @@ def test_plan_matches_the_created_driver_pod_settings(cluster):
     for field in ("imagePullSecrets", "nodeSelector", "tolerations"):
         assert planned["spec"][field] == created["spec"][field]
     assert planned["spec"]["containers"][0]["env"] == created["spec"]["containers"][0]["env"]
+
+
+def _activity_response(rows, status=200):
+    response = MagicMock(status=status)
+    response.stream.return_value = [rows if isinstance(rows, bytes) else json.dumps(rows).encode()]
+    return response
+
+
+_SESSION = {"startTimestamp": 100, "finishTimestamp": 130, "userId": "private"}
+_OPERATION = {
+    "startTimestamp": 110,
+    "finishTimestamp": 115,
+    "closeTimestamp": 120,
+    "state": "CLOSED",
+    "statement": "private",
+}
+
+
+@pytest.fixture
+def monitored(cluster):
+    sdk, api, objects = cluster
+    handle = sdk.create_connect_server(config())
+    raw = sdk.k8s_client_manager.client.return_value.__enter__.return_value
+    raw.configuration.host = "https://cluster"
+    return sdk, handle, api, objects, raw.rest_client.pool_manager.request
+
+
+def test_activity_verifies_receipt_and_reports_only_counts_and_time(monitored):
+    sdk, handle, api, objects, request = monitored
+    request.side_effect = [
+        _activity_response([_OPERATION, {**_OPERATION, "state": "FINISHED", "closeTimestamp": 0}]),
+        _activity_response([_SESSION, {**_SESSION, "finishTimestamp": 0}]),
+    ]
+    assert connect_server_activity(sdk, handle, timeout=2) == {
+        "active_operations": 1,
+        "active_sessions": 1,
+        "retained_operations": 2,
+        "retained_sessions": 2,
+        "last_activity_ms": 130,
+    }
+    for call, kind in zip(request.call_args_list, ("operations", "sessions"), strict=True):
+        assert call.args == (
+            "GET",
+            f"https://cluster/api/v1/namespaces/connect-test/pods/{handle.run.driver_pod}:4040"
+            f"/proxy/api/v1/applications/{handle.run.app_id}/connect/{kind}",
+        )
+        assert call.kwargs["fields"] == [("length", 1001)]
+        assert call.kwargs["redirect"] is False
+        assert call.kwargs["preload_content"] is False
+        assert 0 < call.kwargs["timeout"].total <= 2
+    api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "data"),
+    [
+        (403, b"private"),
+        (404, b"private"),
+        (206, b"[]"),
+        (200, b"private"),
+        (200, b" " * (1024 * 1024 + 1)),
+        (200, {}),
+        (200, [{}] * 1001),
+        (200, [None]),
+        (200, [{}]),
+        (200, [{**_OPERATION, "startTimestamp": False}]),
+        (200, [{**_OPERATION, "closeTimestamp": 112}]),
+        (200, [{**_OPERATION, "finishTimestamp": 1}]),
+        (200, [{**_OPERATION, "startTimestamp": 0}]),
+    ],
+)
+def test_idle_monitor_rejects_unavailable_or_partial_activity(monitored, status, data):
+    sdk, handle, api, objects, request = monitored
+    request.return_value = _activity_response(data, status)
+    with pytest.raises(ConnectServerError) as failure:
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=1)
+    assert "private" not in str(failure.value)
+    request.return_value.close.assert_called_once()
+    request.return_value.release_conn.assert_called_once()
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+def test_activity_missing_evidence_and_changed_identity_never_authorize_shutdown(monitored):
+    sdk, handle, api, objects, request = monitored
+    with pytest.raises(ValueError, match="handle"):
+        connect_server_activity(sdk, handle.to_dict())
+    with pytest.raises(ValueError, match="idle_seconds"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=True)
+    with pytest.raises(ValueError, match="timeout"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=1, timeout=float("inf"))
+    request.return_value = _activity_response([])
+    with pytest.raises(ConnectServerError, match="readiness"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=1)
+
+    def replace_driver(*args, **kwargs):
+        objects["pod"][handle.run.driver_pod].metadata.uid = "new-driver"
+        return _activity_response([])
+
+    request.side_effect = replace_driver
+    with pytest.raises(ConnectServerOwnershipError):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=1)
+    del objects["pod"][handle.run.driver_pod]
+    with pytest.raises(ConnectServerError, match="running"):
+        connect_server_activity(sdk, handle)
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    state = SimpleNamespace(now=0)
+    monkeypatch.setattr(connect_activity.time, "monotonic", lambda: state.now)
+    monkeypatch.setattr(connect_activity.time, "sleep", lambda wait: setattr(state, "now", state.now + wait))
+    return state
+
+
+def test_idle_monitor_resets_on_open_session_and_short_lived_activity(monitored, clock):
+    sdk, handle, api, objects, request = monitored
+    sessions = [
+        _SESSION,
+        {**_SESSION, "finishTimestamp": 0},
+        _SESSION,
+        {**_SESSION, "finishTimestamp": 150},
+        {**_SESSION, "finishTimestamp": 150},
+        {**_SESSION, "finishTimestamp": 150},
+    ]
+    request.side_effect = [_activity_response([row]) for session in sessions for row in (_OPERATION, session)]
+    result = stop_connect_server_when_idle(sdk, handle, idle_seconds=2, timeout=10)
+    assert clock.now == 5
+    assert result["status"] == "deletion_requested"
+    assert {obj["uid"] for obj in result["requested"]} == {
+        handle.run.driver_uid,
+        handle.driver_service_uid,
+        handle.service_uid,
+    }
+    assert not objects["pod"] and not objects["service"]
+
+
+def test_idle_monitor_timeout_preserves_unreleased_operation(monitored, clock):
+    sdk, handle, api, objects, request = monitored
+    request.side_effect = [
+        _activity_response([{**_OPERATION, "state": "FINISHED"}]),
+        _activity_response([_SESSION]),
+    ] * 4
+    with pytest.raises(TimeoutError, match="0 active sessions and 1 active operations"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=2, timeout=4)
+    assert clock.now == 4
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+
+def test_idle_monitor_does_not_count_a_suspended_watcher_as_quiet(monitored, clock, monkeypatch):
+    sdk, handle, api, objects, request = monitored
+    request.side_effect = [_activity_response([_OPERATION]), _activity_response([_SESSION])] * 3
+
+    def suspend(wait):
+        clock.now += 30 if not clock.now else wait
+
+    monkeypatch.setattr(connect_activity.time, "sleep", suspend)
+    with pytest.raises(TimeoutError, match="before deletion"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=10, timeout=39)
+    api.delete_namespaced_service.assert_not_called()
+    api.delete_namespaced_pod.assert_not_called()
+
+    request.side_effect = TimeoutError()
+    with pytest.raises(TimeoutError, match="No complete activity sample"):
+        stop_connect_server_when_idle(sdk, handle, idle_seconds=10)

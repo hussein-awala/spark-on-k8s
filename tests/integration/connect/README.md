@@ -41,6 +41,9 @@ The harness checks:
   status and driver age, lists both real servers by label without a receipt, waits
   for real readiness, and requests deletion. A reachable endpoint
   belonging to that other server cannot satisfy the first server's readiness.
+- On Spark 4.3, the CLI reads live Connect counts through the Kubernetes pod proxy.
+  The foreground idle monitor times out with a usable open session, then requests
+  deletion after all sessions close. The 4.0.5 row uses explicit deletion.
 - Stale driver/Service UIDs and a foreign Service recreated under the same name
   cause deletion to fail before other resources are changed.
 - An unschedulable driver times out without cancellation. A missing Spark serializer

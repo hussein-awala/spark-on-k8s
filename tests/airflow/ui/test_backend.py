@@ -614,6 +614,7 @@ def test_registered_bundle_and_mount_preserve_airflow_base_path(monkeypatch):
     from urllib.parse import urljoin
 
     monkeypatch.setenv("SPARK_ON_K8S_AIRFLOW_SERVICE_URL", "https://spark.example")
+    monkeypatch.delenv("SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED", raising=False)
     plugin = importlib.reload(importlib.import_module("spark_on_k8s.airflow.ui.plugin")).SparkTaskUIPlugin
     assert plugin.fastapi_apps[0]["url_prefix"] == "/spark-on-k8s"
     assert plugin.react_apps[0]["destination"] == "task_instance"
@@ -623,6 +624,20 @@ def test_registered_bundle_and_mount_preserve_airflow_base_path(monkeypatch):
     )
     routes = {route.path for route in plugin.fastapi_apps[0]["app"].routes}
     assert {"/static/airflow.js", "/static/console.css"} <= routes
+    assert len(plugin.react_apps) == 1
+    assert "/api/dashboard" not in routes
+
+    monkeypatch.setenv("SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED", "true")
+    plugin = importlib.reload(importlib.import_module("spark_on_k8s.airflow.ui.plugin")).SparkTaskUIPlugin
+    tab, board = plugin.react_apps
+    assert tab["destination"] == "task_instance"
+    assert board == {
+        "destination": "nav",
+        "name": "Spark applications",
+        "url_route": "spark-applications",
+        "bundle_url": tab["bundle_url"],
+    }
+    assert "/api/dashboard" in {route.path for route in plugin.fastapi_apps[0]["app"].routes}
 
 
 def test_listed_operator_subclasses_show_the_tab(monkeypatch):

@@ -12,9 +12,11 @@ from spark_on_k8s.api import AsyncHttpClientSingleton, KubernetesClientSingleton
 from spark_on_k8s.api.app import router as app_router
 from spark_on_k8s.api.apps import router as apps_router
 from spark_on_k8s.api.audit import AuditMiddleware, configure_audit_log
+from spark_on_k8s.api.connect_ui import router as connect_router
 from spark_on_k8s.api.console import router as console_router
 from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.api.remote_auth import RemoteAccessMiddleware
+from spark_on_k8s.api.resources import router as resources_router
 from spark_on_k8s.api.run_history import (
     get_history_settings,
     router as run_history_router,
@@ -24,6 +26,7 @@ from spark_on_k8s.api.run_history import (
 from spark_on_k8s.api.submission import router as submission_router
 from spark_on_k8s.api.submission_policy import get_submission_settings
 from spark_on_k8s.api.utils import install_error_handlers
+from spark_on_k8s.api.watch import router as watch_router
 from spark_on_k8s.api.webserver import router as webserver_router
 
 
@@ -78,6 +81,9 @@ app.include_router(app_router)
 app.include_router(apps_router)
 app.include_router(webserver_router)
 app.include_router(console_router)
+app.include_router(resources_router)
+app.include_router(watch_router)
+app.include_router(connect_router)
 app.mount(
     "/static",
     StaticFiles(directory=Path(__file__).resolve().parent.absolute() / "webserver/static"),

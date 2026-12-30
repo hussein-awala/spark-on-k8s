@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useClock } from "./Duration";
 
 export function SnapshotAge({
   fetchedAt,
@@ -7,11 +7,7 @@ export function SnapshotAge({
   fetchedAt: Date | null;
   label: string;
 }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useClock();
   if (!fetchedAt) return <span>{label}: no successful fetch yet.</span>;
   const seconds = Math.max(0, Math.floor((now - fetchedAt.getTime()) / 1000));
   return (

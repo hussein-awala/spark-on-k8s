@@ -753,3 +753,191 @@ test("a finished driver's log stream ends cleanly without reconnecting", async (
   await expect(page.getByTestId("log-text")).toHaveText("job completed");
   expect(sockets).toHaveLength(1);
 });
+
+const attempt = {
+  id: "00000000-0000-0000-0000-000000000123",
+  dag_id: "daily_sales",
+  task_id: "group.aggregate",
+  map_index: 2,
+  region_id: "00000000-0000-0000-0000-000000000321",
+  region_index: 7,
+  run_id: "manual__2026-11-07T09:00:00+00:00",
+  try_number: 3,
+  start_date: "2026-11-07T09:00:00.012345Z",
+  state: "failed",
+};
+
+test("dashboard loads task-scoped drivers, keeps Airflow history on failure and opens the exact region", async ({
+  page,
+}) => {
+  const requests = await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        await route.fulfill({
+          json: {
+            items: [
+              attempt,
+              { ...attempt, id: "2", dag_id: "no_driver", state: "deferred" },
+              { ...attempt, id: "3", dag_id: "archive", state: "success" },
+            ],
+            has_more: false,
+          },
+        });
+      } else if (url.pathname.endsWith("/application")) {
+        const dag = url.searchParams.get("dag_id");
+        if (dag === "no_driver")
+          await route.fulfill({
+            status: 403,
+            json: { detail: "untrusted service detail" },
+          });
+        else if (dag === "archive")
+          await route.fulfill({
+            json: application({
+              name: "old-id",
+              source: "history",
+              status: "Unknown",
+            }),
+          });
+        else
+          await route.fulfill({
+            json: application({
+              driver_cpu_request: "750m",
+              driver_memory_request: "3Gi",
+              status: "Failed",
+            }),
+          });
+      } else return false;
+      return true;
+    },
+  });
+  await page.goto(
+    "/tests/airflow-fixture.html?dashboard&base=/teams/production/airflow/",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Spark applications" }),
+  ).toBeVisible();
+  const rows = page.getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Region …00000321 [7]");
+  await expect(rows.first()).toContainText("750m CPU");
+  await expect(rows.first()).toContainText("3Gi memory");
+  await expect(rows.first()).toContainText("Failed");
+  await expect(rows.nth(1)).toContainText("Unavailable");
+  await expect(rows.nth(1)).toContainText("deferred");
+  await expect(page.getByText("untrusted service detail")).toHaveCount(0);
+  await expect(rows.last()).toContainText("Saved ID · old-id");
+  await expect(rows.last()).toContainText("Unknown");
+  await expect(page.getByRole("button", { name: "Older" })).toBeDisabled();
+  await page.getByRole("button", { name: /Open daily_sales/ }).click();
+  await expect(page.getByRole("link", { name: /^History for / })).toBeVisible();
+  await expect(page.getByText(/Region …00000321/)).toBeVisible();
+  const detail = requests.find((request) =>
+    request.url().includes("/api/capabilities"),
+  )!;
+  expect(queryOf(detail)).toEqual({
+    dag_id: attempt.dag_id,
+    task_id: attempt.task_id,
+    run_id: attempt.run_id,
+    region_id: attempt.region_id,
+    region_index: "7",
+    try_number: "3",
+  });
+  expect(
+    requests.every((request) =>
+      request.url().includes("/teams/production/airflow/spark-on-k8s/api/"),
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Spark applications" }).click();
+  await expect(rows).toHaveCount(3);
+  await page.setViewportSize({ width: 375, height: 720 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
+test("dashboard retries, filters task history and pages with a precise cursor", async ({
+  page,
+}) => {
+  let unavailable = true;
+  const params: Record<string, string>[] = [];
+  await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.endsWith("/dashboard")) return false;
+      params.push(queryOf(route.request()));
+      if (unavailable)
+        await route.fulfill({ status: 503, json: { detail: "Try later" } });
+      else if (url.searchParams.has("before"))
+        await route.fulfill({ json: { items: [], has_more: false } });
+      else await route.fulfill({ json: { items: [attempt], has_more: true } });
+      return true;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(page.getByRole("alert")).toHaveText("Try later");
+  unavailable = false;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText("Daily revenue report")).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Airflow state" })
+    .selectOption("failed");
+  await expect.poll(() => params.at(-1)).toEqual({ state: "failed" });
+  await page.getByRole("textbox", { name: "Exact DAG ID" }).fill("daily_sales");
+  await page.getByRole("button", { name: "Find DAG" }).click();
+  await expect
+    .poll(() => params.at(-1))
+    .toEqual({ dag_id: "daily_sales", state: "failed" });
+  await page.getByRole("button", { name: "Older" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "No Spark attempts found for daily_sales",
+  );
+  expect(params.at(-1)).toEqual({
+    dag_id: "daily_sales",
+    state: "failed",
+    before: attempt.start_date,
+    before_id: attempt.id,
+  });
+  await page.getByRole("button", { name: "Newer" }).click();
+  await expect(page.getByText("Daily revenue report")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect.poll(() => params.at(-1)).toEqual({});
+});
+
+test("dashboard limits concurrent snapshots and cancels outstanding work on navigation", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await api(page, {
+    handle: async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/dashboard")) {
+        await route.fulfill({
+          json: {
+            items: Array.from({ length: 10 }, (_, i) => ({
+              ...attempt,
+              id: String(i),
+              task_id: `job-${i}`,
+            })),
+            has_more: false,
+          },
+        });
+        return true;
+      }
+      calls.push(url.searchParams.get("task_id")!);
+      await gate;
+      return false;
+    },
+  });
+  await page.goto("/tests/airflow-fixture.html?dashboard");
+  await expect(page.getByText("Checking…")).toHaveCount(10);
+  await expect.poll(() => calls.length).toBe(3);
+  await page.evaluate(() => window.airflowFixture.unmount());
+  await expect(page.getByRole("listitem")).toHaveCount(0);
+  release();
+  expect(calls.sort()).toEqual(["job-0", "job-1", "job-2"]);
+});

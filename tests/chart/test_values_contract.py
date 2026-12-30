@@ -53,6 +53,7 @@ def test_release_default_uses_app_version_and_read_only_access_to_its_namespace(
     assert role["metadata"]["namespace"] == binding["metadata"]["namespace"] == "control"
     assert all(set(rule["verbs"]) <= {"get", "list", "watch"} for rule in role["rules"])
     env = environment(docs)
+    assert "SPARK_ON_K8S_API_WATCH_ENABLED" not in env
     assert env["SPARK_ON_K8S_API_NAMESPACES"] == "control"
     assert env["SPARK_ON_K8S_API_DEFAULT_NAMESPACE"] == "control"
     assert invoke(tmp_path, {}, command="lint").returncode == 0
@@ -107,10 +108,16 @@ WRITE_ACCESS = READ_ACCESS | {
 
 
 @pytest.mark.parametrize("read_only", [True, False])
-def test_cluster_wide_scope_binds_a_chart_owned_role_with_the_namespace_rules(tmp_path, read_only):
+@pytest.mark.parametrize("watch", [False, True])
+def test_cluster_wide_scope_binds_a_chart_owned_role_with_the_namespace_rules(tmp_path, read_only, watch):
     rbac = {"allowClusterWideWrite": True}
-    cluster = resources(tmp_path, {"namespaces": "*", "readOnly": read_only, "rbac": rbac})
-    namespaced = resources(tmp_path, {"namespaces": "analytics", "readOnly": read_only})
+    values = {"readOnly": read_only}
+    if watch:
+        values["watch"] = {"enabled": True}
+    cluster = resources(tmp_path, {**values, "namespaces": "*", "rbac": rbac})
+    namespaced = resources(tmp_path, {**values, "namespaces": "analytics"})
+    for docs in (cluster, namespaced):
+        assert environment(docs).get("SPARK_ON_K8S_API_WATCH_ENABLED") == ("true" if watch else None)
     role = next(item for item in namespaced if item["kind"] == "Role")
     cluster_role = next(item for item in cluster if item["kind"] == "ClusterRole")
     binding = next(item for item in cluster if item["kind"] == "ClusterRoleBinding")
@@ -126,11 +133,35 @@ def test_cluster_wide_scope_binds_a_chart_owned_role_with_the_namespace_rules(tm
     rules = cluster_role["rules"]
     granted = {(resource, verb) for rule in rules for resource in rule["resources"] for verb in rule["verbs"]}
     # Exactly these: least privilege, so an unused verb is a failure too.
-    assert granted == (READ_ACCESS if read_only else WRITE_ACCESS)
+    expected = READ_ACCESS if read_only else WRITE_ACCESS
+    assert granted == expected | ({("pods", "watch")} if watch else set())
     # Unlike the built-in view/edit roles: core API pod access only, never Secrets or ConfigMaps.
     assert all(rule["apiGroups"] == [""] for rule in rules)
     assert {resource for resource, _ in granted} <= {"pods", "pods/log", "pods/exec", "services", "events"}
     assert all(set(rule["verbs"]) <= {"get", "list", "watch"} for rule in rules) is read_only
+
+
+def test_reused_values_without_watch_keep_polling(tmp_path):
+    # Helm --reuse-values can replace the defaults with a previous version's maps.
+    path = CHART / "values.yaml"
+    assert path.is_relative_to(tmp_path)
+    values = yaml.safe_load(path.read_text())
+    del values["watch"]
+    path.write_text(yaml.safe_dump(values))
+    docs = resources(tmp_path, {})
+    assert "SPARK_ON_K8S_API_WATCH_ENABLED" not in environment(docs)
+    role = next(item for item in docs if item["kind"] == "Role")
+    assert all("watch" not in rule["verbs"] for rule in role["rules"])
+
+
+def test_watch_respects_external_rbac_and_explicit_env(tmp_path):
+    values = {"watch": {"enabled": True}, "rbac": {"create": False}}
+    docs = resources(tmp_path, values)
+    assert environment(docs)["SPARK_ON_K8S_API_WATCH_ENABLED"] == "true"
+    assert not any(item["kind"].endswith(("Role", "RoleBinding")) for item in docs)
+    override = {"name": "SPARK_ON_K8S_API_WATCH_ENABLED", "value": "false"}
+    docs = resources(tmp_path, {**values, "env": [override]})
+    assert [entry for entry in container(docs)["env"] if entry["name"] == override["name"]] == [override]
 
 
 def test_cluster_wide_write_requires_explicit_acknowledgement(tmp_path):
@@ -225,6 +256,7 @@ def test_explicit_tags_and_digests_select_both_images(tmp_path):
         ({"replicaCount": -1}, "replicaCount"),
         ({"replicaCount": "2"}, "replicaCount"),
         ({"readOnly": "false"}, "readOnly"),
+        ({"watch": {"enabled": "false"}}, "enabled"),
         ({"namespaces": ["analytics"]}, "namespaces"),
         ({"namespaces": "analytics,,batch"}, "namespaces"),
         ({"service": {"port": 70000}}, "port"),

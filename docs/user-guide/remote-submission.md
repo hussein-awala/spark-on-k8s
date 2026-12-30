@@ -223,6 +223,36 @@ Spark Connect and Airflow integrations, or under `kubernetes.io/` and `k8s.io/` 
 subdomains. A remote job can therefore never set or replace the labels that identify and own
 its driver. Labels support cost attribution; they are not an authorization or tenant boundary.
 
+## Submit from the console
+
+When remote submission is enabled, open **Submit job** in the standalone console
+(`/webserver/submit`). The same [gateway requirements](#configure-the-server)
+apply to the form and API. The browser sends same-origin requests and relies on the gateway
+for authentication. The form never asks for a bearer token. This view is unavailable in Airflow.
+
+1. Choose a namespace, service account, image and application path approved together by
+   your operator. Use **Import JSON template** to load an existing remote `SparkJob` instead.
+   Imports stay in the browser until you request a plan. The form rejects unsupported fields,
+   duplicate keys and namespaces outside the console scope.
+2. Set CPU, memory and overhead for the driver and each executor. Choose a fixed executor
+   count or dynamic allocation with a minimum, initial count and maximum. **Estimated peak**
+   includes one driver and the maximum number of executors. It does not check available quota.
+3. Enter any approved argument list, Spark configuration and required driver labels as JSON.
+   Keep secrets out of these values. **JSON template** downloads the job for later import.
+   **YAML** downloads the same settings for the CLI. Both files include the original arguments
+   in plain text. Downloading a file does not run policy checks.
+4. Choose **Plan job** to check the current policy and preview the generated resources.
+   Inspect the job JSON and server estimate, then choose **Submit job** once. Editing the
+   job requires another plan. Submission sends the exact reviewed JSON and the server
+   rechecks the policy. Download the run receipt or open **View applications** to follow the run.
+
+The console supports JSON templates up to 1 MiB with the remote fields described above.
+For advanced dynamic allocation options such as scheduler backlog timeouts, use the CLI.
+A plan reserves no resources or run ID. If submission times out after 30 seconds or the
+response cannot be verified, the console stops and shows **Submission outcome unknown**.
+Check existing applications and give the request ID, when available, to an operator before
+starting another run. Reloading the page clears the form and cannot cancel a server operation.
+
 ## Submit from the CLI
 
 The remote CLI needs only the core package and a YAML or JSON job file. It does not require the

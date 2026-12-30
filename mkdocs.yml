@@ -129,6 +129,9 @@ nav:
           - Remote submission: user-guide/remote-submission.md
   - Operate:
       - Diagnose failures: user-guide/diagnostics.md
+      - Live updates: user-guide/live-updates.md
+      - Executors and resources: user-guide/resources.md
+      - Connect console: user-guide/connect-console.md
       - Run history and health: user-guide/run-history.md
       - Deploy the chart: user-guide/chart-deployments.md
       - Browser and gateway boundaries: security-boundaries.md

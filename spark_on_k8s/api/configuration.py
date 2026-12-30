@@ -21,6 +21,8 @@ class APIConfiguration:
     # Public path prefix, such as /platform/spark, that a gateway removes before forwarding.
     SPARK_ON_K8S_API_ROOT_PATH = getenv("SPARK_ON_K8S_API_ROOT_PATH", "")
     SPARK_ON_K8S_API_SPARK_HISTORY_HOST = getenv("SPARK_ON_K8S_API_SPARK_HISTORY_HOST", None)
+    SPARK_ON_K8S_API_CONNECT_ENABLED = getenv("SPARK_ON_K8S_API_CONNECT_ENABLED", "false").lower() == "true"
+    SPARK_ON_K8S_API_WATCH_ENABLED = getenv("SPARK_ON_K8S_API_WATCH_ENABLED", "false").lower() == "true"
     SPARK_ON_K8S_API_WEBSERVER_APPS_KILL_BUTTON = (
         getenv("SPARK_ON_K8S_API_WEBSERVER_APPS_KILL_BUTTON", "true").lower() == "true"
     )

@@ -5,9 +5,12 @@ export interface ConsoleConfig {
   allowKill: boolean;
   allowDelete: boolean;
   historyEnabled: boolean;
+  submissionEnabled?: boolean;
+  connectEnabled?: boolean;
+  watchEnabled?: boolean;
   runsEnabled?: boolean;
   version: string;
-  view: "apps" | "logs" | "runs";
+  view: "apps" | "logs" | "runs" | "submit" | "connect";
   appId?: string;
   tail?: number;
   embedded?: boolean;
@@ -29,6 +32,11 @@ export interface ConsoleApplication {
   namespace: string | null;
   status: string;
   created_at: string | null;
+  driver_uid?: string | null;
+  driver_cpu_request?: string | null;
+  driver_memory_request?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
   driver_pod: string | null;
   image: string | null;
   spark_version: string | null;
@@ -42,6 +50,7 @@ export interface ConsoleApplication {
 export interface ApplicationPage {
   items: ConsoleApplication[];
   next_cursor: string | null;
+  resource_version?: string | null;
 }
 
 export interface Diagnosis {
@@ -104,6 +113,9 @@ export interface ConsoleTransport {
     namespace: string;
     status?: string;
     presence?: "all" | "present" | "missing";
+    q?: string;
+    from?: string;
+    to?: string;
     limit: number;
     cursor?: string;
     signal?: AbortSignal;

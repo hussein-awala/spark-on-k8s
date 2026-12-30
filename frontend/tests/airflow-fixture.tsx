@@ -40,7 +40,7 @@ script.src = new URL("spark-on-k8s/static/airflow.js", document.baseURI).href;
 const root = createRoot(document.getElementById("airflow-host-root")!);
 script.addEventListener("load", () => {
   const component = hostGlobals[
-    "Spark on Kubernetes"
+    query.has("dashboard") ? "Spark applications" : "Spark on Kubernetes"
   ] as React.ComponentType<TaskProps>;
   if (typeof component !== "function")
     throw new Error("The plugin did not register its native component");

@@ -20,7 +20,7 @@ from spark_on_k8s.utils.console_models import (
     ConsoleDiagnostics,
     ConsoleHistory,
 )
-from spark_on_k8s.utils.spark_app_status import SparkAppStatus, driver_container_image, get_app_status
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus, driver_container_name, get_app_status
 
 router = APIRouter(prefix="/webserver/api", tags=["console"])
 
@@ -38,6 +38,8 @@ async def console_capabilities() -> _ConsoleCapabilities:
 class _HistoryAttempt(BaseModel):
     startTime: str | None = None
     startTimeEpoch: int | None = None
+    endTime: str | None = None
+    endTimeEpoch: int | None = None
     appSparkVersion: str | None = None
 
 
@@ -57,6 +59,15 @@ def _application_from_pod(pod: k8s.V1Pod, namespace: str) -> ConsoleApplication:
             task_context = AirflowTaskContext.model_validate_json(annotation)
         except ValidationError:
             pass
+    container = state = None
+    if pod.spec and pod.spec.containers:
+        name = driver_container_name(pod)
+        container = next(item for item in pod.spec.containers if item.name == name)
+        statuses = pod.status.container_statuses if pod.status else None
+        state = next((item.state for item in statuses or [] if item.name == name), None)
+    requests = container.resources.requests or {} if container and container.resources else {}
+    finished = state.terminated if state else None
+    execution = finished or (state.running if state else None)
     return ConsoleApplication(
         app_id=app_id or pod.metadata.name,
         name=labels.get("spark-app-name") or app_id or pod.metadata.name,
@@ -64,7 +75,12 @@ def _application_from_pod(pod: k8s.V1Pod, namespace: str) -> ConsoleApplication:
         status=get_app_status(pod) if pod.status else SparkAppStatus.Unknown,
         created_at=pod.metadata.creation_timestamp,
         driver_pod=pod.metadata.name,
-        image=driver_container_image(pod),
+        driver_uid=pod.metadata.uid,
+        driver_cpu_request=requests.get("cpu"),
+        driver_memory_request=requests.get("memory"),
+        started_at=execution.started_at if execution else None,
+        finished_at=finished.finished_at if finished else None,
+        image=container.image if container else None,
         spark_version=labels.get("spark-version"),
         node_name=pod.spec.node_name if pod.spec else None,
         # Existing log/action endpoints target spark-app-id, not a pod-name fallback.
@@ -109,15 +125,18 @@ async def list_applications(
     return ConsoleApplicationsPage(
         items=[_application_from_pod(pod, namespace) for pod in pods.items],
         next_cursor=pods.metadata._continue or None,
+        resource_version=(
+            pods.metadata.resource_version if APIConfiguration.SPARK_ON_K8S_API_WATCH_ENABLED else None
+        ),
     )
 
 
-def _history_start_time(attempt: _HistoryAttempt) -> datetime | None:
+def _history_time(epoch: int | None, value: str | None) -> datetime | None:
     try:
-        if attempt.startTimeEpoch is not None:
-            return datetime.fromtimestamp(attempt.startTimeEpoch / 1000, tz=UTC)
-        if attempt.startTime:
-            timestamp = attempt.startTime.removesuffix("GMT")
+        if epoch is not None:
+            return datetime.fromtimestamp(epoch / 1000, tz=UTC) if epoch >= 0 else None
+        if value:
+            timestamp = value.removesuffix("GMT")
             parsed = datetime.fromisoformat(timestamp)
             return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except (ValueError, OverflowError, OSError):
@@ -150,12 +169,16 @@ async def list_history() -> ConsoleHistory:
     items = []
     for application in applications:
         attempt = application.attempts[0] if application.attempts else None
+        started = _history_time(attempt.startTimeEpoch, attempt.startTime) if attempt else None
+        finished = _history_time(attempt.endTimeEpoch, attempt.endTime) if attempt else None
         items.append(
             ConsoleApplication(
                 app_id=application.id,
                 name=application.name or application.id,
                 status=SparkAppStatus.Unknown,
-                created_at=_history_start_time(attempt) if attempt else None,
+                created_at=started,
+                started_at=started,
+                finished_at=finished if not started or not finished or finished >= started else None,
                 spark_version=attempt.appSparkVersion if attempt else None,
                 spark_history_proxy=True,
                 source="history",

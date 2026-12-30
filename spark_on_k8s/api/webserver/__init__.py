@@ -21,6 +21,7 @@ from spark_on_k8s.api.audit import count_kubernetes_error, note
 from spark_on_k8s.api.configuration import APIConfiguration
 from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.api.run_history import get_history_settings
+from spark_on_k8s.api.submission_policy import get_submission_settings
 from spark_on_k8s.utils.async_app_manager import AsyncSparkAppManager
 
 router = APIRouter(
@@ -331,6 +332,9 @@ def console_page(request: Request, *, view: str, namespace: str, app_id: str | N
         "allowKill": APIConfiguration.SPARK_ON_K8S_API_WEBSERVER_APPS_KILL_BUTTON,
         "allowDelete": APIConfiguration.SPARK_ON_K8S_API_WEBSERVER_APPS_DELETE_BUTTON,
         "historyEnabled": bool(APIConfiguration.SPARK_ON_K8S_API_SPARK_HISTORY_HOST),
+        "watchEnabled": APIConfiguration.SPARK_ON_K8S_API_WATCH_ENABLED,
+        "connectEnabled": APIConfiguration.SPARK_ON_K8S_API_CONNECT_ENABLED,
+        "submissionEnabled": get_submission_settings().enabled,
         "runsEnabled": get_history_settings().enabled,
         "version": __version__,
         "view": view,
@@ -445,6 +449,22 @@ async def app_logs(
     """Display a bounded, searchable driver-log stream."""
     namespace_scope().require(namespace)
     return console_page(request, view="logs", namespace=namespace, app_id=app_id, tail=tail)
+
+
+@router.get("/submit", response_class=HTMLResponse)
+async def submit_page(request: Request, namespace: str | None = None):
+    if not get_submission_settings().enabled:
+        raise HTTPException(status_code=404, detail="Remote submission is disabled.")
+    scope = namespace_scope()
+    return console_page(request, view="submit", namespace=scope.require(namespace or scope.default))
+
+
+@router.get("/connect", response_class=HTMLResponse)
+async def connect_page(request: Request, namespace: str | None = None):
+    if not APIConfiguration.SPARK_ON_K8S_API_CONNECT_ENABLED:
+        raise HTTPException(status_code=404, detail="Connect management is disabled.")
+    scope = namespace_scope()
+    return console_page(request, view="connect", namespace=scope.require(namespace or scope.default))
 
 
 @router.get("/runs", response_class=HTMLResponse)

@@ -50,6 +50,20 @@ The optional [Airflow task tab](airflow.md) uses the shared diagnostics panel. I
 
 The API caller needs namespaced pod reads and `list` access to core `events`. Current source chart namespace Roles include this event permission. For an existing installation using an older chart or a custom service account, an administrator must review and add the permission before event collection can succeed. The page can still show pod evidence when event access is denied. API authentication and task authorization continue to apply; diagnostics do not grant additional access.
 
+### Share a redacted diagnostic report
+
+In the standalone console or Airflow task tab, open **Details**, then choose
+**Preview redacted report** under **Diagnostics**. Review the JSON and choose
+**Download redacted report** to save `spark-diagnostics-redacted.json`.
+The browser uses the displayed snapshot, even if the latest refresh failed.
+Refreshing diagnostics closes the preview.
+
+The file includes the incomplete flag, inspected pod and event counts and
+finding counts grouped by code and severity. Unrecognized codes and severities
+appear as `unknown`. It omits application and resource identifiers, event text,
+summaries and remediation. Review the remaining counts and failure categories
+before sharing. The CLI and API still return the full diagnostic report.
+
 ## Check cluster prerequisites
 
 ```shell

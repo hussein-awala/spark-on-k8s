@@ -132,6 +132,9 @@ export function createConsoleTransport(
       namespace,
       status,
       presence,
+      q,
+      from,
+      to,
       limit,
       cursor,
       signal,
@@ -139,6 +142,9 @@ export function createConsoleTransport(
       const query = new URLSearchParams({ namespace, limit: String(limit) });
       if (status) query.set("status", status);
       if (presence) query.set("presence", presence);
+      if (q) query.set("q", q);
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
       if (cursor) query.set("cursor", cursor);
       const response = await checkResponse(
         await fetch(url(`/runs/v1?${query}`), {
@@ -231,6 +237,7 @@ export async function readDiagnosis(
   const usesPodName = !app.driver_logs && app.app_id === app.driver_pod;
   if (
     application?.source !== "kubernetes" ||
+    (app.driver_uid && application.driver_uid !== app.driver_uid) ||
     application.created_at !== app.created_at ||
     application.app_id !== app.app_id ||
     application.driver_logs !== app.driver_logs ||

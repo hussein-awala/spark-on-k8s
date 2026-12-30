@@ -374,6 +374,26 @@ def run_execution(api, client, args, namespace):
             assert waited["query_ready"] is True
             assert waited["warnings"] == []
             save(args.artifacts / "cli-resources.json", identities(api, other))
+            if args.spark_version == "4.3.0":
+                # Keep a real session open after its query has completed. An idle
+                # monitor must never equate a lack of running jobs with inactivity.
+                with other_profile.session(expected_app_id=other.run.app_id) as session:
+                    assert session.range(3).count() == 3
+                    activity = cli(args, "activity", "activity", str(other_receipt))["activity"]
+                    assert activity["active_sessions"] >= 1
+                    busy = cli(
+                        args,
+                        "busy",
+                        "stop-when-idle",
+                        str(other_receipt),
+                        "--idle-seconds",
+                        "1",
+                        "--timeout",
+                        "4",
+                        expected=5,
+                    )
+                    assert busy["deletion"] is None
+                    assert session.range(4).count() == 4
             assert client.connect_server_status(handle)["status"] == "running"
             assert client.connect_server_status(other)["status"] == "running"
             try:
@@ -387,7 +407,13 @@ def run_execution(api, client, args, namespace):
             assert client.connect_server_status(handle)["status"] == "running"
             assert client.connect_server_status(other)["status"] == "running"
         other_executors = owned_executors(api, other)
-        cli(args, "delete", "delete", str(other_receipt))
+        if args.spark_version == "4.3.0":
+            stopped = cli(
+                args, "idle", "stop-when-idle", str(other_receipt), "--idle-seconds", "2", "--timeout", "60"
+            )
+            assert stopped["deletion"]["status"] == "deletion_requested"
+        else:
+            cli(args, "delete", "delete", str(other_receipt))
         wait_for_cleanup(api, other, [pod.metadata.uid for pod in other_executors])
         cli(args, "delete-again", "delete", str(other_receipt))
         # Every stale UID must fail before any deletion, including the headless Service.

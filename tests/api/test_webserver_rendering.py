@@ -115,3 +115,21 @@ def test_untrusted_namespace_cannot_escape_json_script():
     assert bootstrap(response)["namespace"] == payload
     assert payload not in response.text
     assert response.text.count("<script") == 2
+
+
+@pytest.mark.parametrize(("view", "flag"), [("submit", "submissionEnabled"), ("connect", "connectEnabled")])
+def test_optional_console_pages(monkeypatch, view, flag):
+    monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_NAMESPACES", "analytics")
+    monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_CONNECT_ENABLED", False)
+    monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_WATCH_ENABLED", True)
+    client = make_client()
+    path = f"/webserver/{view}"
+    with mock.patch("spark_on_k8s.api.webserver.get_submission_settings") as settings:
+        settings.return_value.enabled = False
+        assert client.get(path).status_code == 404
+        settings.return_value.enabled = True
+        monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_CONNECT_ENABLED", True)
+        config = bootstrap(client.get(path))
+        assert config[flag] and config["watchEnabled"]
+        assert config["view"] == view and config["namespace"] == "analytics"
+        assert client.get(f"{path}?namespace=another").status_code == 403

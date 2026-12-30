@@ -420,6 +420,7 @@ export SPARK_ON_K8S_AIRFLOW_ALLOW_WRITES='false'
 | `SPARK_ON_K8S_AIRFLOW_PUBLIC_URL` | Browser-reachable base URL for external Spark UI and history links. | service URL |
 | `SPARK_ON_K8S_AIRFLOW_ALLOW_WRITES` | Set to `true` to permit kill/delete requests after task ownership and Airflow permissions are checked. | `false` |
 | `SPARK_ON_K8S_AIRFLOW_OPERATOR_SUBCLASSES` | Comma-separated class names of operator subclasses that also show the tab, for example `TeamSparkOperator,TeamSqlOperator`. | unset |
+| `SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED` | Set to `true` to add [Spark applications](#spark-applications-dashboard) to Airflow navigation. Requires the native task tab. | `false` |
 | `SPARK_ON_K8S_AIRFLOW_SNAPSHOT_TTL` | Seconds, from 0 to 60, for which viewers of one task attempt share an application snapshot. `0` disables sharing. | `5` |
 
 An invalid URL, subclass list or snapshot TTL disables the tab and logs a warning
@@ -474,6 +475,40 @@ long driver log lines. A larger message interrupts the stream rather than being
 silently truncated. The proxy uses a small receive queue to keep buffering bounded;
 the console's separate line-count limit still applies.
 
+### Spark applications dashboard
+
+With the native tab configured, set the following on the Airflow API server and
+restart it to add **Spark applications** to the navigation menu.
+
+```bash
+export SPARK_ON_K8S_AIRFLOW_DASHBOARD_ENABLED=true
+```
+
+If the menu entry is missing, check the API server configuration and the
+viewer's access to Airflow's Plugins view.
+
+The dashboard shows the current attempt of each task instance that has started
+across DAG runs, newest first. It includes the same operator class names as the
+task tab. Both DAG and task-instance read permission are required before a row
+can appear. Each refresh asks the auth manager for readable DAGs. Enter an
+exact DAG ID to narrow the task permission checks on large installations, or
+use **Failed or retrying** to investigate Airflow failures. **Active tasks**
+includes running, deferred, rescheduling and restarting tasks.
+These filters use Airflow state. For example, an Airflow task
+that submits without waiting can succeed while the driver is still running.
+
+Each page shows up to ten task instances. The dashboard fetches Spark status
+and driver CPU and memory requests through the same task binding and ownership
+checks as the tab, at most three lookups at a time. Requests are Kubernetes
+quantities. A dash means neither request is available. **Unavailable** means
+the lookup did not succeed, including attempts without a binding. A saved
+application ID with **Unknown** status can remain after the driver has been
+removed. Neither result proves the Spark job failed.
+
+Use **Refresh** to update the page or **Open** to inspect the exact attempt
+in the task console, including its diagnostics, logs and history when available.
+The tab's access and write restrictions apply there too.
+
 ### Operator subclasses
 
 Airflow decides where to show a plugin tab by matching the task instance's exact
@@ -492,12 +527,12 @@ class TeamSparkOperator(SparkOnK8SOperator):
 export SPARK_ON_K8S_AIRFLOW_OPERATOR_SUBCLASSES='TeamSparkOperator'
 ```
 
-The list only decides where the tab appears. Airflow's serialized task definition
-records the operator's class name but not its base classes, so for any other
-operator the tab's backend looks in that definition for the provider's
-**Spark Job UI** operator link (`SparkOnK8SOperatorLink`) before it reads the
-task's XCom record. Both provider operators declare this link, and subclasses,
-including mapped tasks, inherit it. A subclass that replaces
+The list controls which tasks show the tab or appear in the dashboard.
+Airflow's serialized task definition records the operator's class name but not
+its base classes. For a subclass, the backend checks that definition for the
+provider's **Spark Job UI** operator link (`SparkOnK8SOperatorLink`) before it
+reads the task's XCom record. Both provider operators declare this link, and
+subclasses, including mapped tasks, inherit it. A subclass that replaces
 `operator_extra_links` must keep `SparkOnK8SOperatorLink()` among its links.
 Otherwise, or for a listed operator that does not inherit from a provider
 operator, the tab reports that the task has no Spark application binding and

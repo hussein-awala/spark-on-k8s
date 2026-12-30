@@ -1,0 +1,71 @@
+.spark-console .connect-row {
+  display: grid;
+  align-items: center;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 22px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.spark-console .connect-row:last-child {
+  border-bottom: 0;
+}
+.spark-console .connect-row h2 {
+  font-size: 15px;
+}
+.spark-console .connect-row .mono,
+.spark-console .connect-row .muted {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.spark-console .connect-row progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 6px;
+  accent-color: var(--green);
+}
+.spark-console .connect-warning {
+  color: var(--amber);
+}
+.spark-console .connect-warning progress {
+  accent-color: var(--amber);
+}
+.spark-console .connect-more {
+  margin-top: 14px;
+}
+.spark-console .connect-dialog {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.spark-console .connect-dialog .notice,
+.spark-console .connect-endpoint {
+  margin-top: 16px;
+}
+.spark-console .connect-input {
+  display: grid;
+  gap: 7px;
+  margin: 20px 0;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.spark-console .connect-input .muted,
+.spark-console .connect-endpoint {
+  font-size: 12px;
+}
+.spark-console .connect-input input {
+  width: 100%;
+}
+@media (max-width: 930px) {
+  .spark-console .connect-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+  .spark-console .connect-row .button {
+    justify-self: start;
+  }
+}

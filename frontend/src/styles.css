@@ -113,6 +113,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 .spark-console .brand {
   display: flex;
@@ -1147,6 +1148,7 @@
   }
   .spark-console .console-sidebar nav {
     display: flex;
+    flex-wrap: wrap;
     margin-left: auto;
     gap: 8px;
   }

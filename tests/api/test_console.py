@@ -91,6 +91,11 @@ def test_live_pages_preserve_metadata_and_opaque_continuation(console_client):
                 "namespace": "analytics",
                 "status": "Running",
                 "created_at": "2026-11-07T12:30:00Z",
+                "driver_uid": None,
+                "driver_cpu_request": None,
+                "driver_memory_request": None,
+                "started_at": None,
+                "finished_at": None,
                 "driver_pod": "report-driver",
                 "image": "registry.example/report:v1",
                 "spark_version": "3.5.9",
@@ -103,9 +108,10 @@ def test_live_pages_preserve_metadata_and_opaque_continuation(console_client):
             }
         ],
         "next_cursor": token,
+        "resource_version": None,
     }
     assert "do-not-expose" not in first.text
-    assert second.json() == {"items": [], "next_cursor": None}
+    assert second.json() == {"items": [], "next_cursor": None, "resource_version": None}
     assert api.list_namespaced_pod.await_args_list == [
         call(namespace="analytics", label_selector="spark-role=driver", limit=1),
         call(namespace="analytics", label_selector="spark-role=driver", limit=1, _continue=token),
@@ -117,7 +123,11 @@ def test_live_listing_uses_configured_namespace_and_default_limit(console_client
     monkeypatch.setattr(APIConfiguration, "SPARK_ON_K8S_API_DEFAULT_NAMESPACE", "configured")
     api.list_namespaced_pod.return_value = k8s.V1PodList(items=[], metadata=k8s.V1ListMeta())
 
-    assert client.get("/webserver/api/apps").json() == {"items": [], "next_cursor": None}
+    assert client.get("/webserver/api/apps").json() == {
+        "items": [],
+        "next_cursor": None,
+        "resource_version": None,
+    }
     api.list_namespaced_pod.assert_awaited_once_with(
         namespace="configured", label_selector="spark-role=driver", limit=50
     )
@@ -145,7 +155,7 @@ def test_terminal_cursor_does_not_contact_kubernetes(console_client):
     client, _, acquire = console_client
     response = client.get("/webserver/api/apps", params={"continue_from": "no-more-items"})
     assert response.status_code == 200
-    assert response.json() == {"items": [], "next_cursor": None}
+    assert response.json() == {"items": [], "next_cursor": None, "resource_version": None}
     acquire.assert_not_awaited()
 
 
@@ -167,6 +177,11 @@ def test_sparse_driver_metadata_does_not_invent_versions_or_working_links(consol
             "namespace": "analytics",
             "status": "Unknown",
             "created_at": None,
+            "driver_uid": None,
+            "driver_cpu_request": None,
+            "driver_memory_request": None,
+            "started_at": None,
+            "finished_at": None,
             "driver_pod": "legacy-driver",
             "image": None,
             "spark_version": None,
@@ -294,6 +309,7 @@ def test_history_metadata_retains_real_id_without_inventing_namespace_or_success
                         "attempts": [
                             {
                                 "startTime": "2026-11-07T12:30:00.000GMT",
+                                "endTime": "2026-11-07T12:33:00.000GMT",
                                 "completed": True,
                                 "appSparkVersion": "3.5.9",
                             }
@@ -316,6 +332,11 @@ def test_history_metadata_retains_real_id_without_inventing_namespace_or_success
         "namespace": None,
         "status": "Unknown",
         "created_at": "2026-11-07T12:30:00Z",
+        "driver_uid": None,
+        "driver_cpu_request": None,
+        "driver_memory_request": None,
+        "started_at": "2026-11-07T12:30:00Z",
+        "finished_at": "2026-11-07T12:33:00Z",
         "driver_pod": None,
         "image": None,
         "spark_version": "3.5.9",
@@ -502,3 +523,25 @@ def test_diagnostics_missing_identity_does_not_scan_other_applications(console_c
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "identity_unavailable"
     api.list_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_driver_timing_and_requests_exclude_sidecars(ended):
+    pod = driver_pod()
+    pod.metadata.uid = "uid"
+    pod.spec.containers[0].resources = k8s.V1ResourceRequirements(requests={"cpu": "500m", "memory": "1Gi"})
+    pod.spec.containers.insert(0, k8s.V1Container(name="sidecar"))
+    start = datetime(2026, 11, 7, 12, 31, tzinfo=UTC)
+    finish = datetime(2026, 11, 7, 12, 38, tzinfo=UTC)
+    state = k8s.V1ContainerState()
+    if ended:
+        state.terminated = k8s.V1ContainerStateTerminated(exit_code=0, started_at=start, finished_at=finish)
+    else:
+        state.running = k8s.V1ContainerStateRunning(started_at=start)
+    pod.status.container_statuses = [Mock(state=None), Mock(state=state)]
+    pod.status.container_statuses[1].name = "driver"
+    result = console._application_from_pod(pod, "analytics")
+    assert result.driver_uid == "uid"
+    assert (result.driver_cpu_request, result.driver_memory_request) == ("500m", "1Gi")
+    assert result.started_at == start
+    assert result.finished_at == (finish if ended else None)

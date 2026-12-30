@@ -180,6 +180,18 @@ Check the last successful fetch time and polling state before acting on a driver
 Open application details to confirm a stop or delete action. Completed applications
 from the configured history server appear as archive entries without live-driver actions.
 
+The time beneath **Created** measures driver execution, starting when the driver
+container starts. Open the application for start and finish timestamps. Running
+durations use the browser clock between observations. They can look stale if
+refresh pauses or your clock differs from the cluster. A dash means timing data
+is unavailable. Archived entries use the Spark History Server's attempt times.
+
+From application details, inspect [executors and resources](resources.md) or
+preview a [redacted diagnostic report](diagnostics.md). Deployments can also
+enable [live updates](live-updates.md), [recorded runs](run-history.md),
+[Spark Connect](connect-console.md) and [job submission](remote-submission.md).
+Only configured pages appear in the sidebar.
+
 The driver-log view supports search, a configurable tail and frozen reading while
 new lines arrive. Its live buffer retains the most recent 10,000 lines. Download
 exports that buffered text; it is not a complete historical log archive. The excerpt

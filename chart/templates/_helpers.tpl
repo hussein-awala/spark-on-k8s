@@ -126,7 +126,6 @@ The API's Kubernetes permissions in each namespace it serves. Namespace Roles an
 cluster-wide ClusterRole both render these rules, so the two scopes cannot drift.
 */}}
 {{- define "spark-on-k8s.rbacRules" -}}
-{{- /* Only the verbs the API calls: it never watches pods, and it reaches Spark UIs by DNS. */}}
 {{- if .Values.readOnly -}}
 - apiGroups: [""]
   resources: ["pods"]
@@ -152,6 +151,12 @@ cluster-wide ClusterRole both render these rules, so the two scopes cannot drift
 - apiGroups: [""]
   resources: ["events"]
   verbs: ["list"]
+{{- /* Older releases upgraded with reused values can lack the watch map. */}}
+{{- if (.Values.watch | default dict).enabled }}
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["watch"]
+{{- end }}
 {{- end }}
 
 {{/*

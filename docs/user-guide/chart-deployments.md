@@ -166,10 +166,8 @@ core API resources in the served namespaces:
 | `true` | `get` and `list` on `pods`, `get` on `pods/log`, `list` on `events` | Application lists and details, driver logs, diagnostics, readiness and run history |
 | `false` | Adds `create` and `delete` on `pods`, `get` and `create` on `pods/exec`, and `create` on `services` | Stopping and deleting drivers, and remote submission |
 
-These are the only verbs the API calls: it never watches pods, the Spark UI proxy
-reaches Services by DNS, and a driver's Service is deleted with the driver through
-its owner reference. Grant more through externally managed RBAC if other tools use
-the API's service account.
+The Spark UI proxy reaches Services by DNS. Kubernetes deletes a driver's
+Service with the driver through its owner reference.
 
 Neither mode grants Secrets, ConfigMaps or any other resource. Remote submission
 creates only a driver Pod and its headless Service, so `readOnly: false` covers it;
@@ -189,6 +187,49 @@ Setting a create flag to `false` removes previously managed resources from the
 release; Helm can delete them during upgrade. Arrange the replacement permissions
 and deliberate resource-ownership transfer before that upgrade. Do not assume
 that changing the flag alone preserves the existing account or grants.
+
+### Optional standalone console features
+
+The console polls by default. Set `watch.enabled: true` to stream application
+changes. Helm sets `SPARK_ON_K8S_API_WATCH_ENABLED=true` and adds only `watch`
+on core `pods` to each API Role or ClusterRole, including in read-only mode.
+The existing `namespaces` scope applies. For external RBAC, grant that verb
+separately. An explicit `env` entry overrides the API setting without changing
+the permissions Helm renders. The console falls back to polling if the watch
+is unavailable.
+
+These values enable Spark Connect server listing with a read-only account.
+
+```yaml
+readOnly: true
+env:
+  - name: SPARK_ON_K8S_API_CONNECT_ENABLED
+    value: "true"
+  - name: SPARK_ON_K8S_API_WEBSERVER_APPS_DELETE_BUTTON
+    value: "false"
+```
+
+Server listing uses the existing pod permissions. Other views can use additional
+permissions managed outside the chart. Scope any grants to the namespaces the
+API serves.
+
+| View | Additional permission |
+| --- | --- |
+| Connect status verified against a receipt | `get` on core `services` for both Services, in addition to the existing `get` on `pods` |
+| Current CPU and memory usage | `get` on `pods` in the `metrics.k8s.io` API group, with the Metrics API installed |
+| Connect activity | Optional `get` on core `pods/proxy` to query the driver UI |
+
+Treat `pods/proxy` as highly privileged. It can reach pod endpoints beyond the
+Connect activity API. Leave it ungranted unless that access is acceptable.
+Unavailable activity counts do not establish that a server is idle.
+
+Connect deletion requires `get` and `delete` on both core `pods` and `services`.
+Even with `readOnly: false`, the chart grants only `create` on Services. Manage
+the missing permissions externally if you intend to allow deletion. The API
+also requires the delete button enabled, an authenticated remote submission
+request in a policy-approved namespace, a matching receipt and explicit
+confirmation. It verifies the driver and both Services before requesting
+deletion with UID preconditions.
 
 ## Keep the four workload identities separate
 

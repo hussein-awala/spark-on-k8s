@@ -1,3 +1,6 @@
+import { Resources } from "../src/Resources";
+import { Submit } from "../src/Submit";
+import { ConnectServers } from "../src/ConnectServers";
 import { createRoot } from "react-dom/client";
 import {
   SparkConsole,
@@ -13,15 +16,22 @@ const config: ConsoleConfig = {
   refreshInterval: Number(params.get("refresh") ?? 0),
   allowKill: params.get("allowKill") !== "false",
   allowDelete: params.get("allowDelete") !== "false",
+  submissionEnabled: params.get("submit") === "true",
+  connectEnabled: params.get("connect") === "true",
+  watchEnabled: params.get("watch") === "true",
   runsEnabled: params.get("runs") === "true",
   historyEnabled: params.get("history") !== "false",
   version: "0.11.0",
   view:
-    params.get("view") === "runs"
-      ? "runs"
-      : params.get("view") === "logs"
-        ? "logs"
-        : "apps",
+    params.get("view") === "submit"
+      ? "submit"
+      : params.get("view") === "connect"
+        ? "connect"
+        : params.get("view") === "runs"
+          ? "runs"
+          : params.get("view") === "logs"
+            ? "logs"
+            : "apps",
   appId: params.get("appId") ?? "report-1",
   tail: Number(params.get("tail") ?? 1000),
   embedded: params.get("embedded") === "true",
@@ -68,7 +78,13 @@ if (params.get("authorizedLinks") === "true") {
 const root = createRoot(document.getElementById("root")!);
 function renderConfig(updates: Partial<ConsoleConfig> = {}) {
   root.render(
-    <SparkConsole config={{ ...config, ...updates }} transport={transport} />,
+    <SparkConsole
+      ConnectServers={ConnectServers}
+      Submit={Submit}
+      Resources={Resources}
+      config={{ ...config, ...updates }}
+      transport={transport}
+    />,
   );
 }
 (

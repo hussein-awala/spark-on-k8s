@@ -3,6 +3,7 @@ import { StatusBadge } from "./Applications";
 import { errorMessage } from "./client";
 import { Dialog } from "./Dialog";
 import { Icon } from "./icons";
+import "./runs.css";
 import type {
   ConsoleConfig,
   ConsoleTransport,
@@ -10,10 +11,14 @@ import type {
   RunCollection,
 } from "./types";
 
+const emptySearch = { q: "", from: "", to: "" };
+
 function date(value: string | null) {
   if (!value) return "—";
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime())
+    ? "—"
+    : parsed.toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
 
 export function Runs({
@@ -32,6 +37,13 @@ export function Runs({
   const [presence, setPresence] = useState<"all" | "present" | "missing">(
     "all",
   );
+  const [draft, setDraft] = useState(emptySearch);
+  const [search, setSearch] = useState(emptySearch);
+  const reversed = draft.from && draft.to && draft.from > draft.to;
+  const pending =
+    draft.q.trim() !== search.q ||
+    draft.from !== search.from ||
+    draft.to !== search.to;
   const [items, setItems] = useState<RecordedRun[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,6 +85,7 @@ export function Runs({
           namespace: config.namespace,
           status,
           presence,
+          ...search,
           limit: 50,
           cursor: next,
           signal: controller.signal,
@@ -99,7 +112,7 @@ export function Runs({
         if (!controller.signal.aborted) setLoading(false);
       }
     },
-    [config.namespace, status, presence, transport, enabled],
+    [config.namespace, status, presence, search, transport, enabled],
   );
 
   useEffect(() => {
@@ -197,7 +210,7 @@ export function Runs({
         </div>
       )}
       <section className="applications-card" aria-label="Recorded runs">
-        <div className="table-toolbar">
+        <div className="table-toolbar runs-toolbar">
           <h2>Run history</h2>
           <div className="table-filters runs-filters">
             <label htmlFor="runs-status">Last status</label>
@@ -227,6 +240,85 @@ export function Runs({
             </select>
           </div>
         </div>
+        <form
+          className="runs-search"
+          role="search"
+          aria-label="Recorded runs"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!reversed) setSearch({ ...draft, q: draft.q.trim() });
+          }}
+        >
+          <label className="runs-query">
+            Application ID or name
+            <input
+              type="search"
+              maxLength={256}
+              placeholder="Search recorded applications"
+              spellCheck={false}
+              autoComplete="off"
+              value={draft.q}
+              onChange={(event) =>
+                setDraft({ ...draft, q: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            First seen from (UTC)
+            <input
+              type="date"
+              max="9999-12-31"
+              value={draft.from}
+              onChange={(event) =>
+                setDraft({ ...draft, from: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            First seen through (UTC)
+            <input
+              type="date"
+              max="9999-12-31"
+              value={draft.to}
+              aria-invalid={Boolean(reversed)}
+              aria-describedby={reversed ? "runs-date-error" : undefined}
+              onChange={(event) =>
+                setDraft({ ...draft, to: event.target.value })
+              }
+            />
+          </label>
+          <div className="runs-actions">
+            <button
+              type="submit"
+              className="button button-secondary"
+              disabled={Boolean(reversed)}
+            >
+              <Icon name="search" />
+              Search
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => {
+                setDraft(emptySearch);
+                setSearch(emptySearch);
+                setStatus("");
+                setPresence("all");
+              }}
+            >
+              Reset filters
+            </button>
+          </div>
+          {reversed ? (
+            <p id="runs-date-error" role="alert">
+              The end date must be on or after the start date.
+            </p>
+          ) : pending ? (
+            <p className="muted" role="status">
+              Select Search to apply changes.
+            </p>
+          ) : null}
+        </form>
         {error && (
           <div className="notice notice-error" role="alert">
             <p>{error}</p>

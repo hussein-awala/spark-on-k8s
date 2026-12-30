@@ -439,7 +439,7 @@ def test_node_selector_values_render_as_inline_strings(sql, native):
     from spark_on_k8s.airflow.operators import SparkOnK8SOperator, SparkSqlOnK8SOperator
 
     dag = DAG(dag_id="placement", schedule=None, render_template_as_native_obj=native)
-    driver = {"pool": "driver-{{ params.pool }}", "zone": "1"}
+    driver = {"pool": "driver-{{ params.pool }}", "zone": "1", "arch": dag.param("arch")}
     executor = {"pool": "{{ params.pool }}", "workload": "batch.sql"}
     operator = SparkSqlOnK8SOperator if sql else SparkOnK8SOperator
     task = operator(
@@ -451,11 +451,15 @@ def test_node_selector_values_render_as_inline_strings(sql, native):
         executor_node_selector=executor,
         **({"sql": "SELECT 1"} if sql else {"app_path": "local:///job.py"}),
     )
-    task.render_template_fields(context={"params": {"pool": "2"}})
+    task.render_template_fields(context={"params": {"pool": "2", "arch": "arm64"}})
     with mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", return_value="driver") as submit:
         task.execute({"ti": mock.Mock(xcom_pull=mock.Mock(return_value=None))})
 
-    assert submit.call_args.kwargs["driver_node_selector"] == {"pool": "driver-2", "zone": "1"}
+    assert submit.call_args.kwargs["driver_node_selector"] == {
+        "pool": "driver-2",
+        "zone": "1",
+        "arch": "arm64",
+    }
     assert submit.call_args.kwargs["executor_node_selector"] == {"pool": "2", "workload": "batch.sql"}
     assert driver["pool"] == "driver-{{ params.pool }}"
     assert executor["pool"] == "{{ params.pool }}"

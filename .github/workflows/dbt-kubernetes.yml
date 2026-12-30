@@ -6,6 +6,13 @@ on:
     paths:
       - "integrations/dbt/**"
       - "spark_on_k8s/**"
+      # Browser bundles are checked by the UI and installed-wheel jobs.
+      - "!spark_on_k8s/airflow/ui/static/airflow.js"
+      - "!spark_on_k8s/airflow/ui/static/console.css"
+      - "!spark_on_k8s/airflow/ui/static/licenses.md"
+      - "!spark_on_k8s/api/webserver/static/ui/console.css"
+      - "!spark_on_k8s/api/webserver/static/ui/console.js"
+      - "!spark_on_k8s/api/webserver/static/ui/licenses.md"
       - "tests/integration/dbt/**"
       - "docs/user-guide/dbt.md"
       - "pyproject.toml"

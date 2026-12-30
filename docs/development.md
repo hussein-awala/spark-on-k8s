@@ -50,6 +50,21 @@ relevant runtime requirement because its unit tests pass. Use CI for unavailable
 Docker, Kubernetes or alternate interpreters and record the pending check. Once
 checks pass, repeat them only after relevant changes or newly discovered risks.
 
+### Pull requests that change only the console
+
+When the only files matching the test filter are under `frontend/` or are the
+six generated JS, CSS and license files listed in `ci.yml`, CI runs the full
+Linux Core/API and Airflow matrices, combined coverage, browser tests, packaging
+and documentation. It omits the three macOS Core/API rows. Any additional
+test-triggering path restores them, including Python code in either UI host.
+
+The Spark, Airflow and dbt Kubernetes workflows also exclude those six generated
+files from pull request triggers. Their other triggers still apply independently.
+Pushes to `main` retain the original path filters and full matrices, and manual
+dispatch runs each selected workflow in full for release qualification.
+When changing bundle names or routing, update `tests/test_ci_routing.py` and
+the four workflows together.
+
 ## Python profiles
 
 Use Python 3.11+ and `uv` 0.13.7, matching CI. Keep `uv.lock` committed. Profiles

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="e472027272821f977a765fd55ea851fa0bed495b">
+    <meta name="documentation-source" content="56e5eae7a04f149de15f1ae6ddb7759eeff6898a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e472027272821f977a765fd55ea851fa0bed495b"><code>e47202727282</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/56e5eae7a04f149de15f1ae6ddb7759eeff6898a"><code>56e5eae7a04f</code></a>.
   
 
           </div>
@@ -1217,6 +1217,17 @@
     <span class="md-ellipsis">
       
         Observe a saved run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#link-a-receipt-to-the-console" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Link a receipt to the console
       
     </span>
   </a>
@@ -4698,6 +4709,8 @@
       
         
       
+        
+      
     
     
     
@@ -4742,6 +4755,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/utils/api_configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    api_configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -5961,6 +6002,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#link-a-receipt-to-the-console" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Link a receipt to the console
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cancel-the-recorded-run" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6335,6 +6387,20 @@ stdout. In JSON mode the snapshot goes to stderr alongside any progress
 messages. Keep it separate from the machine-readable result.</p>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>logs<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json<span class="w"> </span>&gt;<span class="w"> </span>log-result.json<span class="w"> </span><span class="m">2</span>&gt;<span class="w"> </span>driver.log
 </code></pre></div>
+<h2 id="link-a-receipt-to-the-console">Link a receipt to the console<a class="headerlink" href="#link-a-receipt-to-the-console" title="Permanent link">&para;</a></h2>
+<p>Generate a read-only link locally. Supply the deployment base URL including
+any path prefix, using <code>--api-url</code> or <code>SPARK_ON_K8S_API_URL</code>.</p>
+<div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>link<span class="w"> </span>run.json<span class="w"> </span>--api-url<span class="w"> </span>https://example.org/platform/spark
+</code></pre></div>
+<p>In Python, call <code>run.console_url("https://example.org/platform/spark")</code> on
+a <code>RunHandle</code> with a driver UID. Both methods encode only the four run
+identifiers. Treat the URL as operational metadata and share it only with
+authorized readers. Use HTTPS except for local loopback testing.</p>
+<p>Generating the link needs no cluster connection, token or browser. Opening
+it uses the reader's existing access to the console, which checks the live
+driver identity before showing details. A generated link alone cannot tell
+you whether the driver still exists. With <code>--output json</code>, the result includes
+<code>operation: "run_link"</code>, <code>run</code> and <code>url</code>. On failure the URL is null.</p>
 <h2 id="cancel-the-recorded-run">Cancel the recorded run<a class="headerlink" href="#cancel-the-recorded-run" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>app<span class="w"> </span>cancel<span class="w"> </span>--receipt<span class="w"> </span>run.json<span class="w"> </span>--output<span class="w"> </span>json
 </code></pre></div>
@@ -6435,6 +6501,12 @@ an <code>operation_error</code>; an interruption exits 130 and reports the reque
 <td><code>--output json</code></td>
 <td>Versioned result after CLI parsing</td>
 <td>Inspect terminal <code>status</code>; detached submit means accepted</td>
+</tr>
+<tr>
+<td>run link</td>
+<td><code>--output json</code></td>
+<td>Versioned result with the saved identity and URL</td>
+<td>Offline link generation</td>
 </tr>
 <tr>
 <td>run status, wait, logs, diagnose</td>
@@ -6556,7 +6628,7 @@ is not supported. Persist the returned immutable run handle per operation.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:45:39 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:10:22 UTC">December 30, 2026</span>
   </span>
 
     

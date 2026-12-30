@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="e472027272821f977a765fd55ea851fa0bed495b">
+    <meta name="documentation-source" content="56e5eae7a04f149de15f1ae6ddb7759eeff6898a">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e472027272821f977a765fd55ea851fa0bed495b"><code>e47202727282</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/56e5eae7a04f149de15f1ae6ddb7759eeff6898a"><code>56e5eae7a04f</code></a>.
   
 
           </div>
@@ -4682,6 +4682,8 @@
       
         
       
+        
+      
     
     
     
@@ -4726,6 +4728,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/spark_on_k8s/utils/api_configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    api_configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -6304,6 +6334,12 @@ server is not restarted. Status reports <code>terminated</code> with <code>drive
 "DeadlineExceeded"</code>. The stopped driver pod and its Services remain until <code>delete</code>
 (or <a href="../automation/#prune-finished-or-orphaned-drivers"><code>apps prune</code></a>) removes them;
 see <a href="../automation/#limit-how-long-a-driver-can-run">driver lifetime limits</a>.</p>
+<p>The status, successful readiness and list results include <code>max_runtime</code> and
+<code>remaining_seconds</code>. Both values are in seconds. An unset limit or missing pod
+gives two <code>null</code> values. If the limit is known but the pod has no start time,
+only <code>remaining_seconds</code> is <code>null</code>. The estimate uses the local clock and excludes
+scheduling time. A zero estimate alone does not establish that the driver stopped.
+Check <code>driver_phase</code> for the observed state.</p>
 <p>Status reports observed resource presence, driver phase and the driver pod's
 Kubernetes <code>driver_reason</code> (or <code>null</code>), including missing or terminating resources.
 It also reports the driver's <code>created_at</code> time (UTC) and <code>age_seconds</code>, computed
@@ -6316,7 +6352,8 @@ unreachable Kubernetes APIs remain errors, not evidence that a server has
 disappeared. Destructive operations verify all recorded resource identities before
 issuing UID-conditional deletion requests; a stale receipt cannot delete a same-name
 replacement.</p>
-<p>A readiness timeout exits with code 5 and leaves the server running. Inspect the
+<p>The readiness budget includes the final Kubernetes identity check after the query.
+A readiness timeout exits with code 5 and leaves the server running. Inspect the
 driver logs or diagnostics, repair connectivity or configuration, and retry the
 check. Do not create another server simply because a readiness check timed out.
 Without a compatible local client, the wait fails immediately with exit code 1 and
@@ -6429,7 +6466,10 @@ contains <code>app_id</code>, <code>name</code>, <code>namespace</code>, <code>d
 <code>spark_version</code> (from the optional <code>spark-version</code> label, usually <code>null</code>), the driver
 <code>image</code>, <code>created_at</code> and <code>age_seconds</code>. Exit codes match the other server commands.
 The SDK equivalent <code>client.list_connect_servers("spark")</code> returns the same items.
-Each call inspects one namespace. A cluster administrator can find servers in every
+Both clients follow Kubernetes pages in one namespace under a single timeout.
+An expired cursor, a timeout or a failed page fails the whole listing. Retry the
+list command to start a fresh snapshot.</p>
+<p>A cluster administrator can find servers in every
 namespace with
 <code>kubectl get pods --all-namespaces -l spark-role=driver,spark-on-k8s.io/connect-server=true</code>.</p>
 <p>To stop a server you no longer need:</p>
@@ -6469,7 +6509,7 @@ and <a href="https://spark.apache.org/docs/4.3.0/running-on-kubernetes.html#clie
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:00:10 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:10:22 UTC">December 30, 2026</span>
   </span>
 
     

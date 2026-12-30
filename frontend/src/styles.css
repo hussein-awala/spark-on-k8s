@@ -2,13 +2,18 @@
   --canvas: #f7f6f2;
   --surface: #fff;
   --ink: #242723;
-  --muted: #73786f;
-  --line: #e5e6df;
-  --accent: #df642f;
+  --muted: #60695b;
+  --line: #e2e5dc;
+  --control-line: #cdd3c6;
+  --subtle: #f5f6f1;
+  --hover: #eff2e9;
+  --accent: #c95620;
+  --accent-text: #a24720;
   --accent-soft: #fcf0e7;
-  --green: #317450;
-  --red: #b74036;
-  --amber: #9b6a15;
+  --green: #2a6942;
+  --red: #a03b31;
+  --amber: #80580c;
+  --blue: #42638d;
   color: var(--ink);
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -21,6 +26,26 @@
   min-height: 100vh;
   width: 100%;
   isolation: isolate;
+}
+@media (prefers-color-scheme: dark) {
+  .spark-console {
+    color-scheme: dark;
+    --canvas: #141815;
+    --surface: #1e2420;
+    --ink: #edf2eb;
+    --muted: #b0bcaf;
+    --line: #343e36;
+    --control-line: #516055;
+    --subtle: #252d27;
+    --hover: #2d372f;
+    --accent: #ff9a61;
+    --accent-text: #ffb789;
+    --accent-soft: #422f23;
+    --green: #86daa5;
+    --red: #ff9c91;
+    --amber: #f3c574;
+    --blue: #9dc9ff;
+  }
 }
 .spark-console *,
 .spark-console *::before,
@@ -113,7 +138,7 @@
   letter-spacing: 2px;
 }
 .spark-console .sidebar-section-label {
-  color: #818c7c;
+  color: #a2ae9c;
   letter-spacing: 1.5px;
   font-size: 10px;
   font-weight: 650;
@@ -162,7 +187,7 @@
   background: #86a67c;
 }
 .spark-console .sidebar-version {
-  color: #788572;
+  color: #a2ae9c;
   margin-left: 14px;
 }
 .spark-console .console-main {
@@ -185,8 +210,8 @@
   margin-bottom: 29px;
 }
 .spark-console .eyebrow {
-  color: #8d9289;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   letter-spacing: 1.8px;
   font-weight: 700;
   margin-bottom: 9px;
@@ -223,12 +248,12 @@
 }
 .spark-console .button-secondary {
   background: var(--surface);
-  border-color: #dfe1d9;
+  border-color: var(--control-line);
   box-shadow: 0 1px 1px #222a1e05;
 }
 .spark-console .button-secondary:hover:not(:disabled) {
-  background: #f0f1eb;
-  border-color: #cbd0c3;
+  background: var(--hover);
+  border-color: var(--muted);
 }
 .spark-console .button-small {
   padding: 5px 10px;
@@ -239,9 +264,9 @@
   width: 14px;
 }
 .spark-console .button-active {
-  color: #a24720;
+  color: var(--accent-text);
   background: var(--accent-soft);
-  border-color: #e8c3a8;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .spark-console .refresh-button {
   align-self: center;
@@ -254,10 +279,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #808879;
+  color: var(--muted);
 }
 .spark-console .icon-button:hover {
-  background: #eeefe9;
+  background: var(--hover);
   color: var(--ink);
 }
 .spark-console .scope-bar {
@@ -278,7 +303,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #697261;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -287,8 +312,8 @@
 }
 .spark-console input,
 .spark-console select {
-  background: white;
-  border: 1px solid #dfe2d8;
+  background: var(--surface);
+  border: 1px solid var(--control-line);
   border-radius: 5px;
   min-height: 33px;
 }
@@ -325,6 +350,9 @@
   margin-bottom: 27px;
 }
 .spark-console .stat-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 8px;
@@ -332,16 +360,17 @@
   box-shadow: 0 2px 3px #29332502;
 }
 .spark-console .stat-label {
+  width: 100%;
   font-size: 11px;
   font-weight: 550;
-  color: #747c6c;
+  color: var(--muted);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
 .spark-console .stat-label svg {
-  color: #9ba48f;
+  color: var(--muted);
   width: 16px;
   height: 16px;
 }
@@ -355,8 +384,8 @@
   font-variant-numeric: tabular-nums;
 }
 .spark-console .stat-note {
-  font-size: 10px;
-  color: #92998b;
+  font-size: 11px;
+  color: var(--muted);
 }
 .spark-console .stat-marker {
   width: 7px;
@@ -364,16 +393,16 @@
   border-radius: 50%;
 }
 .spark-console .marker-running {
-  background: #5e926b;
-  box-shadow: 0 0 0 4px #edf4ed;
+  background: var(--green);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 12%, transparent);
 }
 .spark-console .marker-pending {
-  background: #c59a4d;
-  box-shadow: 0 0 0 4px #fbf4e7;
+  background: var(--amber);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 12%, transparent);
 }
 .spark-console .marker-failed {
-  background: #cb7467;
-  box-shadow: 0 0 0 4px #fcf0ed;
+  background: var(--red);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 12%, transparent);
 }
 .spark-console .applications-card {
   background: var(--surface);
@@ -400,12 +429,12 @@
   letter-spacing: -0.2px;
 }
 .spark-console .count-pill {
-  background: #f2f3ed;
-  color: #818976;
-  border: 1px solid #e8ebe1;
+  background: var(--subtle);
+  color: var(--muted);
+  border: 1px solid var(--line);
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .spark-console .table-filters {
   display: flex;
@@ -415,18 +444,19 @@
 .spark-console .search-field {
   display: flex;
   align-items: center;
-  border: 1px solid #e0e3da;
+  border: 1px solid var(--control-line);
   border-radius: 5px;
   gap: 7px;
   padding-left: 9px;
-  background: #fff;
-  color: #8c9584;
+  background: var(--surface);
+  color: var(--muted);
 }
 .spark-console .search-field > svg {
   width: 15px;
   flex-shrink: 0;
 }
 .spark-console .search-field input {
+  color: var(--ink);
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -434,6 +464,9 @@
   width: 185px;
   min-height: 31px;
   padding-left: 0;
+}
+.spark-console .search-field input::placeholder {
+  color: var(--muted);
 }
 .spark-console .search-field input:focus-visible {
   outline-offset: 1px;
@@ -452,12 +485,12 @@
 }
 .spark-console .application-table th {
   font-weight: 550;
-  color: #7f8876;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   letter-spacing: 0.2px;
   padding: 11px 16px;
-  background: #fafbf7;
-  border-block: 1px solid #eceee6;
+  background: var(--subtle);
+  border-block: 1px solid var(--line);
   white-space: nowrap;
 }
 .spark-console .application-table th:first-child,
@@ -465,7 +498,7 @@
   padding-left: 22px;
 }
 .spark-console .application-table td {
-  border-bottom: 1px solid #eef0e9;
+  border-bottom: 1px solid var(--line);
   padding: 18px 16px;
   font-size: 11px;
   vertical-align: middle;
@@ -474,7 +507,7 @@
   border-bottom: 0;
 }
 .spark-console .application-table tbody tr:hover {
-  background: #fdfdf9;
+  background: var(--hover);
 }
 .spark-console .application-name {
   border: 0;
@@ -483,12 +516,12 @@
   font-weight: 650;
   text-align: left;
   background: transparent;
-  color: #3d4734;
+  color: var(--ink);
   max-width: 280px;
   overflow-wrap: anywhere;
 }
 .spark-console .application-name:hover {
-  color: #bc592d;
+  color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -497,8 +530,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: #949c8d;
-  font-size: 9px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .spark-console .application-meta > .mono {
   max-width: 250px;
@@ -507,9 +540,9 @@
   white-space: nowrap;
 }
 .spark-console .archive-label {
-  color: #8e8372;
+  color: var(--muted);
   font-family: inherit;
-  font-size: 9px;
+  font-size: 11px;
 }
 .spark-console .status-badge {
   display: inline-flex;
@@ -518,7 +551,7 @@
   padding: 3px 8px;
   border: 1px solid;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 550;
   white-space: nowrap;
 }
@@ -530,43 +563,18 @@
   background: currentColor;
   flex-shrink: 0;
 }
-.spark-console .status-running {
-  color: #3c7f50;
-  background: #f0f7ef;
-  border-color: #dcebd9;
-}
-.spark-console .status-pending {
-  color: #a17b31;
-  background: #fff8e8;
-  border-color: #f2e7c8;
-}
-.spark-console .status-succeeded {
-  color: #57749a;
-  background: #f0f5fa;
-  border-color: #dfe8f2;
-}
-.spark-console .status-failed {
-  color: #b96153;
-  background: #fdf0ed;
-  border-color: #f4ded8;
-}
-.spark-console .status-unknown {
-  color: #88847c;
-  background: #f5f3ef;
-  border-color: #e8e4dd;
-}
 .spark-console .driver-label {
   display: block;
   max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #76816d;
-  font-size: 9px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .spark-console .cell-secondary {
   display: block;
-  font-size: 9px;
+  font-size: 11px;
   margin-top: 4px;
 }
 .spark-console .app-links {
@@ -582,8 +590,8 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: #74816a;
-  font-size: 10px;
+  color: var(--accent-text);
+  font-size: 11px;
   font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
@@ -593,24 +601,24 @@
   height: 12px;
 }
 .spark-console .text-link:hover {
-  color: #c76535;
+  color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .spark-console .table-footer {
   min-height: 53px;
   padding: 12px 22px;
-  border-top: 1px solid #edf0e7;
+  border-top: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  color: #929a89;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .spark-console .page-footnote {
-  color: #959c8c;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -629,12 +637,12 @@
 .spark-console .console-footer {
   margin-top: auto;
   padding: 20px 44px;
-  color: #a0a694;
-  font-size: 9px;
+  color: var(--muted);
+  font-size: 11px;
   display: flex;
   gap: 14px;
   justify-content: space-between;
-  border-top: 1px solid #eceee5;
+  border-top: 1px solid var(--line);
 }
 .spark-console .console-footer a {
   display: inline-flex;
@@ -665,26 +673,6 @@
   font-size: 12px;
   color: inherit;
 }
-.spark-console .notice-error {
-  color: #9c4034;
-  background: #fff2ee;
-  border-color: #f0d6ce;
-}
-.spark-console .notice-warning {
-  color: #8b6b29;
-  background: #fff8e9;
-  border-color: #eddfb9;
-}
-.spark-console .notice-success {
-  color: #427148;
-  background: #f0f7ed;
-  border-color: #dce9d6;
-}
-.spark-console .notice-info {
-  color: #5b706f;
-  background: #eef5f3;
-  border-color: #d7e4e0;
-}
 .spark-console .empty-state {
   display: flex;
   flex-direction: column;
@@ -696,12 +684,12 @@
 .spark-console .empty-icon {
   width: 55px;
   height: 55px;
-  border: 1px solid #e9eddf;
+  border: 1px solid var(--line);
   border-radius: 13px;
   display: grid;
   place-items: center;
-  background: #f8faf3;
-  color: #8c9a7e;
+  background: var(--subtle);
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .spark-console .empty-icon svg {
@@ -720,7 +708,7 @@
 .spark-console .loading-ring {
   width: 24px;
   height: 24px;
-  border: 2px solid #e1e6da;
+  border: 2px solid var(--line);
   border-top-color: #d77f45;
   border-radius: 50%;
   animation: spark-console-spin 1s linear infinite;
@@ -734,7 +722,7 @@
   }
 }
 .spark-console .console-dialog {
-  border: 1px solid #e0e4d8;
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 25px;
   color: var(--ink);
@@ -781,8 +769,8 @@
   grid-column: 1/-1;
 }
 .spark-console .detail-grid dt {
-  font-size: 10px;
-  color: #929b87;
+  font-size: 11px;
+  color: var(--muted);
   margin-bottom: 4px;
 }
 .spark-console .detail-grid dd {
@@ -808,12 +796,12 @@
   padding-top: 20px;
 }
 .spark-console .button-danger-outline {
-  color: #ae5340;
-  border-color: #e7cabc;
-  background: #fff;
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 35%, transparent);
+  background: var(--surface);
 }
 .spark-console .button-danger-outline:hover {
-  background: #fff4ee;
+  background: color-mix(in srgb, var(--red) 12%, transparent);
 }
 .spark-console .button-danger {
   color: #fff;
@@ -836,15 +824,15 @@
   height: 45px;
   display: grid;
   place-items: center;
-  color: #b85a3a;
-  background: #fdf0e6;
+  color: var(--accent-text);
+  background: var(--accent-soft);
   margin-bottom: 16px;
 }
 .spark-console .back-link {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: #89927f;
+  color: var(--muted);
   font-size: 11px;
   margin-bottom: 25px;
   border: 0;
@@ -852,7 +840,7 @@
   padding: 0;
 }
 .spark-console .back-link:hover {
-  color: #c76535;
+  color: var(--accent-text);
 }
 .spark-console .back-link svg {
   width: 14px;
@@ -863,13 +851,13 @@
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
-  color: #7b846f;
+  color: var(--muted);
   margin-top: 12px;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 .spark-console .identity-divider {
-  color: #c4cabb;
+  color: var(--control-line);
 }
 .spark-console .connection-badge {
   display: flex;
@@ -881,25 +869,34 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.spark-console .connection-live {
-  color: #4c7f50;
-  border-color: #d8e8d4;
-  background: #edf6ea;
+.spark-console .status-badge,
+.spark-console .connection-badge,
+.spark-console .notice {
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+  border-color: color-mix(in srgb, currentColor 24%, var(--surface));
 }
-.spark-console .connection-connecting {
-  color: #a07c30;
-  border-color: #e9ddbd;
-  background: #fff8e7;
+.spark-console .status-running,
+.spark-console .connection-live,
+.spark-console .notice-success {
+  color: var(--green);
 }
+.spark-console .status-pending,
+.spark-console .connection-connecting,
+.spark-console .notice-warning {
+  color: var(--amber);
+}
+.spark-console .status-succeeded,
+.spark-console .notice-info {
+  color: var(--blue);
+}
+.spark-console .status-failed,
+.spark-console .connection-error,
+.spark-console .notice-error {
+  color: var(--red);
+}
+.spark-console .status-unknown,
 .spark-console .connection-closed {
-  color: #77816e;
-  border-color: #dde2d4;
-  background: #f0f3eb;
-}
-.spark-console .connection-error {
-  color: #ae6450;
-  border-color: #efdbcf;
-  background: #fcf0e9;
+  color: var(--muted);
 }
 .spark-console .log-controls {
   display: flex;
@@ -920,7 +917,7 @@
   align-items: center;
   gap: 9px;
   font-size: 11px;
-  color: #7d8771;
+  color: var(--muted);
   margin-right: 6px;
 }
 .spark-console .tail-control select {
@@ -971,14 +968,14 @@
   color: #c9d5be;
 }
 .spark-console .log-search input::placeholder {
-  color: #7f8c74;
+  color: #aab79e;
 }
 .spark-console .wrap-control {
   display: flex;
   align-items: center;
   gap: 5px;
   color: #a5b399;
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .spark-console .wrap-control input {
@@ -989,7 +986,7 @@
   background: transparent;
   border: 0;
   color: #a2b092;
-  font-size: 10px;
+  font-size: 11px;
   padding: 5px;
 }
 .spark-console .log-clear:hover {
@@ -1017,7 +1014,7 @@
   tab-size: 4;
 }
 .spark-console .log-numbers {
-  color: #637357;
+  color: #95a58a;
   text-align: right;
   padding: 0 16px;
   border-right: 1px solid #35402d;
@@ -1071,11 +1068,11 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 9px;
+  font-size: 11px;
 }
 .spark-console .log-help {
-  color: #98a08e;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   margin-top: 13px;
 }
 .spark-console.console-embedded {
@@ -1241,10 +1238,10 @@
     font-size: 27px;
   }
   .spark-console .stat-label {
-    font-size: 10px;
+    font-size: 11px;
   }
   .spark-console .stat-note {
-    font-size: 9px;
+    font-size: 11px;
   }
   .spark-console .table-toolbar {
     padding: 15px;
@@ -1288,11 +1285,11 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 6px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .spark-console .console-footer {
     padding-inline: 16px;
-    font-size: 8px;
+    font-size: 11px;
   }
   .spark-console .notice {
     flex-wrap: wrap;
@@ -1339,14 +1336,14 @@
     flex: 1;
   }
   .spark-console .wrap-control {
-    font-size: 9px;
+    font-size: 11px;
   }
   .spark-console .log-footer {
     flex-direction: column;
     gap: 5px;
   }
   .spark-console .log-content {
-    font-size: 10px;
+    font-size: 11px;
   }
   .spark-console .log-numbers {
     padding-inline: 10px;
@@ -1367,7 +1364,7 @@
 
 .spark-console .diagnostics {
   margin-top: 24px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   padding-top: 16px;
 }
 .spark-console .diagnostic-finding {
@@ -1440,4 +1437,72 @@
 .spark-console .button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: wait;
+}
+
+.spark-console .stat-card:hover,
+.spark-console .stat-card[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.spark-console .stat-card[aria-pressed="true"] {
+  box-shadow: inset 0 -3px var(--accent);
+}
+.spark-console .stat-card[aria-pressed="true"] .stat-label {
+  color: var(--ink);
+}
+.spark-console .application-controls {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  /* Keep links and the details button in reach without sideways scrolling. */
+  .spark-console .workload-table {
+    display: block;
+    min-width: 0;
+  }
+  .spark-console .workload-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .spark-console .workload-table tbody {
+    display: block;
+  }
+  .spark-console .workload-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 14px 15px 8px;
+    border-top: 1px solid var(--line);
+  }
+  .spark-console .workload-table tbody td,
+  .spark-console .workload-table tbody td:first-child {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .spark-console .workload-table td:nth-child(2),
+  .spark-console .workload-table td:last-child {
+    justify-self: end;
+  }
+  .spark-console .workload-table .application-name,
+  .spark-console .workload-table .application-meta > .mono {
+    max-width: 100%;
+  }
+  .spark-console .workload-table .text-link {
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .spark-console .application-controls .table-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spark-console .application-controls .search-field {
+    grid-column: 1 / -1;
+  }
+  .spark-console .application-controls select {
+    width: 100%;
+  }
 }

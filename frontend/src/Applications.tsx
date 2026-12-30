@@ -22,6 +22,31 @@ const PAGE_SIZE = 50;
 const statuses = ["Running", "Pending", "Succeeded", "Failed", "Unknown"];
 // Unknown is uncertain, not finished: it keeps refreshing.
 const finishedStatuses = ["Succeeded", "Failed"];
+const names = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
+function sortApplications(apps: ConsoleApplication[], order: string) {
+  if (order === "default") return apps;
+  if (order === "name-asc" || order === "name-desc") {
+    const direction = order === "name-asc" ? 1 : -1;
+    return [...apps].sort((a, b) => {
+      if (!a.name || !b.name) return Number(!a.name) - Number(!b.name);
+      return direction * names.compare(a.name, b.name);
+    });
+  }
+  // Parse each timestamp once. Unknown dates sort last in either direction.
+  const direction = order === "newest" ? -1 : 1;
+  return apps
+    .map((app) => ({ app, time: Date.parse(app.created_at ?? "") }))
+    .sort((a, b) => {
+      if (Number.isNaN(a.time) || Number.isNaN(b.time))
+        return Number(Number.isNaN(a.time)) - Number(Number.isNaN(b.time));
+      return direction * (a.time - b.time);
+    })
+    .map(({ app }) => app);
+}
 
 export function StatusBadge({ status }: { status: string }) {
   const known = statuses.includes(status) ? status.toLowerCase() : "unknown";
@@ -160,6 +185,7 @@ export function Applications({
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [order, setOrder] = useState("default");
   const [refreshInterval, setRefreshInterval] = useState(
     Math.max(0, config.refreshInterval),
   );
@@ -344,9 +370,10 @@ export function Applications({
   }, [restoreLogsFor, initialLoading, onFocusRestored]);
 
   const apps = useMemo(() => mergeApplications(live, history), [live, history]);
+  const ordered = useMemo(() => sortApplications(apps, order), [apps, order]);
   const filtered = useMemo(() => {
     const search = query.trim().toLowerCase();
-    return apps.filter(
+    return ordered.filter(
       (app) =>
         (statusFilter === "all" || app.status === statusFilter) &&
         (!search ||
@@ -354,7 +381,7 @@ export function Applications({
             value?.toLowerCase().includes(search),
           )),
     );
-  }, [apps, query, statusFilter]);
+  }, [ordered, query, statusFilter]);
   const selected = apps.find((app) => app.app_id === selectedId);
   useEffect(() => {
     // A selection that a completed refresh no longer lists would otherwise keep
@@ -373,9 +400,12 @@ export function Applications({
       "The selected application is no longer listed. Its details were closed.",
     );
   }, [selectedId, selected, initialLoading, refreshing, historyLoading]);
-  const running = apps.filter((app) => app.status === "Running").length;
-  const pending = apps.filter((app) => app.status === "Pending").length;
-  const failed = apps.filter((app) => app.status === "Failed").length;
+  const counts = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const { status } of apps)
+      totals.set(status, (totals.get(status) ?? 0) + 1);
+    return totals;
+  }, [apps]);
   const intervals = [...new Set([0, 5, 10, 30, 60, refreshInterval])].sort(
     (a, b) => a - b,
   );
@@ -543,40 +573,48 @@ export function Applications({
       </div>
 
       <section className="stats-grid" aria-label="Loaded application counts">
-        <div className="stat-card">
-          <span className="stat-label">
-            Loaded applications
-            <Icon name="layers" />
-          </span>
-          <strong>{initialLoading ? "—" : apps.length}</strong>
-          <span className="stat-note">
-            Across loaded pages{config.historyEnabled ? " and history" : ""}
-          </span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">
-            Running
-            <span className="stat-marker marker-running" />
-          </span>
-          <strong>{initialLoading ? "—" : running}</strong>
-          <span className="stat-note">Currently processing</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">
-            Pending
-            <span className="stat-marker marker-pending" />
-          </span>
-          <strong>{initialLoading ? "—" : pending}</strong>
-          <span className="stat-note">Waiting to start</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">
-            Failed
-            <span className="stat-marker marker-failed" />
-          </span>
-          <strong>{initialLoading ? "—" : failed}</strong>
-          <span className="stat-note">May need your attention</span>
-        </div>
+        {[
+          [
+            "all",
+            `Across loaded pages${config.historyEnabled ? " and history" : ""}`,
+          ],
+          ["Running", "Currently processing"],
+          ["Pending", "Waiting to start"],
+          ["Failed", "May need your attention"],
+        ].map(([status, note]) => (
+          <button
+            key={status}
+            className="stat-card"
+            aria-pressed={statusFilter === status}
+            title={
+              status === "all" || statusFilter === status
+                ? "Show all statuses"
+                : `Filter by status: ${status}`
+            }
+            onClick={() =>
+              setStatusFilter(statusFilter === status ? "all" : status)
+            }
+          >
+            <span className="stat-label">
+              {status === "all" ? "Loaded applications" : status}
+              {status === "all" ? (
+                <Icon name="layers" />
+              ) : (
+                <span
+                  className={`stat-marker marker-${status.toLowerCase()}`}
+                />
+              )}
+            </span>
+            <strong>
+              {initialLoading
+                ? "—"
+                : status === "all"
+                  ? apps.length
+                  : (counts.get(status) ?? 0)}
+            </strong>
+            <span className="stat-note">{note}</span>
+          </button>
+        ))}
       </section>
 
       {refreshEnded && (
@@ -635,7 +673,7 @@ export function Applications({
       )}
 
       <section className="applications-card" aria-label="Applications">
-        <div className="table-toolbar">
+        <div className="table-toolbar application-controls">
           <div className="section-title">
             <h2>Workloads</h2>
             <span className="count-pill">{apps.length} loaded</span>
@@ -663,6 +701,19 @@ export function Applications({
                     {status}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="status-select">
+              <span className="sr-only">Sort loaded applications</span>
+              <select
+                value={order}
+                onChange={(event) => setOrder(event.target.value)}
+              >
+                <option value="default">Default order</option>
+                <option value="name-asc">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
               </select>
             </label>
           </div>
@@ -708,16 +759,37 @@ export function Applications({
           </div>
         ) : (
           <div className="table-scroll">
-            <table className="application-table">
+            <table className="application-table workload-table">
               <caption className="sr-only">
                 Loaded Spark applications in {namespace}; archived applications
                 may have no namespace.
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Application</th>
+                  <th
+                    scope="col"
+                    aria-sort={
+                      order === "name-asc"
+                        ? "ascending"
+                        : order === "name-desc"
+                          ? "descending"
+                          : undefined
+                    }
+                  >
+                    Application
+                  </th>
                   <th scope="col">Status</th>
-                  <th scope="col" className="column-created">
+                  <th
+                    scope="col"
+                    className="column-created"
+                    aria-sort={
+                      order === "newest"
+                        ? "descending"
+                        : order === "oldest"
+                          ? "ascending"
+                          : undefined
+                    }
+                  >
                     Created
                   </th>
                   <th scope="col" className="column-driver">

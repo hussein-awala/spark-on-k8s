@@ -34,25 +34,19 @@ export function Logs({
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [connectionMessage, setConnectionMessage] = useState("");
   const [session, setSession] = useState(0);
-  const [dropped, setDropped] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const pending = useRef<string[]>([]);
-  const pendingDropped = useRef(0);
+  const buffer = useRef<LogLine[]>([]);
+  const received = useRef(0);
   const frame = useRef<number | null>(null);
-  const nextLine = useRef(1);
   const viewport = useRef<HTMLDivElement>(null);
-  const allLines = useRef<LogLine[]>([]);
   const appId = config.appId || "";
 
   function clearLines() {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
-    pending.current = [];
-    pendingDropped.current = 0;
-    nextLine.current = 1;
-    allLines.current = [];
+    buffer.current = [];
+    received.current = 0;
     setLines([]);
-    setDropped(0);
     setFrozen(null);
     setExcerpt(null);
   }
@@ -76,20 +70,14 @@ export function Logs({
     function flush() {
       frame.current = null;
       if (!active) return;
-      nextLine.current += pendingDropped.current;
-      const additions = pending.current.map((text) => ({
-        number: nextLine.current++,
-        text,
-      }));
-      pending.current = [];
-      const combined = [...allLines.current, ...additions];
-      const discarded =
-        pendingDropped.current + Math.max(0, combined.length - MAX_LOG_LINES);
-      pendingDropped.current = 0;
-      const remaining = combined.slice(-MAX_LOG_LINES);
-      allLines.current = remaining;
-      if (discarded) setDropped((count) => count + discarded);
-      setLines(remaining);
+      // Publish one immutable, chronological snapshot per frame. Once full,
+      // the next write position in the ring is also the oldest line.
+      const ring = buffer.current;
+      const start =
+        ring.length === MAX_LOG_LINES ? received.current % MAX_LOG_LINES : 0;
+      setLines(
+        start ? ring.slice(start).concat(ring.slice(0, start)) : ring.slice(),
+      );
     }
     function opened() {
       if (active) {
@@ -106,10 +94,10 @@ export function Logs({
       // A terminating newline ends the last line; it does not add a blank one.
       // Preserve actual empty lines and multiline payloads as literal text.
       if (text.endsWith("\n")) additions.pop();
-      const combined = [...pending.current, ...additions];
-      if (combined.length > MAX_LOG_LINES)
-        pendingDropped.current += combined.length - MAX_LOG_LINES;
-      pending.current = combined.slice(-MAX_LOG_LINES);
+      for (const line of additions) {
+        const index = received.current % MAX_LOG_LINES;
+        buffer.current[index] = { number: ++received.current, text: line };
+      }
       if (frame.current === null) frame.current = requestAnimationFrame(flush);
     }
     function errored() {
@@ -145,8 +133,8 @@ export function Logs({
           "The log stream has ended. Reconnect to load the latest available logs.",
         );
       }
-      if (pending.current.length) {
-        if (frame.current !== null) cancelAnimationFrame(frame.current);
+      if (frame.current !== null) {
+        cancelAnimationFrame(frame.current);
         flush();
       }
     }
@@ -169,19 +157,24 @@ export function Logs({
       socket.removeEventListener("close", closed);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
-      pending.current = [];
       socket.close();
     };
   }, [appId, config.namespace, tail, session, transport]);
 
+  const lastNumber = lines.at(-1)?.number ?? 0;
+  const dropped = lastNumber - lines.length;
   const readingLines = frozen?.lines ?? lines;
-  const visible = useMemo(() => {
+  const { visible, text, numbers } = useMemo(() => {
     const needle = query.toLowerCase();
-    return needle
+    const visible = needle
       ? readingLines.filter((line) => line.text.toLowerCase().includes(needle))
       : readingLines;
+    return {
+      visible,
+      text: visible.map((line) => line.text).join("\n"),
+      numbers: visible.map((line) => line.number).join("\n"),
+    };
   }, [readingLines, query]);
-  const text = visible.map((line) => line.text).join("\n");
   // A layout effect, so the viewport is at the end before any scroll event is
   // handled. A later effect lets the event of an earlier automatic scroll see
   // newer lines below it and mistake them for the reader scrolling up.
@@ -205,7 +198,7 @@ export function Logs({
 
   function downloadLogs() {
     downloadText(
-      allLines.current.map((line) => line.text).join("\n"),
+      lines.map((line) => line.text).join("\n"),
       `${appId.replace(/[^a-zA-Z0-9_.-]/g, "_") || "application"}.log`,
     );
   }
@@ -289,8 +282,8 @@ export function Logs({
                 frozen
                   ? null
                   : {
-                      lines: [...lines],
-                      lastNumber: nextLine.current - 1,
+                      lines,
+                      lastNumber,
                       dropped,
                     },
               )
@@ -334,13 +327,9 @@ export function Logs({
       {frozen && (
         <p className="notice notice-info">
           Reading view frozen.{" "}
-          {Math.max(
-            0,
-            nextLine.current - 1 - frozen.lastNumber,
-          ).toLocaleString()}{" "}
-          new lines received · {(dropped - frozen.dropped).toLocaleString()}{" "}
-          live-buffer lines discarded since freezing. Search and Copy visible
-          use this snapshot.
+          {(lastNumber - frozen.lastNumber).toLocaleString()} new lines received
+          · {(dropped - frozen.dropped).toLocaleString()} live-buffer lines
+          discarded since freezing. Search and Copy visible use this snapshot.
         </p>
       )}
       {connectionMessage && (
@@ -419,7 +408,7 @@ export function Logs({
           {visible.length ? (
             <div className="log-content">
               <pre className="log-numbers" aria-hidden="true">
-                {visible.map((line) => line.number).join("\n")}
+                {numbers}
               </pre>
               <pre className="log-text" data-testid="log-text">
                 {text}

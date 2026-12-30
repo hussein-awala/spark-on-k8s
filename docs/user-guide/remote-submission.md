@@ -273,7 +273,8 @@ either key before making a request.
 export SPARK_ON_K8S_API_URL=https://spark.example.com/team
 export SPARK_ON_K8S_API_TOKEN_FILE=/run/secrets/spark-api-token
 spark-on-k8s remote plan report.yaml
-spark-on-k8s remote submit report.yaml --timeout 30
+spark-on-k8s remote submit report.yaml --timeout 30 --receipt-file run.json
+spark-on-k8s run link run.json
 ```
 
 `--api-url` and `--token-file` override those variables. `SPARK_ON_K8S_API_TOKEN` is an alternative
@@ -313,6 +314,59 @@ For exit code 5, check `error.code`. The API returns `request_timeout` (HTTP 408
 when the upload misses its deadline, before it starts a job. A client-side
 `timeout` can occur after submission. Check existing runs before submitting again.
 
+### Keep a remote receipt
+
+The optional `--receipt-file` flag on `remote submit` saves the four run identity
+fields in a [version 1 receipt](automation.md#save-identity-before-waiting).
+The file contains no API token, job arguments or deployment URL. Use a new path
+for each submission. The CLI checks the destination before sending the job and
+never replaces a file. Standard output stays the same on success.
+
+- An existing path or inaccessible directory fails before submission with exit 2.
+- If the API accepts the job and the file cannot be saved, exit 1 with
+  `receipt_write_error` still includes `run` in the JSON result. With
+  `--output text`, save the last JSON line on stderr as the receipt.
+  An interruption during publication also retains the identity and exits 130.
+  **Do not resubmit.** Check the destination first.
+- If an older server omits the driver UID, the CLI exits 1 with
+  `invalid_response` and writes no receipt. Inspect the existing run.
+  For future submissions to that server, omit the flag.
+
+Use `run link` with the same API URL to print a link to the
+[verified driver view](getting_started.md#follow-one-run).
+Generating the URL is offline. Opening it needs console access. Commands such
+as `run status` and `run wait` require Kubernetes access to the original cluster.
+
+## Submit from Python
+
+Use `RemoteClient.submit_run` with a JSON-compatible SparkJob dictionary to
+submit once and get a [RunHandle](automation.md#link-a-receipt-to-the-console).
+For example, use the same environment variables as the CLI and an approved
+`report.json` job. Choose either this example or the CLI submission above,
+since running both submits the job twice.
+
+```python
+import json
+import os
+from pathlib import Path
+
+from spark_on_k8s.remote import RemoteClient
+
+url = os.environ["SPARK_ON_K8S_API_URL"]
+token = Path(os.environ["SPARK_ON_K8S_API_TOKEN_FILE"]).read_text(encoding="ascii").strip()
+job = json.loads(Path("report.json").read_text(encoding="utf-8"))
+client = RemoteClient(url, token)
+run = client.submit_run(job)
+print(run.console_url(url))
+```
+
+The handle keeps only the driver identity. The client checks the response
+against the requested namespace and requires a usable driver UID. It does
+not contact Kubernetes or wait for completion. If a response cannot establish
+the identity, `RemoteError` reports `invalid_response`. Inspect the cluster
+before retrying. For servers that omit UIDs, use `client.request("submit", job)`
+to receive the API result directly on the original request.
+
 ## HTTP contract and retry safety
 
 Send the `SparkJob` document directly as JSON to `POST /jobs/v1/plan` or `POST /jobs/v1/submit`,
@@ -329,9 +383,9 @@ cancel a server operation or stop a Spark job.
 occur after some or all resources were created. Inspect existing runs before retrying to avoid
 duplicates; partial resources may require operator cleanup. The CLI also reports
 `invalid_response` with this warning when a submission receives a success or 5xx status whose
-body is not a valid result. This includes a receipt with a namespace different
-from the job's requested namespace (default `default`). The server or a gateway
-may have accepted the job.
+body is not a valid result. This includes duplicate JSON keys or a receipt whose
+namespace differs from the requested namespace (default `default`). The server or
+a gateway may have accepted the job.
 `Idempotency-Key` is explicitly rejected until a durable, shared idempotency implementation is
 available. In-memory deduplication would not be reliable across API workers or replicas.
 

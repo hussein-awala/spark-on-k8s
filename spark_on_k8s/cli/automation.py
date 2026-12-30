@@ -84,6 +84,10 @@ def execution(operation: str, namespace: str, output: str):
             message = "Interrupted; inspect the reported resource identity and cleanup outcome."
         elif operation == "connect_check":
             message = "Interrupted; the Spark Connect server was not stopped."
+        elif operation == "cancel":
+            message = "Interrupted. Cancellation may already have been requested. Check the recorded driver."
+        elif operation == "run_wait_deleted":
+            message = "Interrupted. Driver absence was not confirmed."
         elif operation == "prune":
             message = "Interrupted; deletion may already have been requested for reported drivers."
         else:
@@ -92,7 +96,10 @@ def execution(operation: str, namespace: str, output: str):
     except (TimeoutError, HTTPTimeoutError, MaxRetryError) as error:
         timed_out = isinstance(error, TimeoutError) or is_transport_timeout(error)
         code = 5 if timed_out else 1
-        result["error"] = {"code": "timeout" if timed_out else "operation_error", "message": str(error)}
+        message = str(error)
+        if timed_out and operation == "cancel":
+            message = "Cancellation timed out. The driver may already be terminating. Check the recorded run."
+        result["error"] = {"code": "timeout" if timed_out else "operation_error", "message": message}
     except SparkAppDeletedError as error:
         # As when the driver is missing before the wait: exit 4, and the outcome is not reported.
         code = 4

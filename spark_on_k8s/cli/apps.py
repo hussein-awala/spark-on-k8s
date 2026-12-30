@@ -4,6 +4,7 @@ import click
 
 from spark_on_k8s.cli.automation import execution, output_option
 from spark_on_k8s.cli.options import namespace_option
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus
 
 
 @click.group(name="apps", help="Manage Spark applications in a namespace.")
@@ -18,17 +19,35 @@ class SparkAppsCommand(click.Command):
 
 
 @apps_cli.command(cls=SparkAppsCommand, help="List all Spark applications in a namespace.")
+@click.option(
+    "--status",
+    type=click.Choice([phase.value for phase in SparkAppStatus], case_sensitive=False),
+    help="Only show drivers in this observed phase.",
+)
+@click.option("--details", is_flag=True, help="Include the driver pod, UID, phase and pod reason.")
 @output_option
-def list(namespace: str, output: str):
+def list(namespace: str, status: str | None, details: bool, output: str):
     from spark_on_k8s.utils.app_manager import SparkAppManager
 
     with execution("list", namespace, output) as result:
         result["items"] = None
-        apps = SparkAppManager().list_apps(namespace=namespace)
-        result["items"] = [{"app_id": app_id, "namespace": namespace} for app_id in apps]
+        manager = SparkAppManager()
+        if not details:
+            apps = manager.list_apps(namespace=namespace, status=status)
+            if output == "json":
+                result["items"] = [{"app_id": app_id, "namespace": namespace} for app_id in apps]
+            else:
+                for app_id in apps:
+                    click.echo(app_id)
+            return
+        result["items"] = manager.list_app_details(namespace=namespace, status=status)
         if output == "text":
-            for app_id in apps:
-                click.echo(app_id)
+            for item in result["items"]:
+                phase = item["phase"] + (f"/{item['reason']}" if item["reason"] else "")
+                click.echo(
+                    f"{item['app_id']}  {phase}  driver={item['driver_pod'] or '-'}  "
+                    f"uid={item['driver_uid'] or '-'}"
+                )
 
 
 def _item_error(error: Exception) -> dict[str, str]:

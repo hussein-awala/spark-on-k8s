@@ -17,7 +17,7 @@ from kubernetes.stream.ws_client import ERROR_CHANNEL, WSClient
 from urllib3.exceptions import HTTPError
 from websocket import WebSocketException
 
-from spark_on_k8s.k8s.sync_client import KubernetesClientManager
+from spark_on_k8s.k8s.sync_client import KubernetesClientManager, single_attempt_api
 from spark_on_k8s.utils.logging_mixin import LoggingMixin
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline
 from spark_on_k8s.utils.spark_app_status import (
@@ -419,24 +419,59 @@ class SparkAppManager(LoggingMixin):
                 if expired.is_set():
                     raise TimeoutError("Application wait timeout exceeded")
 
-    def list_apps(self, namespace: str) -> list[str]:
-        """List apps.
-
-        Args:
-            namespace (str): Namespace.
-
-        Returns:
-            list[str]: Spark apps in the namespace.
-        """
+    def _driver_pods(self, namespace: str, selector: str):
+        """Page through one Kubernetes snapshot. Callers finish selection before returning or acting."""
+        cursor = version = None
+        seen = set()
         with self.k8s_client_manager.client() as client:
             api = k8s.CoreV1Api(client)
-            drivers = api.list_namespaced_pod(
-                namespace=namespace,
-                label_selector="spark-role=driver",
-            ).items
-            # Other launchers also label drivers; only this client's drivers have an app ID label.
-            labels = [pod.metadata.labels or {} for pod in drivers]
-            return [item["spark-app-id"] for item in labels if "spark-app-id" in item]
+            while True:
+                page = api.list_namespaced_pod(
+                    namespace=namespace, label_selector=selector, limit=200, _continue=cursor
+                )
+                if page.metadata is None or not isinstance(page.items, list):
+                    raise ValueError("Kubernetes returned an invalid driver list")
+                if cursor and version != page.metadata.resource_version:
+                    raise ValueError("Kubernetes changed the driver list resource version during pagination")
+                version = page.metadata.resource_version
+                for pod in page.items:
+                    if not pod.metadata or pod.metadata.namespace != namespace:
+                        raise ValueError("Kubernetes returned a driver outside the requested namespace")
+                    yield pod
+                cursor = page.metadata._continue
+                if not cursor:
+                    return
+                if cursor in seen:
+                    raise ValueError("Kubernetes repeated a driver list continuation token")
+                seen.add(cursor)
+                del page
+
+    def _applications(self, namespace: str, status: str | None):
+        for pod in self._driver_pods(namespace, "spark-role=driver"):
+            # Other launchers also label drivers but may not have an application ID.
+            labels = pod.metadata.labels or {}
+            if "spark-app-id" in labels:
+                phase = get_app_status(pod) if pod.status else SparkAppStatus.Unknown
+                if status is None or phase == status:
+                    yield labels["spark-app-id"], phase, pod
+
+    def list_apps(self, namespace: str, *, status: str | None = None) -> list[str]:
+        """List application IDs in Kubernetes order, optionally restricted to one driver phase."""
+        return [app_id for app_id, _, _ in self._applications(namespace, status)]
+
+    def list_app_details(self, namespace: str, *, status: str | None = None) -> list[dict[str, Any]]:
+        """Include driver identity and observed phase without fetching individual pods."""
+        return [
+            {
+                "namespace": namespace,
+                "app_id": app_id,
+                "driver_pod": pod.metadata.name,
+                "driver_uid": pod.metadata.uid,
+                "phase": phase.value,
+                "reason": pod.status.reason if pod.status else None,
+            }
+            for app_id, phase, pod in self._applications(namespace, status)
+        ]
 
     def kill_app(
         self,
@@ -506,13 +541,16 @@ class SparkAppManager(LoggingMixin):
             except (OSError, WebSocketException):
                 raise ValueError("Kubernetes did not confirm the driver kill command") from None
 
-    def cancel_run(self, run, *, force: bool = False) -> None:
+    def cancel_run(self, run: RunHandle, *, force: bool = False, timeout: float | None = None) -> None:
         """Cancel a UID-bearing run without deleting a replacement or another application."""
         if not isinstance(run.driver_uid, str) or not run.driver_uid:
             raise ValueError("Cancellation requires a receipt with a driver UID")
+        deadline = WaitDeadline(timeout)
         with self.k8s_client_manager.client() as client:
-            api = k8s.CoreV1Api(client)
-            pod = api.read_namespaced_pod(name=run.driver_pod, namespace=run.namespace)
+            api = single_attempt_api(client) if timeout is not None else k8s.CoreV1Api(client)
+            pod = api.read_namespaced_pod(
+                name=run.driver_pod, namespace=run.namespace, **deadline.request_options()
+            )
             labels = pod.metadata.labels or {}
             if (
                 pod.metadata.uid != run.driver_uid
@@ -528,7 +566,9 @@ class SparkAppManager(LoggingMixin):
                     propagation_policy="Foreground",
                     preconditions=k8s.V1Preconditions(uid=run.driver_uid),
                 ),
+                **deadline.request_options(),
             )
+            deadline.remaining()
 
     def delete_app(
         self,
@@ -601,16 +641,10 @@ class SparkAppManager(LoggingMixin):
             raise ValueError("older_than must be a nonnegative number of seconds")
         if include_active and older_than <= 0:
             raise ValueError("Selecting active drivers requires a positive older_than")
-        with self.k8s_client_manager.client() as client:
-            api = k8s.CoreV1Api(client)
-            pods = api.list_namespaced_pod(
-                namespace=namespace,
-                label_selector="spark-role=driver,spark-app-id",
-            ).items
         now = datetime.now(UTC)
         items = []
         excluded = dict.fromkeys(("active", "recent", "deleting", "unverified"), 0)
-        for pod in pods:
+        for pod in self._driver_pods(namespace, "spark-role=driver,spark-app-id"):
             app_id = (pod.metadata.labels or {}).get("spark-app-id")
             created = pod.metadata.creation_timestamp
             # Older releases truncated long IDs instead of hashing them; both names are this client's.

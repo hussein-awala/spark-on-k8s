@@ -55,22 +55,7 @@ def _client(kubeconfig, context):
 def _read_server_receipt(path: Path) -> ConnectServerHandle:
     from spark_on_k8s.connect_server import ConnectServerHandle
 
-    with path.open("rb") as stream:
-        data = stream.read(65537)
-    if len(data) > 65536:
-        raise ValueError("Connect server receipt exceeds 64 KiB")
-    try:
-        document = json.loads(data)
-    except (ValueError, UnicodeError):
-        raise ValueError("Invalid Connect server receipt JSON") from None
-    if (
-        not isinstance(document, dict)
-        or set(document) != {"schema_version", "server"}
-        or type(document["schema_version"]) is not int
-        or document["schema_version"] != 1
-    ):
-        raise ValueError("Expected a version 1 Connect server receipt")
-    return ConnectServerHandle.from_dict(document["server"])
+    return ConnectServerHandle.from_receipt(path)
 
 
 @click.group(name="server", help="Create and manage a private Spark Connect server on Kubernetes.")
@@ -394,37 +379,104 @@ def _age(seconds: int | None) -> str:
     return f"{minutes}m" if minutes else f"{seconds}s"
 
 
+def _matches_status(item, status):
+    # Accept both the SDK state and the console's more specific Kubernetes phase.
+    if status == "pending":
+        return item["status"] == "starting"
+    if status in {"failed", "succeeded"}:
+        return item["status"] == "terminated" and (item["driver_phase"] or "").lower() == status
+    return item["status"] == status
+
+
+def _seconds_left(item):
+    if item["status"] in {"terminated", "deleting"} or item["max_runtime"] is None:
+        return None
+    return item["remaining_seconds"]
+
+
+def _deadline_order(item):
+    # The SDK uses one observation time for every page. Stable sorting keeps oldest first on ties.
+    left = _seconds_left(item)
+    return left if left is not None else float("inf")
+
+
+def _show_servers(items, *, show_name, show_deadline):
+    header = ["APP ID"]
+    if show_name:
+        header.append("NAME")
+    header.extend(["STATUS", "AGE"])
+    if show_deadline:
+        header.append("LEFT")
+    header.extend(["CREATED", "SPARK", "IMAGE"])
+    rows = [header]
+    for item in items:
+        row = [item["app_id"]]
+        if show_name:
+            row.append(item["name"] or "-")
+        row.extend([item["status"], _age(item["age_seconds"])])
+        if show_deadline:
+            row.append(_age(_seconds_left(item)))
+        row.extend([item["created_at"] or "-", item["spark_version"] or "-", item["image"] or "-"])
+        rows.append(row)
+    widths = [max(len(row[column]) for row in rows) for column in range(len(header))]
+    for row in rows:
+        click.echo("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
+
+
 @server_cli.command(
     name="list",
-    help="List labeled Connect server drivers in a namespace, oldest first; read-only, no receipt needed.",
+    help="List labeled Connect drivers without a receipt. Read-only filters run on the full listing.",
 )
 @click.option("--namespace", required=True, help="Kubernetes namespace to inspect.")
+@click.option("--search", default="", help="Match part of a name or application ID, ignoring case.")
+@click.option(
+    "--status",
+    type=click.Choice(
+        ["starting", "pending", "running", "terminated", "failed", "succeeded", "deleting", "unknown"],
+        case_sensitive=False,
+    ),
+    help="Match a server status or driver phase. Deleting takes precedence.",
+)
+@click.option("--sort", type=click.Choice(["oldest", "deadline"]), default="oldest", show_default=True)
+@click.option(
+    "--expiring-within",
+    type=click.IntRange(min=0),
+    metavar="SECONDS",
+    help="Show live deadlines with at most this many seconds left, including zero.",
+)
 @_cluster_options
 @_timeout(10)
 @output_option
-def list_servers(namespace, kubeconfig, context, timeout, output):
+def list_servers(namespace, search, status, sort, expiring_within, kubeconfig, context, timeout, output):
     with execution("connect_server_list", namespace, output) as result:
         result["items"] = None
-        result["items"] = _client(kubeconfig, context).list_connect_servers(namespace, timeout=timeout)
-        if output == "text" and not result["items"]:
-            click.echo(f"No Spark Connect server drivers created by spark-on-k8s were found in {namespace}.")
-        elif output == "text":
-            rows = [("APP ID", "STATUS", "AGE", "CREATED", "SPARK", "IMAGE")] + [
-                (
-                    item["app_id"],
-                    item["status"],
-                    _age(item["age_seconds"]),
-                    item["created_at"] or "-",
-                    item["spark_version"] or "-",
-                    item["image"] or "-",
-                )
-                for item in result["items"]
+        items = _client(kubeconfig, context).list_connect_servers(namespace, timeout=timeout)
+        total = len(items)
+        query = search.strip().casefold()
+        if expiring_within is not None:
+            items = [item for item in items if _deadline_order(item) <= expiring_within]
+            result["expiring_count"] = len(items)
+        if status:
+            items = [item for item in items if _matches_status(item, status)]
+        if query:
+            items = [
+                item
+                for item in items
+                if query in item["app_id"].casefold() or query in (item["name"] or "").casefold()
             ]
-            widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
-            for row in rows:
-                click.echo(
-                    "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
-                )
+        if sort == "deadline":
+            items = sorted(items, key=_deadline_order)
+        result["items"] = items
+        if query or status or expiring_within is not None:
+            result.update(matched_count=len(items), total_count=total)
+            if output == "text":
+                click.echo(f"{len(items)} of {total} servers match in {namespace}.")
+        elif output == "text" and not items:
+            click.echo(f"No Spark Connect server drivers created by spark-on-k8s were found in {namespace}.")
+        if output == "text" and items:
+            _show_servers(
+                items, show_name=bool(query), show_deadline=sort == "deadline" or expiring_within is not None
+            )
 
 
 @server_cli.command(

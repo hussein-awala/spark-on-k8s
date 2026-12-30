@@ -27,7 +27,7 @@ def _timeout(default=10, *, maximum=None):
         callback=validate_timeout,
         default=default,
         show_default=True,
-        help="Observation budget in seconds. Expiry leaves the driver running.",
+        help="Observation budget in seconds. Expiry never requests cancellation.",
     )
 
 
@@ -54,18 +54,22 @@ def status(receipt, timeout, output):
             click.echo(result["status"].value)
 
 
+def _poll_interval(default):
+    return click.option(
+        "--poll-interval",
+        type=click.FloatRange(min=0, min_open=True),
+        callback=validate_timeout,
+        default=default,
+        show_default=True,
+        help="Seconds between driver reads.",
+    )
+
+
 @run_cli.command()
 @receipt_argument
 @output_option
 @_timeout(300)
-@click.option(
-    "--poll-interval",
-    type=click.FloatRange(min=0, min_open=True),
-    callback=validate_timeout,
-    default=2,
-    show_default=True,
-    help="Seconds between status reads.",
-)
+@_poll_interval(2)
 def wait(receipt, timeout, poll_interval, output):
     """Wait for a terminal phase, checking the driver UID at every poll."""
     from spark_on_k8s.client import SparkOnK8S
@@ -74,6 +78,22 @@ def wait(receipt, timeout, poll_interval, output):
         result["status"] = SparkOnK8S().wait_run(run, timeout=timeout, poll_interval=poll_interval)
         if output == "text":
             click.echo(f"App {run.app_id} has terminated with status {result['status'].value}")
+
+
+@run_cli.command(name="wait-deleted")
+@receipt_argument
+@output_option
+@_timeout(60)
+@_poll_interval(1)
+def wait_deleted(receipt, timeout, poll_interval, output):
+    """Wait for the recorded driver Pod to disappear. Never requests deletion."""
+    from spark_on_k8s.client import SparkOnK8S
+
+    with _observe("run_wait_deleted", receipt, output, status=None) as (run, result):
+        SparkOnK8S().wait_run_deleted(run, timeout=timeout, poll_interval=poll_interval)
+        result["status"] = "absent"
+        if output == "text":
+            click.echo(f"Driver {run.namespace}/{run.driver_pod} is absent. Executor cleanup is unverified.")
 
 
 @run_cli.command()

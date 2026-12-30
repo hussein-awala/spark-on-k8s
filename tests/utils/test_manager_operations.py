@@ -271,12 +271,17 @@ def test_list_apps_selects_drivers_and_returns_application_ids(monkeypatch):
     first = driver_pod()
     second = driver_pod()
     second.metadata.labels = {"spark-app-id": "other-456"}
-    api.list_namespaced_pod.return_value = SimpleNamespace(items=[first, second])
+    first.metadata.namespace = second.metadata.namespace = "analytics"
+    api.list_namespaced_pod.return_value = app_manager.k8s.V1PodList(
+        items=[first, second], metadata=app_manager.k8s.V1ListMeta()
+    )
     monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
     manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
 
     assert manager.list_apps("analytics") == ["report-123", "other-456"]
-    api.list_namespaced_pod.assert_called_once_with(namespace="analytics", label_selector="spark-role=driver")
+    api.list_namespaced_pod.assert_called_once_with(
+        namespace="analytics", label_selector="spark-role=driver", limit=200, _continue=None
+    )
 
 
 def test_list_apps_skips_drivers_not_submitted_by_this_client(monkeypatch):
@@ -286,7 +291,12 @@ def test_list_apps_skips_drivers_not_submitted_by_this_client(monkeypatch):
     native.metadata.labels = {"spark-role": "driver", "spark-app-selector": "spark-0123"}
     unlabeled = driver_pod()
     unlabeled.metadata.labels = None
-    api.list_namespaced_pod.return_value = SimpleNamespace(items=[native, driver_pod(), unlabeled])
+    pods = [native, driver_pod(), unlabeled]
+    for pod in pods:
+        pod.metadata.namespace = "analytics"
+    api.list_namespaced_pod.return_value = app_manager.k8s.V1PodList(
+        items=pods, metadata=app_manager.k8s.V1ListMeta()
+    )
     monkeypatch.setattr(app_manager.k8s, "CoreV1Api", Mock(return_value=api))
     manager = app_manager.SparkAppManager(k8s_client_manager=MagicMock())
 

@@ -537,3 +537,142 @@ def test_yaml_only_values_are_reported_as_invalid_input_before_sending(
     assert document["operation"] == operation
     assert document["error"]["code"] == "invalid_request"
     assert requests == []
+
+
+@pytest.fixture
+def remote_receipt(http_server, tmp_path, monkeypatch):
+    url, state, requests = http_server
+    job = tmp_path / "report.json"
+    job.write_text(json.dumps(DOCUMENT))
+    path = tmp_path / "run.json"
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", TOKEN)
+    monkeypatch.setenv("SPARK_ON_K8S_API_URL", url)
+    run = {**RECEIPT["run"], "driver_uid": "original-uid"}
+    state["body"] = {**RECEIPT, "run": {**run, "future_field": "discard this"}, "request_id": "trace-1"}
+    return ["submit", str(job), "--receipt-file", str(path)], path, run, state, requests
+
+
+@pytest.mark.parametrize("output", ["json", "text"])
+def test_remote_receipt_saves_only_identity_and_preserves_output(remote_receipt, output):
+    from spark_on_k8s.cli.receipts import read_receipt
+
+    args, path, run, state, requests = remote_receipt
+    result = CliRunner().invoke(remote_cli, [*args, "--output", output])
+    assert result.exit_code == 0, result.output
+    assert len(requests) == 1
+    assert json.loads(path.read_text()) == {"schema_version": 1, "run": run}
+    assert read_receipt(path).to_dict() == run
+    assert not list(path.parent.glob(".spark-receipt-*"))
+    assert result.stderr == ""
+    if output == "json":
+        assert json.loads(result.stdout) == state["body"]
+    else:
+        assert result.stdout == run["driver_pod"] + "\n"
+
+
+def test_remote_receipt_preflight_never_submits_or_overwrites(remote_receipt):
+    args, path, _, _, requests = remote_receipt
+    path.write_text("existing receipt")
+    for destination in (path, path.parent / "missing" / "new.json"):
+        result = CliRunner().invoke(remote_cli, [*args[:-1], str(destination)])
+        assert result.exit_code == 2, result.output
+        assert json.loads(result.stdout)["error"]["code"] == "invalid_request"
+    assert path.read_text() == "existing receipt"
+    assert requests == []
+
+
+def test_remote_plan_does_not_accept_receipt_file(remote_receipt):
+    args, path, _, _, requests = remote_receipt
+    result = CliRunner().invoke(remote_cli, ["plan", *args[1:]])
+    assert result.exit_code == 2
+    assert "No such option" in result.stderr and "--receipt-file" in result.stderr
+    assert requests == [] and not path.exists()
+
+
+@pytest.mark.parametrize(
+    "status,body,code",
+    [
+        (201, RECEIPT, "invalid_response"),
+        (201, RECEIPT | {"run": RECEIPT["run"] | {"driver_uid": "one,two"}}, "invalid_response"),
+        (201, RECEIPT | {"run": RECEIPT["run"] | {"namespace": "other"}}, "invalid_response"),
+        (
+            201,
+            b'{"schema_version":1,"operation":"submit","error":null,"run":{"namespace":"default",'
+            b'"app_id":"job","driver_pod":"job-driver","driver_uid":"one","driver_uid":"two"}}',
+            "invalid_response",
+        ),
+        (
+            502,
+            {"schema_version": 1, "error": {"code": "submission_error", "message": "Unknown."}},
+            "submission_error",
+        ),
+    ],
+)
+def test_remote_unconfirmed_identity_never_publishes_or_retries(remote_receipt, status, body, code):
+    args, path, _, state, requests = remote_receipt
+    state.update(status=status, body=body)
+    result = CliRunner().invoke(remote_cli, args)
+    assert result.exit_code == 1, result.output
+    data = json.loads(result.stdout)
+    assert data["error"]["code"] == code
+    assert "run" not in data
+    assert len(requests) == 1 and not path.exists()
+    assert not list(path.parent.glob(".spark-receipt-*"))
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_remote_receipt_failure_keeps_confirmed_run(remote_receipt, monkeypatch, output, interrupted):
+    args, path, run, _, requests = remote_receipt
+
+    def fail_link(_source, destination):
+        assert len(requests) == 1
+        if interrupted:
+            raise KeyboardInterrupt
+        destination.write_text("another process")
+        raise FileExistsError("private storage details")
+
+    monkeypatch.setattr("spark_on_k8s.utils.receipts.os.link", fail_link)
+    result = CliRunner().invoke(remote_cli, [*args, "--output", output])
+    assert result.exit_code == (130 if interrupted else 1), result.output
+    assert len(requests) == 1
+    assert "private storage details" not in result.output and TOKEN not in result.output
+    assert not list(path.parent.glob(".spark-receipt-*"))
+    if not interrupted:
+        assert path.read_text() == "another process"
+    if output == "json":
+        data = json.loads(result.stdout)
+        assert data["operation"] == "submit" and data["run"] == run
+        assert data["error"]["code"] == ("interrupted" if interrupted else "receipt_write_error")
+        assert result.stderr == ""
+    else:
+        assert result.stdout == ""
+        assert json.loads(result.stderr.splitlines()[-1]) == {"schema_version": 1, "run": run}
+
+
+def test_remote_client_submit_run_returns_only_confirmed_identity(http_server):
+    from spark_on_k8s.utils.run import RunHandle
+
+    url, state, requests = http_server
+    data = RECEIPT["run"] | {"namespace": "analytics", "driver_uid": "original-uid"}
+    state["body"] = RECEIPT | {"run": data | {"extra": "discard this"}}
+    job = DOCUMENT | {"spec": DOCUMENT["spec"] | {"namespace": "analytics"}}
+    run = RemoteClient(url, TOKEN).submit_run(job)
+    assert run == RunHandle(**data)
+    assert run.console_url(url).startswith(url + "/webserver/run?")
+    assert len(requests) == 1
+    assert requests[0][0] == "/spark/jobs/v1/submit" and requests[0][2] == job
+    assert TOKEN not in repr(run)
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, {"driver_uid": "one two"}, {"driver_uid": "id", "namespace": "other"}]
+)
+def test_remote_client_submit_run_cannot_invent_identity(http_server, changes):
+    url, state, requests = http_server
+    state["body"] = RECEIPT | {"run": RECEIPT["run"] | changes}
+    with pytest.raises(RemoteError) as caught:
+        RemoteClient(url, TOKEN).submit_run(DOCUMENT)
+    assert caught.value.code == "invalid_response"
+    assert "before retrying" in str(caught.value) and TOKEN not in str(caught.value)
+    assert len(requests) == 1

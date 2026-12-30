@@ -11,6 +11,8 @@ import time
 from urllib.parse import urlsplit
 
 from spark_on_k8s.diagnostics import validate_target
+from spark_on_k8s.utils.receipts import _receipt_object
+from spark_on_k8s.utils.run import RunHandle, valid_driver_uid
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 UNCERTAIN_SUBMISSION = "A submission may still have succeeded; inspect existing runs before retrying."
@@ -57,6 +59,15 @@ class RemoteClient:
         if not math.isfinite(timeout) or not 0 < timeout <= 300:
             raise ValueError("Remote timeout must be greater than zero and at most 300 seconds.")
         self._url, self._token, self.timeout = url, token, timeout
+
+    def submit_run(self, document: dict) -> RunHandle:
+        """Submit one SparkJob and return its confirmed driver identity without waiting.
+
+        The API must return a usable driver UID. A RemoteError after submission
+        does not establish that the job was rejected. Check before retrying.
+        Use request("submit", document) for older servers that omit the UID.
+        """
+        return _submitted_run(self.request("submit", document))
 
     def request(self, operation: str, document: dict) -> dict:
         if operation not in {"plan", "submit"}:
@@ -124,7 +135,7 @@ class RemoteClient:
             if expired.is_set() or time.monotonic() >= deadline:
                 raise TimeoutError
             try:
-                result = json.loads(data)
+                result = json.loads(data, object_pairs_hook=_receipt_object)
                 if (
                     not isinstance(result, dict)
                     or type(result.get("schema_version")) is not int
@@ -164,6 +175,23 @@ class RemoteClient:
                 timer.cancel()
                 timer.join()
             connection.close()
+
+
+def _submitted_run(result: dict) -> RunHandle:
+    """Select only identity fields from a validated v1 submit response."""
+    run = result["run"]
+    if not valid_driver_uid(run.get("driver_uid")):
+        raise RemoteError(
+            "invalid_response",
+            "The API accepted the job without a usable driver UID. Inspect existing runs before retrying.",
+            status=201,
+        )
+    return RunHandle(
+        namespace=run["namespace"],
+        app_id=run["app_id"],
+        driver_pod=run["driver_pod"],
+        driver_uid=run["driver_uid"],
+    )
 
 
 def _valid_run(run: object, document: dict) -> bool:

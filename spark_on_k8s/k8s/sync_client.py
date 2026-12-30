@@ -1,11 +1,25 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from copy import copy
 
 from kubernetes import client as k8s, config
 
 from spark_on_k8s.utils.configuration import Configuration
 from spark_on_k8s.utils.types import NOTSET, ArgNotSet
+
+
+def single_attempt_api(client: k8s.ApiClient) -> k8s.CoreV1Api:
+    """Keep urllib3 retries from restarting a bounded request's timeout."""
+    # A caller may share this client with concurrent operations. Copy only the
+    # path to the pool defaults. urllib3 includes retries in its pool key, so
+    # the shared cache keeps existing connections and retry policies separate.
+    local = copy(client)
+    local.rest_client = copy(client.rest_client)
+    pool = copy(client.rest_client.pool_manager)
+    pool.connection_pool_kw = {**pool.connection_pool_kw, "retries": 0}
+    local.rest_client.pool_manager = pool
+    return k8s.CoreV1Api(local)
 
 
 class KubernetesClientManager:

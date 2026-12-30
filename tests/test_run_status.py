@@ -15,7 +15,14 @@ RUN = RunHandle(namespace="spark", app_id="daily-report", driver_pod="short-driv
 
 
 observations = pytest.mark.parametrize(
-    "observe", [SparkOnK8S.run_status, SparkOnK8S.wait_run, SparkOnK8S.run_logs, SparkOnK8S.diagnose_run]
+    "observe",
+    [
+        SparkOnK8S.run_status,
+        SparkOnK8S.wait_run,
+        SparkOnK8S.wait_run_deleted,
+        SparkOnK8S.run_logs,
+        SparkOnK8S.diagnose_run,
+    ],
 )
 
 
@@ -144,7 +151,11 @@ def test_stale_handle_stops_before_further_requests(client, api, observe):
 
 @pytest.mark.parametrize(
     ("method", "options"),
-    [("wait_run", {"poll_interval": value}) for value in (None, True, 0, -1, float("inf"), float("nan"))]
+    [
+        (method, {"poll_interval": value})
+        for method in ("wait_run", "wait_run_deleted")
+        for value in (None, True, 0, -1, float("inf"), float("nan"))
+    ]
     + [("run_logs", {"tail_lines": value}) for value in (True, 1.5, 0, 1001)]
     + [
         ("diagnose_run", {"event_limit": 201}),
@@ -204,7 +215,38 @@ def test_wait_preserves_read_failures(client, api, clock, code, attempts):
     assert api.read_namespaced_pod.call_count == attempts
 
 
-@pytest.mark.parametrize("method", ["wait_run", "run_logs"])
+def test_wait_deleted_only_accepts_named_pod_absence(client, api, clock):
+    from datetime import UTC, datetime
+
+    driver = api.read_namespaced_pod.return_value
+    driver.metadata.deletion_timestamp = datetime.now(UTC)
+    driver.status.phase = "Succeeded"
+    api.read_namespaced_pod.side_effect = [driver, driver, k8s.ApiException(status=404)]
+    assert client.wait_run_deleted(RUN, timeout=12, poll_interval=2) is None
+    assert clock.sleep.call_args_list == [call(2)] * 2
+    assert api.method_calls == [
+        call.read_namespaced_pod(name=RUN.driver_pod, namespace=RUN.namespace, _request_timeout=seconds)
+        for seconds in (10, 10, 8)
+    ]
+
+
+@pytest.mark.parametrize("late_404", [False, True])
+def test_wait_deleted_expires_without_accepting_late_absence(client, api, clock, late_404):
+    if late_404:
+
+        def delayed(**kwargs):
+            clock.monotonic.return_value += kwargs["_request_timeout"]
+            raise k8s.ApiException(status=404)
+
+        api.read_namespaced_pod.side_effect = delayed
+    with pytest.raises(TimeoutError):
+        client.wait_run_deleted(RUN, timeout=0.25)
+    assert api.method_calls == [
+        call.read_namespaced_pod(name=RUN.driver_pod, namespace=RUN.namespace, _request_timeout=0.25)
+    ]
+
+
+@pytest.mark.parametrize("method", ["wait_run", "wait_run_deleted", "run_logs"])
 def test_replacement_during_observation_discards_result(client, api, clock, method):
     driver = api.read_namespaced_pod.return_value
     driver.status.phase = "Running"

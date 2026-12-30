@@ -485,7 +485,7 @@ def test_text_lifecycle_distinguishes_observation_readiness_and_requested_deleti
 def test_receipt_write_failure_does_not_erase_partial_identity_or_original_failure(
     server, monkeypatch, interrupted
 ):
-    from spark_on_k8s.cli import receipts
+    from spark_on_k8s.utils import receipts
 
     handle, client, _, receipt, _ = server
     cleanup = {"status": "unknown", "reason": "Deletion outcome is uncertain"}
@@ -569,6 +569,8 @@ def listed(handle, **updates):
         "image": "apache/spark:4.3.0",
         "created_at": "2026-11-06T08:00:00Z",
         "age_seconds": 3 * 86400 + 4 * 3600 + 59,
+        "max_runtime": None,
+        "remaining_seconds": None,
         **updates,
     }
 
@@ -609,6 +611,103 @@ def test_list_is_read_only_and_uses_explicit_cluster_namespace_and_timeout(serve
     client.delete_connect_server.assert_not_called()
     client.create_connect_server.assert_not_called()
     client.wait_connect_server_ready.assert_not_called()
+
+
+def _list_servers(*options):
+    return CliRunner().invoke(connect_cli, ["server", "list", "--namespace", "spark", *options])
+
+
+def test_list_matches_names_or_ids_with_status_and_counts(server):
+    handle, client, _, _, _ = server
+    servers = [
+        listed(handle, name="Team-Sales", app_id="first"),
+        listed(handle, name=None, app_id="sales-2"),
+        listed(handle, name=None, app_id="other"),
+        listed(handle, app_id="sales-3", status="deleting"),
+    ]
+    client.list_connect_servers.return_value = servers
+    result = _list_servers("--search", " SaLeS ", "--status", "Running", "--output", "json")
+    assert result.exit_code == 0, result.output
+    value = json.loads(result.stdout)
+    assert value["items"] == servers[:2]
+    assert (value["matched_count"], value["total_count"]) == (2, 4)
+    assert "expiring_count" not in value
+    client.list_connect_servers.assert_called_once_with("spark", timeout=10)
+    client.delete_connect_server.assert_not_called()
+    text = _list_servers("--search", "sales", "--status", "running")
+    assert text.exit_code == 0
+    count, header, first, second = text.stdout.splitlines()
+    assert count == "2 of 4 servers match in spark."
+    assert "NAME" in header and "LEFT" not in header
+    assert "Team-Sales" in first and second.split()[:2] == ["sales-2", "-"]
+    empty = _list_servers("--search", "nonexistent")
+    assert empty.exit_code == 0 and empty.stdout.strip() == "0 of 4 servers match in spark."
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("pending", ["queued"]),
+        ("Starting", ["queued"]),
+        ("failed", ["fail"]),
+        ("succeeded", ["done"]),
+        ("terminated", ["fail", "done"]),
+        ("deleting", ["removing"]),
+        ("unknown", ["unclear"]),
+    ],
+)
+def test_list_matches_driver_phases_and_server_states(server, status, expected):
+    handle, client, _, _, _ = server
+    client.list_connect_servers.return_value = [
+        listed(handle, app_id="queued", status="starting", driver_phase="Pending"),
+        listed(handle, app_id="fail", status="terminated", driver_phase="Failed"),
+        listed(handle, app_id="done", status="terminated", driver_phase="Succeeded"),
+        listed(handle, app_id="removing", status="deleting", driver_phase="Failed"),
+        listed(handle, app_id="unclear", status="unknown", driver_phase=None),
+    ]
+    result = _list_servers("--status", status, "--output", "json")
+    assert result.exit_code == 0, result.output
+    assert [item["app_id"] for item in json.loads(result.stdout)["items"]] == expected
+
+
+def test_list_sorts_deadlines_with_stable_ties_and_limits_the_warning_window(server):
+    handle, client, _, _, _ = server
+    servers = [
+        listed(handle, app_id="unlimited"),
+        listed(handle, app_id="later", max_runtime=3600, remaining_seconds=901),
+        listed(handle, app_id="removing", status="deleting", max_runtime=3600, remaining_seconds=1),
+        listed(handle, app_id="edge", max_runtime=3600, remaining_seconds=900),
+        listed(handle, app_id="reached", max_runtime=3600, remaining_seconds=0),
+        listed(handle, app_id="finished", status="terminated", max_runtime=3600, remaining_seconds=0),
+        listed(handle, app_id="other", name="other", max_runtime=3600, remaining_seconds=900),
+        listed(handle, app_id="no-start", status="starting", max_runtime=3600),
+    ]
+    client.list_connect_servers.return_value = servers
+    ordered = _list_servers("--sort", "deadline", "--output", "json")
+    assert ordered.exit_code == 0, ordered.output
+    value = json.loads(ordered.stdout)
+    assert value["items"] == [servers[i] for i in [4, 3, 6, 1, 0, 2, 5, 7]]
+    assert "matched_count" not in value and "expiring_count" not in value
+    result = _list_servers("--expiring-within", "900", "--search", "notebook", "--output", "json")
+    assert result.exit_code == 0, result.output
+    value = json.loads(result.stdout)
+    assert value["items"] == [servers[3], servers[4]]
+    assert (value["matched_count"], value["total_count"], value["expiring_count"]) == (2, 8, 3)
+    reached = _list_servers("--expiring-within", "0", "--output", "json")
+    assert json.loads(reached.stdout)["items"] == [servers[4]]
+    rows = _list_servers("--sort", "deadline").stdout.splitlines()
+    assert rows[0].split()[4] == "LEFT"
+    assert [row.split()[3] for row in rows[1:]] == ["0s", "15m", "15m", "15m", "-", "-", "-", "-"]
+
+
+@pytest.mark.parametrize(
+    "option, value", [("--status", "ready"), ("--expiring-within", "-1"), ("--sort", "soon")]
+)
+def test_list_rejects_bad_options_before_cluster_access(server, option, value):
+    _, _, factory, _, _ = server
+    result = _list_servers(option, value)
+    assert result.exit_code == 2
+    factory.assert_not_called()
 
 
 def test_list_text_shows_age_and_versions_or_an_empty_namespace(server):

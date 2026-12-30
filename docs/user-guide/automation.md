@@ -168,7 +168,7 @@ run = client.submit_run(
     app_name="daily-report",
     app_waiter="no_wait",
 )
-print(run.to_dict())
+run.save_receipt("run.json")
 status = client.run_status(run, timeout=5)
 print(status.value)
 ```
@@ -184,15 +184,22 @@ A handle without a UID or a replacement Pod with the same name raises
 `ValueError`. Kubernetes errors such as 404 (missing) and 403 (denied) and
 transport timeouts propagate to the caller. None establishes a final outcome.
 
-Keep the handle to wait, fetch a log tail or investigate a failure. You can
-restore the fields saved by `run.to_dict()` on another client connected to
-the same cluster.
+To wait, fetch a log tail or investigate a failure in another process, load
+the receipt and connect to the same cluster. The SDK reads and writes the
+same [version 1 receipt](#observe-a-saved-run) as the CLI. You can also load a
+receipt downloaded from the console.
+
+`save_receipt` requires a driver UID and an existing parent directory. It
+publishes a private file atomically and raises `FileExistsError` if the path
+already exists. Both methods accept a string or `pathlib.Path`. Loading is
+local and rejects duplicate JSON keys and files larger than 64 KiB. For an
+in-memory identity, use `RunHandle(**run.to_dict())`.
 
 ```python
 from spark_on_k8s.utils.run import RunHandle
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus
 
-saved = RunHandle(**run.to_dict())
+saved = RunHandle.from_receipt("run.json")
 outcome = client.wait_run(saved, timeout=900, poll_interval=5)
 if outcome is SparkAppStatus.Failed:
     report = client.diagnose_run(saved)
@@ -255,6 +262,13 @@ unknown submission response or make data writes
 idempotent. If local publication fails after submission, the command fails and
 its final JSON still contains the known run. Investigate that run before retrying.
 
+The [remote submit command](remote-submission.md) also accepts
+`--receipt-file`. It checks the destination before sending the job. A
+`receipt_write_error` after acceptance exits 1 and preserves the confirmed run
+in the JSON result. If the server cannot supply a usable UID, check existing
+runs before retrying. Normal remote submission without a receipt still works
+with older servers.
+
 ## Observe a saved run
 
 Use the version 1 receipt from submission or a matching console download. The
@@ -272,7 +286,9 @@ spark-on-k8s run wait run.json --timeout 900 --poll-interval 5 --output json
 
 Each command checks the recorded Pod name, namespace, UID, application ID
 and driver role through the [Python run handle](#python-run-handles).
-A replacement Pod fails the check (exit 1). A missing Pod returns exit 4.
+A replacement Pod fails the check (exit 1). A missing Pod returns exit 4
+for these four commands. Only [`run wait-deleted`](#confirm-driver-deletion)
+treats a confirmed missing Pod as success.
 Timeout (exit 5) or interruption (exit 130) leaves the driver untouched.
 None of these conditions identifies a final workload outcome. These commands
 use their own `--timeout` in positive, finite seconds, independently of
@@ -282,11 +298,12 @@ use their own `--timeout` in positive, finite seconds, independently of
 | --- | --- | --- |
 | `run status` | 10 seconds | The current phase. A successful read exits 0 even for `Failed` or `Unknown`. |
 | `run wait` | 300 seconds | Poll every 2 seconds until `Succeeded` (exit 0) or `Failed` (exit 3). Set a positive, finite `--poll-interval` in seconds to change the cadence. |
+| `run wait-deleted` | 60 seconds | Poll every second until the named driver is absent. Any replacement fails the identity check. |
 | `run logs` | 10 seconds | A one-time snapshot of 1–1,000 lines (default 100), with a 1 MiB cap. The UID must still match after the log read. |
 | `run diagnose` | 10 seconds, maximum 30 | A [diagnostic report](diagnostics.md) for the driver and its executors. `--pod-limit` defaults to 20 (1–50) and `--event-limit` to 100 (1–200). Check `diagnosis.incomplete` before interpreting missing findings. |
 
 In JSON mode each command returns the common fields, the saved identity in
-`run`, and an `operation` of `run_status`, `run_wait`, `run_logs` or
+`run`, and an `operation` of `run_status`, `run_wait`, `run_wait_deleted`, `run_logs` or
 `run_diagnose`. Status and wait add `status`, diagnosis adds `diagnosis`,
 and logs add the requested `tail_lines`. A failed read leaves the phase
 or diagnosis null. A malformed receipt returns exit 1 with `run: null`
@@ -338,9 +355,43 @@ An unreadable or invalid receipt is a runtime failure (exit 1): the JSON result 
 `run: null`, an empty `namespace` and an `operation_error`. A receipt path that does
 not exist is a CLI usage error (exit 2) without a JSON document.
 
+## Confirm driver deletion
+
+Request cancellation and confirm driver absence in separate steps. You can
+also run the second step on its own after a timeout or interruption.
+
+```bash
+spark-on-k8s app cancel --receipt run.json --timeout 10 --output json
+spark-on-k8s run wait-deleted run.json --timeout 60 --poll-interval 1 --output json
+```
+
+```python
+client.cancel_run(run, timeout=10)
+client.wait_run_deleted(run, timeout=60, poll_interval=1)
+```
+
+For cancellation, the optional timeout shares one budget across the driver
+lookup and the UID-guarded deletion request. Omitting it keeps the original
+behavior with no client deadline. A timeout (exit 5) or interruption (exit
+130) can occur after Kubernetes receives the request. The client does not
+resubmit it. Check the original receipt before deciding whether to retry.
+
+`run wait-deleted` and `wait_run_deleted` use only Pod `get` access. They
+check the namespace, name, UID, application label and driver role on every
+successful read, including terminal or terminating Pods. Only a Kubernetes
+404 for that Pod within the deadline confirms absence. The CLI then exits
+0 with `operation: "run_wait_deleted"` and `status: "absent"`. Python
+returns `None`. This confirms neither executor cleanup nor workload success.
+
+The wait defaults to 60 seconds with a 1-second poll interval. Each read
+uses at most 10 seconds of the remaining budget. All durations must be
+positive, finite seconds. Replacement Pods, denied reads and server errors
+fail immediately (exit 1). Expiry raises `TimeoutError` (exit 5). On
+failure, JSON `status` stays null and the wait never requests cancellation.
+
 ## Limit how long a driver can run
 
-`--timeout` and `wait_timeout` only limit observation. To stop an application that
+For a submitting client, `--timeout` and `wait_timeout` only limit observation. To stop an application that
 runs too long, including one whose submitting process, CI runner or Airflow worker
 was killed, set a maximum driver lifetime in whole seconds:
 
@@ -378,6 +429,28 @@ deleted, after which Kubernetes garbage collection removes them. Delete the run 
 `app cancel --receipt` or `app delete`, or use `apps prune` below. With a [driver pod template](driver_pod_templates.md),
 `max_runtime` replaces the template's `activeDeadlineSeconds`; when unset, a template
 value is kept.
+
+## List drivers by phase
+
+`apps list --status` filters by the observed driver phase. It accepts
+`Pending`, `Running`, `Succeeded`, `Failed` or `Unknown`, ignoring case.
+Drivers without a reported phase count as `Unknown`. By default, text output
+still prints one application ID per line. Use `--details` to distinguish
+drivers that share an application ID.
+
+```bash
+spark-on-k8s apps list -n spark --status Running
+spark-on-k8s apps list -n spark --status Failed --details --output json
+```
+
+With `--details`, each JSON item also includes `driver_pod`, `driver_uid`,
+`phase` and the pod-level `reason` (null when unreported). These fields come
+from the same list response. A successful query for failed drivers exits zero.
+
+Both `apps list` and `apps prune` request up to 200 driver pods per Kubernetes
+page. A failed or expired page, repeated continuation token, resource version
+change or namespace mismatch aborts the selection. No partial list is printed
+and `apps prune --delete` sends no deletion requests until selection completes.
 
 ## Prune finished or orphaned drivers
 
@@ -428,7 +501,7 @@ an `operation_error`; an interruption exits 130 and reports the requests made so
 | --- | --- | --- | --- |
 | app submit/wait, job submit, sql submit | `--output json` | Versioned result after CLI parsing | Inspect terminal `status`; detached submit means accepted |
 | run link | `--output json` | Versioned result with the saved identity and URL | Offline link generation |
-| run status, wait, logs, diagnose | `--output json` | Versioned result with the saved identity when available | Only `run wait` reports the workload outcome via its exit code |
+| run status, wait, wait-deleted, logs, diagnose | `--output json` | Versioned result with the saved identity when available | Only `run wait` reports the workload outcome via its exit code |
 | app status, apps list, app cancel | `--output json` | Versioned result | Query/deletion request succeeded, not data correctness |
 | apps prune | `--output json` | Versioned result with per-driver errors | Selection only, or deletion requests accepted; not completed cleanup |
 | job validate | `--output json`, per-profile results | Versioned result; `error` repeats the first failing profile's error | Offline validation only |
@@ -438,7 +511,7 @@ an `operation_error`; an interruption exits 130 and reports the requests made so
 | app diagnose, doctor | `--output json` report | Click text error, exit 1 (including a missing application) | Observed evidence, not a health certification |
 | connect check, connect server | `--output json` | Versioned result | Tiny query succeeded on existing server; server requests accepted; `server list` is a label-based observation |
 | [connect server wait-deleted](spark_connect_server.md#confirm-resource-removal) | `--output json` | Versioned result with the last complete observation on timeout | Kubernetes reported the recorded driver and both Services absent in one poll |
-| remote plan/submit | JSON by default | Versioned result | Request admitted or accepted, not workload completion |
+| remote plan/submit | JSON by default | Versioned result, with the run on receipt write failure | Plan admitted or submission accepted. Check workload completion separately. |
 | legacy kill/delete/log commands | Text | Text | Signal/deletion request or log observation |
 
 CLI usage errors still follow Click's text/exit-code contract. Do not assume every

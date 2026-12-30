@@ -18,7 +18,7 @@ from spark_on_k8s.utils.run import RunHandle
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus
 
 RUN = RunHandle(namespace="analytics", app_id="daily-report", driver_pod="short-driver", driver_uid="saved")
-COMMANDS = ("status", "wait", "logs", "diagnose")
+COMMANDS = ("status", "wait", "wait-deleted", "logs", "diagnose")
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def document(result, code, command):
     assert result.exit_code == code, (result.exception, result.output)
     data = json.loads(result.stdout)
     assert data["schema_version"] == 1
-    assert data["operation"] == f"run_{command}"
+    assert data["operation"] == "run_" + command.replace("-", "_")
     assert data["namespace"] == RUN.namespace
     assert data["run"] == RUN.to_dict()
     return data
@@ -180,6 +180,8 @@ def test_diagnose_returns_bounded_report_with_its_completeness(receipt, monkeypa
         ("status", ["--timeout", "nan"]),
         ("wait", ["--poll-interval", "inf"]),
         ("wait", ["--timeout", "0"]),
+        ("wait-deleted", ["--poll-interval", "0"]),
+        ("wait-deleted", ["--timeout", "inf"]),
         ("logs", ["--tail-lines", "1001"]),
         ("diagnose", ["--timeout", "31"]),
         ("diagnose", ["--pod-limit", "0"]),
@@ -191,6 +193,37 @@ def test_argument_errors_stay_on_stderr(receipt, api, command, args):
     assert result.exit_code == 2 and not result.stdout
     assert "Error" in result.stderr
     assert not api.method_calls
+
+
+def test_wait_deleted_distinguishes_driver_absence_from_workload_success(receipt, api):
+    api.read_namespaced_pod.side_effect = k8s.ApiException(status=404)
+    result = invoke(receipt, "wait-deleted")
+    data = document(result, 0, "wait-deleted")
+    assert data["status"] == "absent" and data["error"] is None
+    assert api.method_calls == [
+        call.read_namespaced_pod(namespace=RUN.namespace, name=RUN.driver_pod, _request_timeout=10)
+    ]
+    text = invoke(receipt, "wait-deleted", output="text")
+    assert text.exit_code == 0
+    assert "analytics/short-driver is absent" in text.stdout
+    assert "Executor cleanup is unverified" in text.stdout
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "error_code"),
+    [
+        (TimeoutError("observation expired"), 5, "timeout"),
+        (k8s.ApiException(status=403), 1, "api_error"),
+        (k8s.ApiException(status=503), 1, "api_error"),
+        (KeyboardInterrupt(), 130, "interrupted"),
+    ],
+)
+def test_wait_deleted_never_confuses_a_failed_lookup_with_absence(receipt, api, error, code, error_code):
+    api.read_namespaced_pod.side_effect = error
+    result = invoke(receipt, "wait-deleted", "--timeout", "5", "--poll-interval", "0.5")
+    data = document(result, code, "wait-deleted")
+    assert data["status"] is None and data["error"]["code"] == error_code
+    assert len(api.method_calls) == 1
 
 
 def test_link_preserves_prefix_and_uses_no_credentials_or_cluster(receipt, api, monkeypatch):

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="fd26026f3ca4ef882542cc6ef0dc5dcb439afd97">
+    <meta name="documentation-source" content="e472027272821f977a765fd55ea851fa0bed495b">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fd26026f3ca4ef882542cc6ef0dc5dcb439afd97"><code>fd26026f3ca4</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e472027272821f977a765fd55ea851fa0bed495b"><code>e47202727282</code></a>.
   
 
           </div>
@@ -5925,7 +5925,7 @@
 
 
 <h2 id="spark_on_k8s.api.app.delete_app" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">delete_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">delete_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">driver_uid</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -5943,44 +5943,50 @@ will delete the executor pods and the other resources.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/api/app.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 80</span>
-<span class="normal"> 81</span>
-<span class="normal"> 82</span>
-<span class="normal"> 83</span>
-<span class="normal"> 84</span>
-<span class="normal"> 85</span>
-<span class="normal"> 86</span>
-<span class="normal"> 87</span>
-<span class="normal"> 88</span>
-<span class="normal"> 89</span>
-<span class="normal"> 90</span>
-<span class="normal"> 91</span>
-<span class="normal"> 92</span>
-<span class="normal"> 93</span>
-<span class="normal"> 94</span>
-<span class="normal"> 95</span>
-<span class="normal"> 96</span>
-<span class="normal"> 97</span>
-<span class="normal"> 98</span>
-<span class="normal"> 99</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 99</span>
 <span class="normal">100</span>
-<span class="normal">101</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span>
+<span class="normal">101</span>
+<span class="normal">102</span>
+<span class="normal">103</span>
+<span class="normal">104</span>
+<span class="normal">105</span>
+<span class="normal">106</span>
+<span class="normal">107</span>
+<span class="normal">108</span>
+<span class="normal">109</span>
+<span class="normal">110</span>
+<span class="normal">111</span>
+<span class="normal">112</span>
+<span class="normal">113</span>
+<span class="normal">114</span>
+<span class="normal">115</span>
+<span class="normal">116</span>
+<span class="normal">117</span>
+<span class="normal">118</span>
+<span class="normal">119</span>
+<span class="normal">120</span>
+<span class="normal">121</span>
+<span class="normal">122</span>
+<span class="normal">123</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span>
     <span class="s2">"/</span><span class="si">{namespace}</span><span class="s2">/</span><span class="si">{app_id}</span><span class="s2">"</span><span class="p">,</span>
     <span class="n">summary</span><span class="o">=</span><span class="s2">"Delete a spark application"</span><span class="p">,</span>
     <span class="n">response_class</span><span class="o">=</span><span class="n">Response</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">):</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">driver_uid</span><span class="p">:</span> <span class="n">_DriverUidHeader</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""This endpoint deletes a spark application by its app_id.</span>
 
 <span class="sd">    It deletes the driver pod, then the Kubernetes garbage collector</span>
 <span class="sd">    will delete the executor pods and the other resources.</span>
 <span class="sd">    """</span>
     <span class="n">namespace_scope</span><span class="p">()</span><span class="o">.</span><span class="n">require</span><span class="p">(</span><span class="n">namespace</span><span class="p">)</span>
+    <span class="n">uid</span> <span class="o">=</span> <span class="n">_driver_uid</span><span class="p">(</span><span class="n">driver_uid</span><span class="p">)</span>
     <span class="n">async_spark_app_manager</span> <span class="o">=</span> <span class="n">AsyncSparkAppManager</span><span class="p">(</span>
         <span class="n">k8s_client_manager</span><span class="o">=</span><span class="n">KubernetesClientSingleton</span><span class="o">.</span><span class="n">client_manager</span>
     <span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="k">await</span> <span class="n">async_spark_app_manager</span><span class="o">.</span><span class="n">delete_app</span><span class="p">(</span><span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="n">force</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">async_spark_app_manager</span><span class="o">.</span><span class="n">delete_app</span><span class="p">(</span>
+            <span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="n">force</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="o">=</span><span class="n">uid</span>
+        <span class="p">)</span>
         <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="k">if</span> <span class="p">(</span><span class="n">error</span> <span class="o">:=</span> <span class="n">_target_error</span><span class="p">(</span><span class="n">e</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -5996,7 +6002,7 @@ will delete the executor pods and the other resources.</p>
 
 
 <h2 id="spark_on_k8s.api.app.kill_app" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="p">,</span> <span class="n">driver_uid</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -6013,42 +6019,44 @@ will delete the executor pods and the other resources.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/api/app.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">57</span>
-<span class="normal">58</span>
-<span class="normal">59</span>
-<span class="normal">60</span>
-<span class="normal">61</span>
-<span class="normal">62</span>
-<span class="normal">63</span>
-<span class="normal">64</span>
-<span class="normal">65</span>
-<span class="normal">66</span>
-<span class="normal">67</span>
-<span class="normal">68</span>
-<span class="normal">69</span>
-<span class="normal">70</span>
-<span class="normal">71</span>
-<span class="normal">72</span>
-<span class="normal">73</span>
-<span class="normal">74</span>
-<span class="normal">75</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">75</span>
 <span class="normal">76</span>
-<span class="normal">77</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span>
+<span class="normal">77</span>
+<span class="normal">78</span>
+<span class="normal">79</span>
+<span class="normal">80</span>
+<span class="normal">81</span>
+<span class="normal">82</span>
+<span class="normal">83</span>
+<span class="normal">84</span>
+<span class="normal">85</span>
+<span class="normal">86</span>
+<span class="normal">87</span>
+<span class="normal">88</span>
+<span class="normal">89</span>
+<span class="normal">90</span>
+<span class="normal">91</span>
+<span class="normal">92</span>
+<span class="normal">93</span>
+<span class="normal">94</span>
+<span class="normal">95</span>
+<span class="normal">96</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span>
     <span class="s2">"/</span><span class="si">{namespace}</span><span class="s2">/</span><span class="si">{app_id}</span><span class="s2">"</span><span class="p">,</span>
     <span class="n">summary</span><span class="o">=</span><span class="s2">"Kill a spark application"</span><span class="p">,</span>
     <span class="n">response_class</span><span class="o">=</span><span class="n">Response</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">app_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">driver_uid</span><span class="p">:</span> <span class="n">_DriverUidHeader</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""This endpoint kills a spark application by its app_id.</span>
 
 <span class="sd">    It sends a SIGTERM to the init process of the driver pod (PID 1).</span>
 <span class="sd">    """</span>
     <span class="n">namespace_scope</span><span class="p">()</span><span class="o">.</span><span class="n">require</span><span class="p">(</span><span class="n">namespace</span><span class="p">)</span>
+    <span class="n">uid</span> <span class="o">=</span> <span class="n">_driver_uid</span><span class="p">(</span><span class="n">driver_uid</span><span class="p">)</span>
     <span class="n">async_spark_app_manager</span> <span class="o">=</span> <span class="n">AsyncSparkAppManager</span><span class="p">(</span>
         <span class="n">k8s_client_manager</span><span class="o">=</span><span class="n">KubernetesClientSingleton</span><span class="o">.</span><span class="n">client_manager</span>
     <span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="k">await</span> <span class="n">async_spark_app_manager</span><span class="o">.</span><span class="n">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">async_spark_app_manager</span><span class="o">.</span><span class="n">kill_app</span><span class="p">(</span><span class="n">namespace</span><span class="o">=</span><span class="n">namespace</span><span class="p">,</span> <span class="n">app_id</span><span class="o">=</span><span class="n">app_id</span><span class="p">,</span> <span class="n">expected_driver_uid</span><span class="o">=</span><span class="n">uid</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="k">if</span> <span class="p">(</span><span class="n">error</span> <span class="o">:=</span> <span class="n">_target_error</span><span class="p">(</span><span class="n">e</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -6087,7 +6095,7 @@ will delete the executor pods and the other resources.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:46:11 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:47:48 UTC">December 30, 2026</span>
   </span>
 
     

@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="fd26026f3ca4ef882542cc6ef0dc5dcb439afd97">
+    <meta name="documentation-source" content="e472027272821f977a765fd55ea851fa0bed495b">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fd26026f3ca4ef882542cc6ef0dc5dcb439afd97"><code>fd26026f3ca4</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e472027272821f977a765fd55ea851fa0bed495b"><code>e47202727282</code></a>.
   
 
           </div>
@@ -1618,6 +1618,17 @@
     <span class="md-ellipsis">
       
         Enable the page
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-a-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find a server
       
     </span>
   </a>
@@ -5841,6 +5852,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#find-a-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find a server
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#read-the-runtime-limit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5940,6 +5962,18 @@ Enabling the page grants its viewers access to driver metadata in that scope.</p
 <p>The page requests up to 50 pods at a time. <strong>Load more</strong> continues the same
 listing. <strong>Refresh</strong> starts a new listing and updates the driver phases. Labels
 identify candidates. Only a matching receipt can verify ownership.</p>
+<h2 id="find-a-server">Find a server<a class="headerlink" href="#find-a-server" title="Permanent link">&para;</a></h2>
+<p>Search by part of a name or application ID, ignoring case. Combine the search
+with a driver status or <strong>15 min left or less</strong>. The count on that button
+includes all loaded drivers in the warning window, even when another filter
+hides some of them. The <strong>Servers</strong> count shows how many match all filters.</p>
+<p>Choose <strong>Deadline first</strong> to see the earliest estimated deadlines across
+loaded pages. The warning window includes drivers that have reached their
+estimated deadline. Drivers without a known deadline, terminated drivers and
+those being deleted appear last when sorted and never enter the window.</p>
+<p>Searching and sorting work locally. Use <strong>Load more</strong> to check the next page
+even if nothing matches yet. <strong>Refresh</strong> keeps your filters and starts again
+from the first page. Selecting a different namespace clears the filters.</p>
 <h2 id="read-the-runtime-limit">Read the runtime limit<a class="headerlink" href="#read-the-runtime-limit" title="Permanent link">&para;</a></h2>
 <p>Age starts at driver creation. Kubernetes measures the runtime limit from the
 pod's start time, so scheduling delays can make the two differ. The page counts
@@ -6001,7 +6035,7 @@ A server whose driver has disappeared drops out of the list. Use the
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:00:10 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 21:45:57 UTC">December 30, 2026</span>
   </span>
 
     

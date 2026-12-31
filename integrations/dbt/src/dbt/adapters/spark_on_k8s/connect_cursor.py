@@ -85,13 +85,15 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
 
     arraysize = 1
 
-    def __init__(self, profile: ConnectProfile, parameters: dict[str, str] | None = None):
+    def __init__(
+        self, profile: ConnectProfile, parameters: dict[str, str] | None = None, *, expected_app_id: str
+    ):
         self._closed = False
         self._cancelled = False
         self._rows: list[tuple] = []
         self._offset = 0
         self._description = None
-        self._context = profile.session()
+        self._context = profile.session(expected_app_id=expected_app_id)
         self._session = self._context.__enter__()
         try:
             for key, value in (parameters or {}).items():

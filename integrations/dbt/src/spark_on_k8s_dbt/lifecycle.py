@@ -34,6 +34,7 @@ class Endpoint:
     host: str
     port: int
     connect_profile: ConnectProfile | None = None
+    expected_app_id: str | None = None
 
 
 def get_invocation_owner():
@@ -355,7 +356,6 @@ class InvocationOwner:
 
     def _verified_endpoint(self, host, port, deadline):
         """Query this application's identity through the endpoint before handing it out."""
-        profile = None
         if self.state["method"] == "connect":
             while True:
                 self._waiting_for_endpoint()
@@ -373,12 +373,11 @@ class InvocationOwner:
                 except ConnectServerTimeout:
                     self._remaining(deadline)
                 else:
-                    break
-        else:
-            port = self._wait_thrift(host, port, deadline)
-            if self.backend.status(self.handle)["status"] != "running":
-                raise RuntimeError("Thrift resources changed during readiness verification")
-        return Endpoint(host, port, profile)
+                    return Endpoint(host, port, profile, self.handle.run.app_id)
+        port = self._wait_thrift(host, port, deadline)
+        if self.backend.status(self.handle)["status"] != "running":
+            raise RuntimeError("Thrift resources changed during readiness verification")
+        return Endpoint(host, port)
 
     def _waiting_for_endpoint(self):
         self.progress.update(
@@ -486,17 +485,25 @@ finally:
                     # close() will try saving the updated identity again.
                     original.add_note(f"Recovery identity publication also failed: {type(error).__name__}")
 
+    def _cleanup_remaining(self):
+        remaining = self._api_deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Managed Spark cleanup deadline expired")
+        return remaining
+
     def _wait_connect_deleted(self, handle):
-        deadline = time.monotonic() + self.state["cleanup_timeout"]
-        while time.monotonic() < deadline:
-            status = self.sdk.connect_server_status(
-                handle, timeout=min(10, max(0.01, deadline - time.monotonic()))
+        # The SDK verifies the driver and both Services in one poll. Executors
+        # and their ConfigMaps can outlive them, so keep the dbt inventory check.
+        interval = self.state["poll_interval"]
+        while True:
+            self.sdk.wait_connect_server_deleted(
+                handle, timeout=self._cleanup_remaining(), poll_interval=interval
             )
             remaining = self._connect_remaining(handle)
-            if set(status["missing"]) == {"driver", "driver_service", "connect_service"} and not remaining:
+            budget = self._cleanup_remaining()
+            if not remaining:
                 return
-            time.sleep(min(self.state["poll_interval"], max(0, deadline - time.monotonic())))
-        raise TimeoutError("Compute deletion was requested but resource disappearance was not observed")
+            time.sleep(min(interval, budget))
 
     def _validate_identity(self):
         server = self.state.get("server")
@@ -553,7 +560,7 @@ finally:
                         if self.state["method"] == "connect":
                             handle = ConnectServerHandle.from_dict(self.state["server"])
                             self._connect_remaining(handle)
-                            self.sdk.delete_connect_server(handle)
+                            self.sdk.delete_connect_server(handle, timeout=min(10, self._cleanup_remaining()))
                             self._wait_connect_deleted(handle)
                         else:
                             from spark_on_k8s_dbt.thrift_server import ThriftServer

@@ -175,6 +175,7 @@ def test_connect_startup_and_cleanup_report_each_phase_on_stderr(tmp_path, monke
     owner = InvocationOwner(tmp_path / "receipt", progress=StartupProgress(allowed=lambda: True))
     endpoint = owner.ensure_endpoint("connect", compute(tmp_path))
     assert endpoint.host == "dbt-connect-1-connect.test.svc"
+    assert endpoint.expected_app_id == handle.run.app_id
     messages = [line.split(": ", 1)[1] for line in lines(capsys)]
     assert messages == [
         "requesting a Spark Connect server in namespace test (startup timeout 180s)",

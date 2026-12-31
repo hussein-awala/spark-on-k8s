@@ -1,4 +1,4 @@
 name: dbt_spark_on_k8s
-version: 0.1.1
+version: 0.1.2
 config-version: 2
 macro-paths: ["macros"]

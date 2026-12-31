@@ -48,13 +48,18 @@ permissions without creating anything.
 
 ## Install
 
-`dbt-spark-on-k8s` is published separately from `spark-on-k8s`. Adapter versions
-0.1.0 and 0.1.1 both require `spark-on-k8s[connect]>=0.13.0,<0.14`. Install the
-adapter in its own virtual environment, here with Python 3.12:
+The adapter and SDK ship separately. Choose a compatible pair.
+
+| dbt-spark-on-k8s | Required spark-on-k8s SDK with the Connect extra |
+| --- | --- |
+| 0.1.2 | `>=0.14.0,<0.15` |
+| 0.1.0 and 0.1.1 | `>=0.13.0,<0.14` |
+
+Install the adapter in its own virtual environment. This example uses Python 3.12.
 
 ```bash
 uv venv --python 3.12 .venv-dbt
-uv pip install --python .venv-dbt/bin/python dbt-spark-on-k8s
+uv pip install --python .venv-dbt/bin/python "dbt-spark-on-k8s==0.1.2"
 uv pip check --python .venv-dbt/bin/python
 ```
 
@@ -77,6 +82,22 @@ enabled; unusually large individual result fields can be rejected by those limit
 The package accepts Python 3.11–3.13. Kubernetes execution is tested with Python
 3.12. The independent lockfile prevents dbt's dependencies from changing the
 normal SDK, API or Airflow environments.
+
+### Upgrading from 0.1.1 to 0.1.2
+
+Update any SDK pin in the adapter environment to 0.14.x. Keep adapter 0.1.1
+if you still need SDK 0.13.x. Existing profiles and recovery receipts work
+without conversion. Both transports still use Spark 4.3.0 in the Kubernetes tests.
+
+Before applying session settings or running SQL, each new Spark Connect session
+reads `spark.app.id` and compares it with the managed application's ID. This adds
+one request per session, including new sessions on a reused tunnel. If the ID
+cannot be read or differs, the connection fails before dbt submits a statement.
+
+Connect cleanup uses the remaining `compute.cleanup_timeout` budget to confirm
+that the driver and both Services are absent in the same poll. The wrapper also
+checks for owned executors and ConfigMaps. A timeout leaves cleanup unconfirmed.
+Keep the [recovery receipt](#receipts-failure-and-recovery) for inspection.
 
 ### Upgrading from 0.1.0 to 0.1.1
 

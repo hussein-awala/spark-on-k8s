@@ -502,3 +502,71 @@ cursor.fetchall.side_effect = [[({value},)], [("spark.app.id", "{app_id}")]]
     monkeypatch.setattr(subprocess, "run", optimized_probe)
     assert owner._wait_thrift("localhost", 10000, time.monotonic() + 30) == 10000
     assert attempts == [1, 1, 0]
+
+
+@pytest.fixture
+def connect_cleanup(tmp_path, monkeypatch):
+    from spark_on_k8s.connect_server import ConnectServerHandle
+    from spark_on_k8s.utils.run import RunHandle
+    from spark_on_k8s_dbt import lifecycle
+
+    handle = ConnectServerHandle(
+        run=RunHandle(namespace="test", app_id="app", driver_pod="app-driver", driver_uid="driver"),
+        service_name="app-connect",
+        service_uid="service",
+        driver_service_uid="headless",
+        port=15002,
+    )
+    owner = InvocationOwner(tmp_path / "receipt")
+    owner.state.update(
+        method="connect", namespace="test", server=handle.to_dict(), cleanup_timeout=9, poll_interval=2
+    )
+    owner.sdk = Mock()
+    owner._namespace = Mock(return_value=True)
+    owner._connect_remaining = Mock(return_value=[])
+    clock = Mock()
+    clock.monotonic.return_value = 10
+
+    def advance(seconds):
+        clock.monotonic.return_value += seconds
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr(lifecycle, "time", clock)
+    return owner, handle, clock
+
+
+def test_connect_wait_shares_deadline_and_checks_dependents(connect_cleanup):
+    from unittest.mock import call
+
+    owner, handle, clock = connect_cleanup
+    owner._connect_remaining.side_effect = [["driver"], ["executor-config"], []]
+    owner.sdk.delete_connect_server.side_effect = lambda *a, **kw: clock.sleep(3)
+    owner.close(dbt_exit_code=0)
+    owner.sdk.delete_connect_server.assert_called_once_with(handle, timeout=9)
+    assert owner.sdk.wait_connect_server_deleted.call_args_list == [
+        call(handle, timeout=6, poll_interval=2),
+        call(handle, timeout=4, poll_interval=2),
+    ]
+    assert json.loads(owner.receipt.read_text())["stage"] == "cleaned"
+
+
+@pytest.mark.parametrize("reason", ["replacement", "unconfirmed", "executor"])
+def test_failed_connect_cleanup_preserves_receipt_and_dbt_outcome(connect_cleanup, reason):
+    from spark_on_k8s.connect_server import ConnectServerDeletionTimeout, ConnectServerError
+
+    owner, handle, clock = connect_cleanup
+    if reason == "executor":
+        owner._connect_remaining.return_value = ["executor"]
+    elif reason == "replacement":
+        owner.sdk.wait_connect_server_deleted.side_effect = ConnectServerError("replaced")
+    else:
+        owner.sdk.wait_connect_server_deleted.side_effect = ConnectServerDeletionTimeout(handle, None)
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        owner.close(dbt_exit_code=1)
+    state = json.loads(owner.receipt.read_text())
+    assert state["stage"] == "cleanup_failed" and state["dbt_exit_code"] == 1
+    assert state["server"] == handle.to_dict()
+    owner.sdk.delete_connect_server.assert_called_once_with(handle, timeout=9)
+    if reason == "executor":
+        assert clock.monotonic() == 19
+        assert state["cleanup"]["error"] == "TimeoutError"

@@ -144,19 +144,16 @@ is published by `.github/workflows/dbt-release.yml`, which runs only by manual
 dispatch: every tag push starts the package release and documentation workflows,
 so the adapter is not released from a Git tag.
 
-The adapter requires a released SDK (since 0.1.0, `spark-on-k8s[connect]>=0.13.0,<0.14`),
-installed from PyPI by its lockfile. Before 0.13.0 it required the checkout's development
-SDK through a `[tool.uv.sources]` path entry, which PyPI can never satisfy and
-`scripts/dbt_release.py` refuses to publish. When an adapter release needs a newer SDK,
-release the adapter only after that SDK version is on PyPI:
+The adapter requires a released SDK from PyPI. Check the
+[adapter installation matrix](user-guide/dbt.md#install) before changing the
+requirement. Publish the SDK first when the adapter needs a new SDK version.
 
-1. In a signed PR, set the adapter version in `pyproject.toml`,
-   `dbt/adapters/spark_on_k8s/__version__.py` and `spark_on_k8s_dbt/__init__.py`.
-   Require the released SDK, for example `spark-on-k8s[connect]>=0.13.0,<0.14`,
-   remove the `[tool.uv.sources]` path entry and regenerate `integrations/dbt/uv.lock`.
-   Change both `dbt-kubernetes.yml` jobs to use the locked SDK instead of reinstalling
-   a wheel built from the checkout, whose development version no longer satisfies
-   the requirement. Update the installation section of the dbt guide.
+1. In a signed PR, set the adapter version in `pyproject.toml` and under `src/`
+   in `dbt/adapters/spark_on_k8s/__version__.py`, `spark_on_k8s_dbt/__init__.py`
+   and `dbt/include/spark_on_k8s/dbt_project.yml`. Require the released SDK,
+   for example `spark-on-k8s[connect]>=0.14.0,<0.15`. Regenerate
+   `integrations/dbt/uv.lock` with the PyPI dependency. Keep the Kubernetes jobs
+   on that lockfile. Update the adapter README and the dbt installation guide.
 2. Make sure `dbt-kubernetes.yml` passed both transport jobs on the merged commit;
    dispatch it manually on `main` when the push did not run it.
 3. Dispatch `dbt-release` on that commit with the version and `publish` unchecked.

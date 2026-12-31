@@ -397,6 +397,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#spark-on-k8s-0140" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spark On K8S 0.14.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#spark-on-k8s-0131" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -711,6 +722,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#spark-on-k8s-0140" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spark On K8S 0.14.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#spark-on-k8s-0131" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -983,13 +1005,51 @@
 <h1 id="release-notes">Release notes<a class="headerlink" href="#release-notes" title="Permanent link">&para;</a></h1>
 <p>Published GitHub release notes and the next release in preparation live on this permanent page, independently of the documentation version selected elsewhere on this site. They cover the <code>spark-on-k8s</code> Python package and its API image; the Helm chart and the experimental dbt adapter have their own version numbers, which a release mentions when it ships them.</p>
 <p>Releases marked <strong>In preparation</strong> are drafts. Their installation commands and release links become available when the release is published.</p>
+<h2 id="spark-on-k8s-0140">Spark On K8S 0.14.0<a class="headerlink" href="#spark-on-k8s-0140" title="Permanent link">&para;</a></h2>
+<p>Published 2026-12-31 · <a href="https://github.com/hussein-awala/spark-on-k8s/releases/tag/0.14.0">GitHub release</a></p>
+<p>Spark On K8S 0.14.0 lets you follow one Spark run from submission through cleanup. Save a receipt in Python or the CLI, open the same driver in the console, and compare it with a previous attempt. Airflow can now highlight a task that succeeded while its Spark driver failed.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'spark-on-k8s==0.14.0'</span>
+</code></pre></div>
+<p>Python 3.11 or newer is required. See the <a href="https://hussein.awala.fr/spark-on-k8s/0.14.0/user-guide/installation/">installation guide</a> for optional extras. The API images are <code>ghcr.io/hussein-awala/spark-on-k8s:0.14.0</code> and <code>husseinawala/spark-on-k8s:0.14.0</code>.</p>
+<h3 id="upgrade-notes">Upgrade notes<a class="headerlink" href="#upgrade-notes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Upgrade Airflow workers and triggerers together.</strong> New tasks carry the driver pod UID through deferral and cleanup. Existing records without a UID keep their previous name-based behavior. Upgrade the Spark API service alongside the task UI for log identity checks across both services. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/449">#449</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/450">#450</a></li>
+<li><strong>Keep the experimental dbt adapter in a separate environment.</strong> Published adapter versions 0.1.0 and 0.1.1 require <code>spark-on-k8s[connect]&gt;=0.13.0,&lt;0.14</code>. Leave that environment on 0.13.x. This release covers the Python package, API images and documentation. The adapter and Helm chart have independent releases. <a href="https://hussein.awala.fr/spark-on-k8s/0.14.0/user-guide/dbt/">dbt installation</a></li>
+<li><strong>Use a fresh path for each receipt.</strong> Receipt files remain at schema version 1. Readers reject duplicate JSON keys and files over 64 KiB. Remote receipt creation requires a server that returns the driver UID. If a submission was accepted but saving failed, recover the identity from the result before taking further action. Resubmission could create a second job. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/455">#455</a></li>
+</ul>
+<h3 id="python-and-cli">Python and CLI<a class="headerlink" href="#python-and-cli" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Use <code>run_status</code>, <code>wait_run</code>, <code>run_logs</code> and <code>diagnose_run</code> with a saved handle, or pass its file to <code>spark-on-k8s run</code> commands. Generate a console link with <code>run link</code>. A replacement pod with the same name fails the identity check. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/439">#439</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/442">#442</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/446">#446</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/448">#448</a></li>
+<li>Save and reload run and Connect server handles using <code>save_receipt</code> and <code>from_receipt</code>. Submit remotely with <code>RemoteClient.submit_run</code> or <code>remote submit --receipt-file</code>. Bound cancellation with <code>app cancel --timeout</code> and check driver removal separately with <code>run wait-deleted</code>. Driver absence alone tells you neither the job outcome nor whether executors have exited. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/455">#455</a></li>
+<li>List drivers in smaller Kubernetes pages. Use <code>apps list --status failed --details</code> to see driver identities and pod reasons without individual lookups. A partial listing stops pruning before deletion. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/455">#455</a></li>
+</ul>
+<h3 id="console-and-diagnostics">Console and diagnostics<a class="headerlink" href="#console-and-diagnostics" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Filter applications by image, node, UID or Spark version, sort by runtime and inspect workloads on smaller screens. Optional live updates use a Kubernetes watch and require the corresponding permission. The submission page uses the existing remote submission policy. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/440">#440</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/444">#444</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/454">#454</a></li>
+<li>Compare two recorded runs across filters and pages. Rank pods by memory pressure, CPU usage or restarts. Freeze a busy log stream and step through matching lines with surrounding context. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/449">#449</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/453">#453</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/454">#454</a></li>
+<li>Filter diagnostic findings by severity. Download a redacted summary of the entire snapshot or use <code>run diagnose run.json --output redacted-json</code>. Check the incomplete flag and review the report before sharing. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/452">#452</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/453">#453</a></li>
+</ul>
+<h3 id="airflow-and-spark-connect">Airflow and Spark Connect<a class="headerlink" href="#airflow-and-spark-connect" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Template driver and executor node selectors. The optional Airflow 3.4 dashboard compares task and Spark states and sorts by requested driver resources. A successful asynchronous submission with a running driver is expected. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/438">#438</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/444">#444</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/453">#453</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/454">#454</a></li>
+<li>Verify the expected Spark application ID before querying a Connect endpoint. Search servers and sort by deadline, recheck a receipt in the console, and use <code>connect server wait-deleted</code> to verify removal of the driver and both Services. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/437">#437</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/448">#448</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/452">#452</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/454">#454</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/455">#455</a></li>
+</ul>
+<h3 id="fixes-and-maintenance">Fixes and maintenance<a class="headerlink" href="#fixes-and-maintenance" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Submission waits and reconnecting log streams check the original driver UID when available. Airflow retains the confirmed driver identity when a later resource creation fails, so operators can inspect the partial submission. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/447">#447</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/449">#449</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/450">#450</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/452">#452</a></li>
+<li>The recorder spends less time on retention work and CLI help starts with fewer imports. Kubernetes tests cover Airflow retry adoption after abrupt worker loss. New examples cover recovery and notebook workflows. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/443">#443</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/448">#448</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/451">#451</a></li>
+<li>Updated the Python lockfiles and browser tooling, rebuilt both console bundles and narrowed the scope of runtime checks for console-only pull requests. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/431">#431</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/432">#432</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/433">#433</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/434">#434</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/435">#435</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/436">#436</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/441">#441</a> <a href="https://github.com/hussein-awala/spark-on-k8s/pull/445">#445</a></li>
+</ul>
+<h3 id="contributors">Contributors<a class="headerlink" href="#contributors" title="Permanent link">&para;</a></h3>
+<p>Thanks to <a href="https://github.com/hussein-awala">@hussein-awala</a> for the implementation and release work.</p>
+<p><a href="https://hussein.awala.fr/spark-on-k8s/0.14.0/">Read the 0.14.0 documentation</a> · <a href="https://github.com/hussein-awala/spark-on-k8s/compare/0.13.1...0.14.0">Full changelog</a></p>
 <h2 id="spark-on-k8s-0131">Spark On K8S 0.13.1<a class="headerlink" href="#spark-on-k8s-0131" title="Permanent link">&para;</a></h2>
 <p>Published 2026-12-26 · <a href="https://github.com/hussein-awala/spark-on-k8s/releases/tag/0.13.1">GitHub release</a></p>
 <p>Spark On K8S 0.13.1 fixes how the Python client, CLI, Airflow integration and API identify drivers, handle timeouts and report uncertain outcomes. The Python requirement remains 3.11 or newer.</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'spark-on-k8s==0.13.1'</span>
 </code></pre></div>
 <p>See the <a href="https://hussein.awala.fr/spark-on-k8s/0.13.1/user-guide/installation/">0.13.1 installation guide</a> for optional extras. The API image tags are <code>ghcr.io/hussein-awala/spark-on-k8s:0.13.1</code> and <code>husseinawala/spark-on-k8s:0.13.1</code>.</p>
-<h3 id="upgrade-notes">Upgrade notes<a class="headerlink" href="#upgrade-notes" title="Permanent link">&para;</a></h3>
+<h3 id="upgrade-notes_1">Upgrade notes<a class="headerlink" href="#upgrade-notes_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Check the Airflow constraints before upgrading.</strong> The maintained Airflow 3 test environment now uses 3.4.1. Its default constraints select a newer Kubernetes client and provider than Spark On K8S 0.13.x supports. Use the constraints without providers. For the native task tab, use the FastAPI pin in the <a href="https://hussein.awala.fr/spark-on-k8s/0.13.1/user-guide/airflow-upgrade/#upgrade-the-runtime-first">Airflow installation guide</a>. The supported Airflow versions are unchanged. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/427">#427</a></li>
 <li><strong>Handle timeout exit code 5.</strong> <code>app wait</code> and <code>app logs</code> now honor <code>SPARK_ON_K8S_STARTUP_TIMEOUT</code> for existing applications. Set it to <code>0</code> to disable this limit. The remote CLI also exits 5 when the API reports <code>request_timeout</code> (HTTP 408). If the client times out before receiving a response, inspect the cluster before retrying a submission. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/357">#357</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/414">#414</a></li>
@@ -1008,7 +1068,7 @@
 <li>SQL submissions clear stale run identities and preserve stateful application ID callbacks. The runner skips empty statements, keeps source line numbers and preserves the original statement error if Spark shutdown also fails. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/323">#323</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/418">#418</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/334">#334</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/335">#335</a></li>
 <li>The Spark Operator migration assessor preserves sidecar volumes and executor images, reports conflicting properties and handles invalid YAML and enum values. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/344">#344</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/381">#381</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/399">#399</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/341">#341</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/342">#342</a></li>
 </ul>
-<h4 id="airflow-and-spark-connect">Airflow and Spark Connect<a class="headerlink" href="#airflow-and-spark-connect" title="Permanent link">&para;</a></h4>
+<h4 id="airflow-and-spark-connect_1">Airflow and Spark Connect<a class="headerlink" href="#airflow-and-spark-connect_1" title="Permanent link">&para;</a></h4>
 <ul>
 <li>Airflow leaves the driver in place when a synchronous status or log request times out. A confirmed startup timeout still triggers cleanup. Airflow rechecks task identity before stopping or deleting a driver and rejects invalid trigger events before cleanup. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/312">#312</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/419">#419</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/400">#400</a></li>
 <li>Synchronous tasks keep the final status observed by the waiter. Deferred waits count request timeouts toward the existing limit of five consecutive transient read failures. Cleanup tolerates a driver that has already disappeared. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/327">#327</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/411">#411</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/382">#382</a></li>
@@ -1037,7 +1097,7 @@
 <li>Updated locked Python dependencies and rebuilt the packaged console. Release automation retries image signature verification while registries catch up. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/310">#310</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/422">#422</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/423">#423</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/303">#303</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/289">#289</a></li>
 <li>CI checks each coverage profile before combining results and runs the Connect server tests against the installed wheel. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/412">#412</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/311">#311</a></li>
 </ul>
-<h3 id="contributors">Contributors<a class="headerlink" href="#contributors" title="Permanent link">&para;</a></h3>
+<h3 id="contributors_1">Contributors<a class="headerlink" href="#contributors_1" title="Permanent link">&para;</a></h3>
 <p>Thanks to <a href="https://github.com/hussein-awala">@hussein-awala</a> for the fixes and release work.</p>
 <p><a href="https://hussein.awala.fr/spark-on-k8s/0.13.1/">Read the 0.13.1 documentation</a> · <a href="https://github.com/hussein-awala/spark-on-k8s/compare/0.13.0...0.13.1">Full changelog</a></p>
 <h2 id="spark-on-k8s-0130">Spark On K8S 0.13.0<a class="headerlink" href="#spark-on-k8s-0130" title="Permanent link">&para;</a></h2>
@@ -1120,7 +1180,7 @@
 <li>New guides: when to use spark-on-k8s, migrating from the Spark Operator, ecosystem recipes (CronJob, batch schedulers, OpenLineage, S3 and MinIO), a single sign-on gateway with oauth2-proxy, an Airflow upgrade checklist for DAGs moving from 0.12, interface stability levels with 1.0 criteria, a security policy with private reporting, code owners, a maintainer ladder and an adopters list. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/235">#235</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/236">#236</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/238">#238</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/240">#240</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/251">#251</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/254">#254</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/273">#273</a></li>
 <li>The published API image is the image that passed the release checks, signed by digest with keyless cosign in both registries. Dependabot proposes dependency updates, a report-only scan checks lockfiles and the API image for known vulnerabilities, and CI resolves the Airflow extras against Airflow's constraints files. <a href="https://github.com/hussein-awala/spark-on-k8s/pull/241">#241</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/257">#257</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/268">#268</a>, <a href="https://github.com/hussein-awala/spark-on-k8s/pull/269">#269</a></li>
 </ul>
-<h3 id="contributors_1">Contributors<a class="headerlink" href="#contributors_1" title="Permanent link">&para;</a></h3>
+<h3 id="contributors_2">Contributors<a class="headerlink" href="#contributors_2" title="Permanent link">&para;</a></h3>
 <p>Thanks to <a href="https://github.com/rcosperec">@rcosperec</a> for the Helm chart release work in <a href="https://github.com/hussein-awala/spark-on-k8s/pull/143">#143</a>, <a href="https://github.com/parisni">@parisni</a> for the executor pod template implementation from <a href="https://github.com/hussein-awala/spark-on-k8s/pull/141">#141</a> continued in <a href="https://github.com/hussein-awala/spark-on-k8s/pull/175">#175</a>, and <a href="https://github.com/hussein-awala">@hussein-awala</a> for the remaining implementation and maintenance work.</p>
 <p><strong>Full changelog:</strong> <a href="https://github.com/hussein-awala/spark-on-k8s/compare/0.12.1...0.13.0">0.12.1...0.13.0</a></p>
 <h2 id="spark-on-k8s-0121">Spark On K8S 0.12.1<a class="headerlink" href="#spark-on-k8s-0121" title="Permanent link">&para;</a></h2>

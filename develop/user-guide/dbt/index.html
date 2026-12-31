@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="3dee8f3c718ee630eceb848c5ffe279350b9b7c3">
+    <meta name="documentation-source" content="cb7d655382942767af68969a8411121bccf97fc5">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/3dee8f3c718ee630eceb848c5ffe279350b9b7c3"><code>3dee8f3c718e</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/cb7d655382942767af68969a8411121bccf97fc5"><code>cb7d65538294</code></a>.
   
 
           </div>
@@ -1358,6 +1358,17 @@
   
     <nav class="md-nav" aria-label="Install">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#upgrading-from-011-to-012" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.1.1 to 0.1.2
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#upgrading-from-010-to-011" class="md-nav__link">
@@ -6045,6 +6056,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#upgrading-from-011-to-012" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.1.1 to 0.1.2
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#upgrading-from-010-to-011" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6258,11 +6280,28 @@ checks); local access also needs pod port-forward permission.
 <a href="#check-a-profile-before-running"><code>spark-on-k8s-dbt check</code></a> verifies these
 permissions without creating anything.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<p><code>dbt-spark-on-k8s</code> is published separately from <code>spark-on-k8s</code>. Adapter versions
-0.1.0 and 0.1.1 both require <code>spark-on-k8s[connect]&gt;=0.13.0,&lt;0.14</code>. Install the
-adapter in its own virtual environment, here with Python 3.12:</p>
+<p>The adapter and SDK ship separately. Choose a compatible pair.</p>
+<table>
+<thead>
+<tr>
+<th>dbt-spark-on-k8s</th>
+<th>Required spark-on-k8s SDK with the Connect extra</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.1.2</td>
+<td><code>&gt;=0.14.0,&lt;0.15</code></td>
+</tr>
+<tr>
+<td>0.1.0 and 0.1.1</td>
+<td><code>&gt;=0.13.0,&lt;0.14</code></td>
+</tr>
+</tbody>
+</table>
+<p>Install the adapter in its own virtual environment. This example uses Python 3.12.</p>
 <div class="highlight"><pre><span></span><code>uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.12<span class="w"> </span>.venv-dbt
-uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span>.venv-dbt/bin/python<span class="w"> </span>dbt-spark-on-k8s
+uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span>.venv-dbt/bin/python<span class="w"> </span><span class="s2">"dbt-spark-on-k8s==0.1.2"</span>
 uv<span class="w"> </span>pip<span class="w"> </span>check<span class="w"> </span>--python<span class="w"> </span>.venv-dbt/bin/python
 </code></pre></div>
 <p>The adapter is Experimental: any release, including a minor or patch one, may change
@@ -6279,6 +6318,18 @@ enabled; unusually large individual result fields can be rejected by those limit
 <p>The package accepts Python 3.11–3.13. Kubernetes execution is tested with Python
 3.12. The independent lockfile prevents dbt's dependencies from changing the
 normal SDK, API or Airflow environments.</p>
+<h3 id="upgrading-from-011-to-012">Upgrading from 0.1.1 to 0.1.2<a class="headerlink" href="#upgrading-from-011-to-012" title="Permanent link">&para;</a></h3>
+<p>Update any SDK pin in the adapter environment to 0.14.x. Keep adapter 0.1.1
+if you still need SDK 0.13.x. Existing profiles and recovery receipts work
+without conversion. Both transports still use Spark 4.3.0 in the Kubernetes tests.</p>
+<p>Before applying session settings or running SQL, each new Spark Connect session
+reads <code>spark.app.id</code> and compares it with the managed application's ID. This adds
+one request per session, including new sessions on a reused tunnel. If the ID
+cannot be read or differs, the connection fails before dbt submits a statement.</p>
+<p>Connect cleanup uses the remaining <code>compute.cleanup_timeout</code> budget to confirm
+that the driver and both Services are absent in the same poll. The wrapper also
+checks for owned executors and ConfigMaps. A timeout leaves cleanup unconfirmed.
+Keep the <a href="#receipts-failure-and-recovery">recovery receipt</a> for inspection.</p>
 <h3 id="upgrading-from-010-to-011">Upgrading from 0.1.0 to 0.1.1<a class="headerlink" href="#upgrading-from-010-to-011" title="Permanent link">&para;</a></h3>
 <p>Run <a href="#check-a-profile-before-running">the profile check</a> before starting a job.
 Version 0.1.1 rejects relative warehouse URIs such as <code>hdfs:warehouse</code>. For Thrift,
@@ -6861,7 +6912,7 @@ sizing values above are not exercised by these tests.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 22:26:39 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 12:00:44 UTC">December 31, 2026</span>
   </span>
 
     

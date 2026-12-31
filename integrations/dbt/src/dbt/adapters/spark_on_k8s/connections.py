@@ -56,8 +56,12 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
             else:
                 if endpoint.connect_profile is None:
                     raise DbtRuntimeError("The invocation did not provide a Spark Connect profile")
+                if not endpoint.expected_app_id:
+                    raise DbtRuntimeError("The invocation did not provide a Spark application ID")
                 handle = ConnectConnectionWrapper(
-                    endpoint.connect_profile, credentials.server_side_parameters
+                    endpoint.connect_profile,
+                    credentials.server_side_parameters,
+                    expected_app_id=endpoint.expected_app_id,
                 )
             # Publish atomically with cancel_open's scan: it either cancels this
             # OPEN handle, or this open observes the cancellation and discards it.

@@ -447,7 +447,8 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
     class ConnectSession:
         description = None
 
-        def __init__(self, profile, parameters):
+        def __init__(self, profile, parameters, *, expected_app_id):
+            assert expected_app_id == "dbt-app"
             self.rows = []
 
         def cursor(self):
@@ -479,7 +480,7 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
 
     def ensure_endpoint(owner, method, compute):
         owners.append(owner)
-        return Endpoint("localhost", 1234, Mock())
+        return Endpoint("localhost", 1234, Mock(), "dbt-app")
 
     def record_close(owner, **kwargs):
         closed.append(kwargs)

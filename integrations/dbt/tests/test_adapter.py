@@ -93,7 +93,7 @@ def test_plain_dbt_cannot_bypass_invocation_owner():
 def test_connect_open_is_lazy_and_captures_owner_before_worker_threads(monkeypatch):
     profile = credentials(method="connect")
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     wrapper = Mock()
     constructor = Mock(return_value=wrapper)
     monkeypatch.setattr("dbt.adapters.spark_on_k8s.connections.ConnectConnectionWrapper", constructor)
@@ -106,7 +106,9 @@ def test_connect_open_is_lazy_and_captures_owner_before_worker_threads(monkeypat
     assert connections.open(conn) is conn
     owner.ensure_endpoint.assert_called_once_with("connect", profile.compute)
     constructor.assert_called_once_with(
-        owner.ensure_endpoint.return_value.connect_profile, profile.server_side_parameters
+        owner.ensure_endpoint.return_value.connect_profile,
+        profile.server_side_parameters,
+        expected_app_id="dbt-app",
     )
     connections.set_thread_connection(conn)
     connections.cleanup_all()
@@ -145,7 +147,7 @@ def test_thrift_endpoint_does_not_mutate_shared_credentials(monkeypatch):
 
 def test_failed_open_sets_failure_state(monkeypatch):
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     monkeypatch.setattr(
         "dbt.adapters.spark_on_k8s.connections.ConnectConnectionWrapper",
         Mock(side_effect=ValueError("failed")),
@@ -244,7 +246,7 @@ def test_cancel_during_startup_prevents_opening_the_ready_endpoint(monkeypatch):
     owner = owner_mock()
     profile = credentials(method="connect")
     connections = manager(profile, owner)
-    endpoint = Endpoint("localhost", 1234, Mock())
+    endpoint = Endpoint("localhost", 1234, Mock(), "dbt-app")
 
     def ensure_endpoint(method, compute):
         connections.cancel_open()
@@ -263,12 +265,14 @@ def test_cancel_during_startup_prevents_opening_the_ready_endpoint(monkeypatch):
     later = connection(profile, "on-run-end")
     connections.open(later)
     assert later.state == ConnectionState.OPEN
-    constructor.assert_called_once_with(endpoint.connect_profile, profile.server_side_parameters)
+    constructor.assert_called_once_with(
+        endpoint.connect_profile, profile.server_side_parameters, expected_app_id="dbt-app"
+    )
 
 
 def test_interrupt_prevents_every_later_open_without_using_the_endpoint(monkeypatch):
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     profile = credentials(method="connect")
     connections = manager(profile, owner)
     constructor = Mock()
@@ -289,7 +293,7 @@ def test_interrupt_while_reusing_a_ready_endpoint_prevents_the_open(monkeypatch)
 
     def ensure_endpoint(method, compute):
         owner.cancelled = True
-        return Endpoint("localhost", 1234, Mock())
+        return Endpoint("localhost", 1234, Mock(), "dbt-app")
 
     owner.ensure_endpoint.side_effect = ensure_endpoint
     constructor = Mock()
@@ -301,12 +305,12 @@ def test_interrupt_while_reusing_a_ready_endpoint_prevents_the_open(monkeypatch)
 
 def test_cancel_while_the_session_opens_closes_it_unused(monkeypatch):
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     profile = credentials(method="connect")
     connections = manager(profile, owner)
     wrapper = Mock()
 
-    def opening_session(*args):
+    def opening_session(*args, **kwargs):
         # cancel_open scans while this connection is still INIT, so it cannot
         # cancel the handle itself; the open must not publish it afterwards.
         connections.cancel_open()
@@ -346,7 +350,8 @@ def test_fail_fast_still_runs_on_run_end_hooks(tmp_path, monkeypatch):
     class Session:
         description = None
 
-        def __init__(self, profile, parameters):
+        def __init__(self, profile, parameters, *, expected_app_id):
+            assert expected_app_id == "dbt-app"
             self.rows = []
 
         def cursor(self):
@@ -386,7 +391,7 @@ def test_fail_fast_still_runs_on_run_end_hooks(tmp_path, monkeypatch):
     )
     (tmp_path / "models" / "fail_me.sql").write_text("{{ config(materialized='view') }}\nselect 1 as id\n")
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     with invocation_scope(owner):
         result = dbtRunner().invoke(
             [
@@ -418,7 +423,7 @@ def run_clustered_models(tmp_path, monkeypatch, materialization, settings):
     from dbt.cli.main import dbtRunner
 
     owner = owner_mock()
-    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     session = Mock()
     session.cursor.return_value = session
     session.description = None
@@ -807,3 +812,43 @@ def test_registered_adapter_run_metadata_uses_explicit_package_name():
         "adapter_type": "spark_on_k8s",
         "table_format": "iceberg",
     }
+
+
+def test_connect_never_opens_without_a_recorded_app_id():
+    owner = owner_mock()
+    endpoint = Endpoint("localhost", 1234, Mock())
+    owner.ensure_endpoint.return_value = endpoint
+    profile = credentials(method="connect")
+    conn = connection(profile)
+    with pytest.raises(DbtRuntimeError, match="application ID"):
+        manager(profile, owner).open(conn)
+    endpoint.connect_profile.session.assert_not_called()
+    assert conn.state == ConnectionState.FAIL
+
+
+def test_reused_endpoint_verifies_each_session_before_applying_parameters(monkeypatch):
+    from pyspark.sql.connect.session import SparkSession
+    from spark_on_k8s.connect import ConnectError, ConnectProfile
+
+    first, replacement = Mock(), Mock()
+    first.conf.get.return_value = "dbt-app"
+    replacement.conf.get.return_value = "replacement"
+    create = Mock(side_effect=[first, replacement])
+    monkeypatch.setattr(SparkSession.Builder, "create", create)
+    owner = owner_mock()
+    endpoint = ConnectProfile(endpoint="sc://127.0.0.1:1234", tls=False)
+    owner.ensure_endpoint.return_value = Endpoint("127.0.0.1", 1234, endpoint, "dbt-app")
+    profile = credentials(method="connect")
+    connections = manager(profile, owner)
+    original = connections.open(connection(profile))
+    original.handle.close()
+    first.conf.get.assert_called_once_with("spark.app.id")
+    first.conf.set.assert_called()
+    later = connection(profile, "catalog")
+    with pytest.raises(ConnectError, match="expected Spark application"):
+        connections.open(later)
+    assert later.state == ConnectionState.FAIL and later.handle is None
+    replacement.conf.get.assert_called_once_with("spark.app.id")
+    replacement.conf.set.assert_not_called()
+    replacement.sql.assert_not_called()
+    replacement.stop.assert_called_once_with()

@@ -18,7 +18,8 @@ class Profile:
         self.rows = rows or [(1,), (2,), (3,)]
 
     @contextmanager
-    def session(self):
+    def session(self, *, expected_app_id):
+        assert expected_app_id == "dbt-app"
         data_type = SimpleNamespace(simpleString=lambda: "bigint")
         schema = SimpleNamespace(fields=[SimpleNamespace(name="id", dataType=data_type, nullable=False)])
         frame = SimpleNamespace(collect=Mock(return_value=self.rows), schema=schema)
@@ -32,7 +33,9 @@ class Profile:
 
 def test_parameters_use_native_bindings_preserving_types_and_not_interpolation():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile, {"spark.sql.ansi.enabled": "false"})
+    wrapper = ConnectConnectionWrapper(
+        profile, {"spark.sql.ansi.enabled": "false"}, expected_app_id="dbt-app"
+    )
     timestamp = datetime(2026, 1, 2, 3, 4, 5, 123456)
     values = [2**60 + 1, Decimal("1234567890123456.123456"), timestamp, "x'); DROP TABLE t;--", None]
     wrapper.execute("SELECT %s, %s, %s, %s, %s", values)
@@ -58,7 +61,7 @@ def test_placeholder_conversion_preserves_sql_literals_and_comments(sql, expecte
 @pytest.mark.parametrize("bindings", [[], [1, 2]])
 def test_wrong_binding_count_fails_before_sql_execution(bindings):
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     with pytest.raises(ValueError, match="parameter markers"):
         wrapper.execute("SELECT %s", bindings)
     profile.sessions[0].sql.assert_not_called()
@@ -72,7 +75,7 @@ def test_named_and_string_bindings_rejected(bindings):
 
 def test_fetch_methods_consume_rows_and_new_execution_resets_results():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     wrapper.execute("SELECT id FROM source")
     assert wrapper.fetchone() == (1,)
     assert wrapper.fetchmany(0) == []
@@ -90,12 +93,12 @@ def test_fetch_methods_consume_rows_and_new_execution_resets_results():
 @pytest.mark.parametrize("size", [-1, 1.5, True])
 def test_invalid_fetch_size(size):
     with pytest.raises(ValueError, match="non-negative integer"):
-        ConnectConnectionWrapper(Profile()).fetchmany(size)
+        ConnectConnectionWrapper(Profile(), expected_app_id="dbt-app").fetchmany(size)
 
 
 def test_query_failure_clears_previous_results_and_does_not_retry():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     wrapper.execute("SELECT id")
     profile.sessions[0].sql.side_effect = RuntimeError("SQL failed")
     with pytest.raises(RuntimeError, match="SQL failed"):
@@ -107,7 +110,7 @@ def test_query_failure_clears_previous_results_and_does_not_retry():
 
 def test_collect_failure_is_reported_before_execute_returns():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     profile.sessions[0].sql.return_value.collect.side_effect = RuntimeError("executor failed")
     with pytest.raises(RuntimeError, match="executor failed"):
         wrapper.execute("SELECT id")
@@ -117,8 +120,8 @@ def test_collect_failure_is_reported_before_execute_returns():
 def test_sessions_are_independent_and_close_is_idempotent(monkeypatch):
     monkeypatch.setenv("SPARK_REMOTE", "sc://unrelated-server:15002")
     profile = Profile()
-    first = ConnectConnectionWrapper(profile)
-    second = ConnectConnectionWrapper(profile)
+    first = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
+    second = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     first.cancel()
     profile.sessions[0].interruptAll.assert_called_once_with()
     profile.sessions[1].interruptAll.assert_not_called()
@@ -140,7 +143,7 @@ def test_cancel_during_binding_does_not_submit_sql(monkeypatch):
     from dbt.adapters.spark_on_k8s import connect_cursor
 
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
 
     def bind_then_cancel(sql, bindings):
         bound = bind_sql(sql, bindings)
@@ -155,7 +158,7 @@ def test_cancel_during_binding_does_not_submit_sql(monkeypatch):
 
 def test_cancel_during_sql_does_not_start_a_new_collect_operation():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     session = profile.sessions[0]
 
     def plan(sql):
@@ -174,7 +177,7 @@ def test_cancel_during_sql_does_not_start_a_new_collect_operation():
 
 def test_cancel_can_interrupt_an_executing_worker():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     executing, interrupted = Event(), Event()
 
     def collect():
@@ -215,7 +218,7 @@ def test_cancel_can_interrupt_an_executing_worker():
 
 def test_cancel_during_schema_lookup_discards_results():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     session = profile.sessions[0]
     original = session.sql.return_value
 
@@ -238,20 +241,20 @@ def test_failed_configuration_releases_the_new_session():
 
     class BrokenProfile:
         @contextmanager
-        def session(self):
+        def session(self, *, expected_app_id):
             try:
                 yield SimpleNamespace(conf=SimpleNamespace(set=Mock(side_effect=ValueError("static config"))))
             finally:
                 released.append(True)
 
     with pytest.raises(ValueError, match="static config"):
-        ConnectConnectionWrapper(BrokenProfile(), {"spark.static.setting": "bad"})
+        ConnectConnectionWrapper(BrokenProfile(), {"spark.static.setting": "bad"}, expected_app_id="dbt-app")
     assert released == [True]
 
 
 def test_cancelled_connect_session_cannot_submit_another_statement():
     profile = Profile()
-    wrapper = ConnectConnectionWrapper(profile)
+    wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     wrapper.cancel()
     with pytest.raises(RuntimeError, match="connection was cancelled"):
         wrapper.execute("INSERT INTO t VALUES (1)")

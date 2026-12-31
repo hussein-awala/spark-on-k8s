@@ -113,6 +113,7 @@ def ready_owner(tmp_path, method):
     config = SimpleNamespace(kube_config_file="/explicit/kubeconfig", kube_context="explicit-context")
     owner.forward = PortForward(config, "owned", "owned-driver", 10000)
     owner.endpoint = Endpoint("127.0.0.1", owner.forward.start(timeout=3))
+    owner.handle = SimpleNamespace(run=SimpleNamespace(app_id="owned"))
     owner.forward.process.terminate()
     owner.forward.process.wait(timeout=3)
     owner._wait_running = Mock()
@@ -141,6 +142,7 @@ def test_ready_endpoint_reopens_an_exited_tunnel_after_reverifying_the_server(tm
             assert owner._wait_thrift.call_args.args[:2] == ("127.0.0.1", 41003)
             assert endpoint.connect_profile is None
         else:
+            assert endpoint.expected_app_id == "owned"
             ready = owner.sdk.wait_connect_server_ready.call_args.kwargs
             assert ready["profile"].endpoint == endpoint.connect_profile.endpoint == "sc://127.0.0.1:41003"
         # A live tunnel is reused without new verification.

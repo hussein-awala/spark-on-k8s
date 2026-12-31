@@ -403,7 +403,7 @@ wheels = [
 
 [[package]]
 name = "dbt-spark-on-k8s"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "." }
 dependencies = [
     { name = "dbt-core" },
@@ -425,7 +425,7 @@ requires-dist = [
     { name = "dbt-spark", specifier = "==1.11.0" },
     { name = "pyhive", extras = ["hive-pure-sasl"], specifier = "==0.7.0" },
     { name = "pyspark-client", specifier = "==4.3.0" },
-    { name = "spark-on-k8s", extras = ["connect"], specifier = ">=0.13.0,<0.14" },
+    { name = "spark-on-k8s", extras = ["connect"], specifier = ">=0.14.0,<0.15" },
     { name = "thrift", specifier = ">=0.25.0,<0.26" },
 ]
 
@@ -1720,16 +1720,16 @@ wheels = [
 
 [[package]]
 name = "spark-on-k8s"
-version = "0.13.0"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "kubernetes" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/25/d4/ea95f9c770b2060c3573cd15843f88b4f12ba81a49b4472457d65afc1c5c/spark_on_k8s-0.13.0.tar.gz", hash = "sha256:3dcaf02abb7a737f52ceba3eed589cdc401a1cd14baccc4665813f948f492217", size = 364439, upload-time = "2026-11-11T22:22:08.704Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/d8/abf8c10f7d21f7a0896866caa9f12b79e36623108595fed26ee8378e038c/spark_on_k8s-0.14.0.tar.gz", hash = "sha256:ca6cf72fefe3c24f690ac838bb9e10ea6bd22e00bc061bbc0bd0f683d3165960", size = 505284, upload-time = "2026-12-31T10:20:39.539Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ed/c8/5598a11a6255087d97a0a8e1bfeb6eef1d3257903b5f9abed698cf719856/spark_on_k8s-0.13.0-py3-none-any.whl", hash = "sha256:25fcbc002a3045ad50740084cd66ee45f3b66541b1dd73bb75444ba4c1c4638f", size = 328475, upload-time = "2026-11-11T22:22:07.124Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/bd/1138dbb30081e69a073bee793b4f8d311b0ae6a1012494ee26437c54c000/spark_on_k8s-0.14.0-py3-none-any.whl", hash = "sha256:b6e6c657c62ab0750b1737ebde53638b48123a6e5b1ad9b6d6116caed1d69c76", size = 403751, upload-time = "2026-12-31T10:20:37.857Z" },
 ]
 
 [package.optional-dependencies]

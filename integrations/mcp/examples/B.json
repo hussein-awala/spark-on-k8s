@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "operation": "run_inspect",
+  "error": null,
+  "captured_at": null,
+  "driver_phase": "Running",
+  "output_verification": "unknown",
+  "coverage": {
+    "pods": 2,
+    "events": 0,
+    "incomplete": false,
+    "gaps": []
+  },
+  "findings": [
+    {
+      "code": "oom_killed",
+      "severity": "error",
+      "pod_role": "executor",
+      "container_class": "main",
+      "attempt": "current",
+      "count": 1
+    }
+  ],
+  "next_checks": [
+    "check_memory"
+  ]
+}

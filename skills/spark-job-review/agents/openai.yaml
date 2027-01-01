@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Job Review"
+  short_description: "Check Spark job budgets and migration readiness"
+  default_prompt: "Use $spark-job-review to assess these Spark job changes and explain which profiles fit the proposed budget."

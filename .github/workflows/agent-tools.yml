@@ -1,0 +1,65 @@
+name: Experimental agent tools
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "integrations/mcp/**"
+      - "skills/**"
+      - "spark_on_k8s/**/*.py"
+      - "pyproject.toml"
+      - "docs/user-guide/agents.md"
+      - ".github/workflows/agent-tools.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/mcp/**"
+      - "skills/**"
+      - "spark_on_k8s/**/*.py"
+      - "pyproject.toml"
+      - "docs/user-guide/agents.md"
+      - ".github/workflows/agent-tools.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-tools-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    name: Agent tools / Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv-mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: "integrations/mcp/uv.lock"
+      - name: Check standalone wheel without Kubernetes or Spark
+        run: |
+          uv sync --project integrations/mcp --python "${{ matrix.python }}" --locked --no-editable
+          .venv-mcp/bin/python -I -c 'from importlib.util import find_spec; assert find_spec("kubernetes") is None'
+          .venv-mcp/bin/spark-on-k8s-mcp --preview --report integrations/mcp/examples/A.json
+      - name: Test released CLI and redacted summary with the MCP client
+        run: |
+          uv sync --project integrations/mcp --locked --no-editable --group test
+          uv pip check --python .venv-mcp/bin/python
+          .venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
+      - name: Replay against the checkout wheel including any new inspection API
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheels"
+          uv pip install --python .venv-mcp/bin/python --reinstall --no-deps "$RUNNER_TEMP"/wheels/*.whl
+          uv pip check --python .venv-mcp/bin/python
+          .venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests

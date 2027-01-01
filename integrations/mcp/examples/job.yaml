@@ -1,0 +1,21 @@
+apiVersion: spark-on-k8s/v1
+kind: SparkJob
+metadata:
+  name: manifest-audit
+spec:
+  image: registry.example.invalid/data/audit:demo
+  app_path: local:///opt/jobs/manifest_audit.py
+  namespace: demo
+  service_account: spark
+  max_runtime: 600
+  executor_instances:
+    initial: 2
+  executor_resources:
+    cpu: 1
+    memory: 1024
+    memory_overhead: 512
+profiles:
+  more-overhead:
+    spec:
+      executor_resources:
+        memory_overhead: 1024

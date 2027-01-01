@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "operation": "run_inspect",
+  "error": null,
+  "captured_at": null,
+  "driver_phase": "Succeeded",
+  "output_verification": "unknown",
+  "coverage": {
+    "pods": 1,
+    "events": 0,
+    "incomplete": false,
+    "gaps": []
+  },
+  "findings": [],
+  "next_checks": []
+}

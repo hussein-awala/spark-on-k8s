@@ -1,0 +1,26 @@
+[project]
+name = "spark-on-k8s-mcp"
+version = "0.1.0.dev0"
+description = "Read-only local MCP tools for saved Spark on Kubernetes incident reports and capacity plans"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "mcp>=2.4.1,<3",
+    "pydantic>=2.12,<3",
+]
+
+[project.scripts]
+spark-on-k8s-mcp = "spark_on_k8s_mcp.server:main"
+
+[dependency-groups]
+test = [
+    # Test the released CLI and then install the checkout wheel in its place.
+    "spark-on-k8s==0.14.0",
+    "pytest>=9.2,<10",
+]
+
+[build-system]
+requires = ["uv_build==0.13.7"]
+build-backend = "uv_build"

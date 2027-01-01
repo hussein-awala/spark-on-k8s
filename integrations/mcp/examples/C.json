@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "operation": "run_inspect",
+  "error": null,
+  "captured_at": null,
+  "driver_phase": "Pending",
+  "output_verification": "unknown",
+  "coverage": {
+    "pods": 1,
+    "events": 0,
+    "incomplete": true,
+    "gaps": [
+      "events_denied"
+    ]
+  },
+  "findings": [
+    {
+      "code": "collection_incomplete",
+      "severity": "warning",
+      "pod_role": "unknown",
+      "container_class": "unknown",
+      "attempt": "unknown",
+      "count": 1
+    },
+    {
+      "code": "image_pull_failed",
+      "severity": "error",
+      "pod_role": "driver",
+      "container_class": "main",
+      "attempt": "current",
+      "count": 1
+    }
+  ],
+  "next_checks": [
+    "check_coverage",
+    "verify_image_access"
+  ]
+}

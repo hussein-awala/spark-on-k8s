@@ -18,6 +18,10 @@ class SparkAppStatus(StrEnum):
     Unknown = "Unknown"
 
 
+class DriverIdentityMismatch(ValueError):
+    """The pod no longer matches the original Spark driver."""
+
+
 class SparkAppTargetError(ValueError):
     """The selected driver cannot be acted on. No mutation was attempted."""
 

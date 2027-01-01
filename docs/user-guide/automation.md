@@ -317,6 +317,10 @@ messages. Keep it separate from the machine-readable result.
 spark-on-k8s run logs run.json --output json > log-result.json 2> driver.log
 ```
 
+To share a smaller report with an agent, use the experimental
+[`run inspect`](run-inspection.md) command. Its separate JSON format omits
+run identifiers and free text, including on runtime errors.
+
 ## Link a receipt to the console
 
 Generate a read-only link locally. Supply the deployment base URL including

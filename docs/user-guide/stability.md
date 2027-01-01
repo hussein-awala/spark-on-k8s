@@ -55,6 +55,7 @@ release that knows it.
 | Job files | Stable | `apiVersion: spark-on-k8s/v1`, `kind: SparkJob`; [job files](jobs.md) |
 | Offline plan documents | Stable envelope | `schema_version: 1`, run identity and `capacity` summary; the embedded resources are Internal |
 | Diagnostic and `doctor` reports | Stable | `schema_version: 1` and finding `code` values; [diagnostics](diagnostics.md) |
+| `run inspect`, `inspect_run`, `inspect_driver` and `Diagnosis.incident_report` | Experimental | [Incident reports](run-inspection.md) have a separate contract from diagnostic reports |
 | Spark Connect profile files | Stable | [Named connection profiles](spark_connect.md#named-connection-profiles) |
 | Documented `SPARK_ON_K8S_*` environment variables | Stable | The guide that documents each variable |
 

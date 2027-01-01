@@ -18,6 +18,7 @@ from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import RunHandle
 
 REQUEST_TIMEOUT = (5, 20)
+JAVA_FIXTURE = "local:///opt/spark/fixtures/integration.jar"
 
 
 def read_logs(api, namespace, pod_name, **kwargs):
@@ -107,8 +108,8 @@ def cli_environment(args):
 def verify_failed_run_cli(args, receipt, run, tail):
     """Observe a failed driver from a new installed process using only its saved identity."""
     command = [str(Path(sys.executable).with_name("spark-on-k8s")), "run"]
-    for action in ("status", "wait", "logs", "diagnose"):
-        flags = ["--tail-lines", "5"] if action == "logs" else []
+    for action in ("status", "wait", "logs", "diagnose", "inspect"):
+        flags = {"logs": ["--tail-lines", "5"], "inspect": ["--omit-time"]}.get(action, [])
         completed = subprocess.run(
             [*command, action, str(receipt), *flags, "--output", "json"],
             env=cli_environment(args),
@@ -118,8 +119,31 @@ def verify_failed_run_cli(args, receipt, run, tail):
         )
         assert completed.returncode == (3 if action == "wait" else 0), (action, completed.stdout)
         document = json.loads(completed.stdout)
-        assert document["run"] == run.to_dict() and document["error"] is None
-        if action in ("status", "wait"):
+        assert document["error"] is None
+        if action != "inspect":
+            assert document["run"] == run.to_dict()
+        if action == "inspect":
+            assert document["schema_version"] == 1 and document["operation"] == "run_inspect"
+            assert document["driver_phase"] == "Failed" and document["output_verification"] == "unknown"
+            assert document["captured_at"] is None and not document["coverage"]["incomplete"]
+            assert "inspect_termination" in document["next_checks"]
+            assert any(
+                item["code"] == "container_failed"
+                and item["pod_role"] == "driver"
+                and item["container_class"] == "main"
+                and item["attempt"] == "current"
+                for item in document["findings"]
+            ), document
+            for value in (
+                run.namespace,
+                run.app_id,
+                run.driver_pod,
+                run.driver_uid,
+                "UNRESOLVED_COLUMN",
+                "missing_column",
+            ):
+                assert value not in completed.stdout and value not in completed.stderr
+        elif action in ("status", "wait"):
             assert document["status"] == "Failed"
         elif action == "logs":
             assert tail.strip() in completed.stderr and tail.strip() not in completed.stdout
@@ -150,7 +174,7 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         options["sql"] = ";\n".join(queries) + ";"
     elif scenario == "java":
         options.update(
-            app_path="local:///opt/spark/work-dir/integration.jar",
+            app_path=JAVA_FIXTURE,
             class_name="IntegrationJob",
             app_arguments=[args.spark_version],
         )
@@ -204,7 +228,13 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
     pod = api.read_namespaced_pod(pod_name, namespace, _request_timeout=REQUEST_TIMEOUT)
     assert pod.metadata.uid == run.driver_uid
     assert observer.run_status(saved).value == outcome.value == pod.status.phase
-    for observe in (observer.run_status, observer.wait_run, observer.run_logs, observer.diagnose_run):
+    for observe in (
+        observer.run_status,
+        observer.wait_run,
+        observer.run_logs,
+        observer.diagnose_run,
+        observer.inspect_run,
+    ):
         try:
             observe(replace(saved, driver_uid="stale-receipt-uid"))
         except ValueError:
@@ -348,6 +378,13 @@ def run_pending_case(api, submitter, args, namespace):
     )
     report = submitter.diagnose_app(namespace=namespace, pod_name=pod_name)
     assert any(item.code in {"unschedulable", "cause_unknown"} for item in report.findings)
+    incident = submitter.inspect_run(run)
+    assert incident["driver_phase"] == "Pending" and incident["output_verification"] == "unknown"
+    assert any(
+        item["code"] in {"unschedulable", "cause_unknown"} and item["pod_role"] == "driver"
+        for item in incident["findings"]
+    ), incident
+    (args.artifacts / "pending-inspection.json").write_text(json.dumps(incident, indent=2))
     dump_diagnostics(api, namespace, args.artifacts / "pending")
     submitter.cancel_run(run)
     await_cleanup(api, namespace, pod_name, run.app_id, {run.driver_uid})
@@ -493,6 +530,82 @@ def run_deadline_case(api, submitter, args, namespace):
     }
 
 
+def run_native_case(api, submitter, args, namespace):
+    """Inspect an Apache Spark cluster-mode driver without a project receipt or custom labels."""
+    driver_name = "native-driver"
+    launcher_name = "native-submitter"
+    properties = {
+        "spark.kubernetes.namespace": namespace,
+        "spark.kubernetes.authenticate.driver.serviceAccountName": "spark",
+        "spark.kubernetes.driver.pod.name": driver_name,
+        "spark.kubernetes.container.image": args.image,
+        "spark.kubernetes.container.image.pullPolicy": "Never",
+        "spark.kubernetes.executor.deleteOnTermination": "false",
+        "spark.kubernetes.executor.request.cores": "0.5",
+        "spark.executor.instances": "1",
+        "spark.ui.enabled": "false",
+    }
+    launcher = k8s.V1Container(
+        name="submitter",
+        image=args.image,
+        image_pull_policy="Never",
+        command=["/opt/spark/bin/spark-submit"],
+        args=[
+            "--master",
+            "k8s://https://kubernetes.default.svc:443",
+            "--deploy-mode",
+            "cluster",
+            "--name",
+            "compat-native",
+            *(arg for key, value in properties.items() for arg in ("--conf", f"{key}={value}")),
+            "--class",
+            "IntegrationJob",
+            JAVA_FIXTURE,
+            args.spark_version,
+        ],
+    )
+    # Reuse the same isolated service account and let the existing namespace finalizer remove both pods.
+    api.create_namespaced_pod(
+        namespace,
+        k8s.V1Pod(
+            metadata=k8s.V1ObjectMeta(name=launcher_name),
+            spec=k8s.V1PodSpec(
+                service_account_name="spark",
+                restart_policy="Never",
+                active_deadline_seconds=args.timeout,
+                containers=[launcher],
+            ),
+        ),
+        _request_timeout=REQUEST_TIMEOUT,
+    )
+    completed = await_completion(api, namespace, launcher_name, args.timeout)
+    assert completed.status.phase == "Succeeded", "Native spark-submit failed"
+    driver = api.read_namespaced_pod(driver_name, namespace, _request_timeout=REQUEST_TIMEOUT)
+    assert driver.status.phase == "Succeeded" and driver.metadata.labels["spark-role"] == "driver"
+    selector = driver.metadata.labels["spark-app-selector"]
+    assert selector and "spark-app-id" not in driver.metadata.labels
+    uid = driver.metadata.uid
+    executors = owned_executors(api, namespace, uid)
+    assert executors and f"SPARK_ON_K8S_JAVA_OK {args.spark_version}" in read_logs(
+        api, namespace, driver_name
+    )
+    try:
+        submitter.inspect_driver(
+            namespace=namespace, pod_name=driver_name, expected_uid=completed.metadata.uid
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Native driver inspection accepted the launcher's UID")
+    incident = submitter.inspect_driver(namespace=namespace, pod_name=driver_name, expected_uid=uid)
+    assert incident["driver_phase"] == "Succeeded" and incident["output_verification"] == "unknown"
+    assert not incident["coverage"]["incomplete"] and incident["coverage"]["pods"] == 1 + len(executors)
+    document = json.dumps(incident, indent=2)
+    assert all(value not in document for value in (namespace, driver_name, selector, uid))
+    (args.artifacts / "native-inspection.json").write_text(document)
+    return {"scenario": "native-inspection", "phase": driver.status.phase, "executors": len(executors)}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run real Spark submissions on a disposable kind cluster")
     parser.add_argument("--kubeconfig", required=True)
@@ -540,15 +653,10 @@ def main():
                 "rejected-driver": run_rejected_case,
                 "deadline-exceeded": run_deadline_case,
             }
-            for scenario in (
-                "python",
-                "sql",
-                "sql-failure",
-                "java",
-                "pending-timeout",
-                "rejected-driver",
-                "deadline-exceeded",
-            ):
+            # Keep the additional native submission in one matrix lane. Receipt checks run on every version.
+            if args.spark_version.startswith("4.3."):
+                special_cases["native-inspection"] = run_native_case
+            for scenario in ("python", "sql", "sql-failure", "java", *special_cases):
                 try:
                     result = (
                         special_cases[scenario](api, submitter, args, namespace)

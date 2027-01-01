@@ -583,8 +583,8 @@ def test_failed_inventory_keeps_executor_identity_for_recovery(
         namespace_uid=namespace.metadata.uid,
         cluster={"in_cluster": True, "kube_config_file": None, "kube_context": None},
         server=server,
-        cleanup_timeout=0.1,
-        poll_interval=0.01,
+        cleanup_timeout=2,
+        poll_interval=1,
     )
     late = k8s.V1Pod(
         metadata=k8s.V1ObjectMeta(
@@ -621,6 +621,18 @@ def test_failed_inventory_keeps_executor_identity_for_recovery(
 
     for kind in objects:
         getattr(api, f"list_namespaced_{kind}").side_effect = partial(inventory, kind=kind)
+
+    # Only polling the retained ConfigMap should consume the cleanup budget.
+    # Connect uses the owner clock and Thrift uses the SDK's WaitDeadline.
+    clock = MagicMock()
+    clock.monotonic.return_value = 0
+
+    def advance(seconds):
+        clock.monotonic.return_value += seconds
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr("spark_on_k8s_dbt.lifecycle.time", clock)
+    monkeypatch.setattr("spark_on_k8s.utils.run.time", clock)
     with pytest.raises(RuntimeError, match="cleanup failed") as caught:
         owner.close(dbt_exit_code=1)
     failure = caught.value.__cause__
@@ -650,6 +662,9 @@ def test_failed_inventory_keeps_executor_identity_for_recovery(
     with pytest.raises(RuntimeError, match="cleanup failed"):
         recovered.close()
     assert recovered.state["stage"] == "cleanup_failed"
+    identity = recovered.state if method == "connect" else recovered.state["server"]
+    assert "map-uid" in identity["owned_uids"]
+    assert clock.monotonic() == recovered.state["cleanup_timeout"]
     objects["config_map"].clear()
     retry = InvocationOwner.recover(owner.receipt)
     retry.close()

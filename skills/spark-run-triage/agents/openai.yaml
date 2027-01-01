@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Run Triage"
+  short_description: "Explain saved Spark on Kubernetes incident evidence"
+  default_prompt: "Use $spark-run-triage to explain this saved report and identify the next check before a retry."

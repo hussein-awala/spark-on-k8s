@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "operation": "run_inspect",
+  "error": null,
+  "captured_at": null,
+  "driver_phase": "Failed",
+  "output_verification": "unknown",
+  "coverage": {
+    "pods": 2,
+    "events": 0,
+    "incomplete": false,
+    "gaps": []
+  },
+  "findings": [
+    {
+      "code": "container_failed",
+      "severity": "error",
+      "pod_role": "executor",
+      "container_class": "main",
+      "attempt": "current",
+      "count": 1
+    },
+    {
+      "code": "oom_killed",
+      "severity": "error",
+      "pod_role": "driver",
+      "container_class": "main",
+      "attempt": "current",
+      "count": 1
+    }
+  ],
+  "next_checks": [
+    "check_memory",
+    "inspect_termination"
+  ]
+}

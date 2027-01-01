@@ -118,6 +118,7 @@ nav:
           - ETL, lakehouse and retrieval starters: user-guide/starters.md
       - Integrate and automate:
           - CLI automation and recovery: user-guide/automation.md
+          - Review evidence with an agent: user-guide/agents.md
           - Ecosystem recipes: user-guide/recipes.md
           - Spark Connect: user-guide/spark_connect.md
           - Connect server setup: user-guide/spark_connect_server.md

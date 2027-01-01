@@ -64,6 +64,22 @@ updates:
       dbt-uv-lock:
         update-types: [minor, patch]
 
+  # Separate distribution with its own lockfile; its exact pins stay deliberate.
+  - package-ecosystem: uv
+    directory: /integrations/mcp
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    versioning-strategy: lockfile-only
+    allow:
+      - dependency-type: all
+    open-pull-requests-limit: 3
+    labels: []
+    groups:
+      mcp-uv-lock:
+        update-types: [minor, patch]
+
   # React updates change the bundled console assets; see docs/development.md.
   - package-ecosystem: npm
     directory: /frontend

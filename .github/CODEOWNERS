@@ -74,6 +74,11 @@
 /examples/helm/                         @hussein-awala
 /docs/user-guide/chart-deployments.md   @hussein-awala
 
+# Offline agent skills and optional MCP adapter.
+/skills/                                @hussein-awala
+/integrations/mcp/                      @hussein-awala
+/docs/user-guide/agents.md              @hussein-awala
+
 # Experimental dbt adapter (separate distribution).
 /integrations/dbt/                      @hussein-awala
 /tests/integration/dbt/                 @hussein-awala

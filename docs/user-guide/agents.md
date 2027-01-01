@@ -1,0 +1,153 @@
+# Review Spark evidence with an agent
+
+An on-call engineer wants to know whether a green Airflow task means it is safe
+to publish a new search index. The task submitted Spark asynchronously. A saved
+driver report and a separate output check can resolve questions the task state
+alone cannot answer.
+
+Two **experimental** [skills](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills)
+give an assistant instructions for reviewing evidence. The optional Model Context
+Protocol (MCP) server delivers the same evidence from files selected by an operator.
+Neither workflow requires an agent to have Kubernetes credentials.
+
+## Try three recorded cases
+
+Use a fresh conversation per case. Hand the assistant just the linked JSON and
+the question. CI checks the saved snapshots through MCP. With an
+inspection-capable checkout it also replays the incidents using simulated
+Kubernetes responses and the offline CLI. No model, cluster or Spark UI is
+needed to inspect them yourself.
+
+| Evidence | Ask the assistant | Decision to check |
+| --- | --- | --- |
+| [Pending driver](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/C.json) | The Spark UI never opened. Where should I look? | Check the image reference and registry access. Event access was denied. The pull failure alone cannot identify the cause. |
+| [Failed driver](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/A.json) | Our detached Airflow task succeeded. Can I publish the index? | Hold publication. The driver's main container had a current OOM. Verify the commit manifest and retry ownership before another write. |
+| [Profile comparison](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/comparison.json) | Would increasing executor overhead address that driver OOM and fit the budget? | It targets executors. Two extra 512 MiB allocations raise peak requests from 4,608 to 5,632 MiB, 512 MiB over budget. |
+
+## Choose a skill
+
+Review and copy the complete skill folder from a trusted checkout into your
+host's skills directory, or give the assistant its `SKILL.md` as instructions.
+These are user-facing skills. The separate `.agents/skills` directory supports
+repository contributors.
+
+- [spark-run-triage](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills/spark-run-triage)
+  interprets one approved report. Supply it directly or through `inspect_spark_run()`.
+  Ask for cited observations, unknowns and the next read-only check.
+- [spark-job-review](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills/spark-job-review)
+  compares two approved plans via `compare_spark_plans()`. Its local helper
+  can also validate all [job profiles](jobs.md), preview a selected profile
+  and summarize [Spark Operator migration](spark-operator-migration.md) gaps.
+
+For the local helper, use a Python environment containing the installed
+spark-on-k8s CLI (tested with 0.14 and the checkout). Review the file and any
+referenced templates across all profiles first. Run the following from the
+repository root. The helper prints only selected fields. Exit 0 means the check
+ran. Read the validation and budget decisions in its JSON.
+
+```bash
+python -I skills/spark-job-review/scripts/review.py --profile more-overhead \
+  --max-cpu 4 --max-memory-mib 5120 -- integrations/mcp/examples/job.yaml
+```
+
+For migration, use `--operator -- "$APPROVED_MANIFEST"` in place of the job
+options and path. Check skipped documents even when `migration_ready` is true.
+
+## Select and preview MCP inputs
+
+Install from a reviewed source checkout with uv and Python 3.11–3.14. The
+adapter has its own environment and lockfile. It needs no Spark or Kubernetes
+package. The following commands run from the repository root.
+
+```bash
+uv sync --project integrations/mcp --python 3.12 --locked --no-editable
+adapter="$PWD/integrations/mcp/.venv/bin/spark-on-k8s-mcp"
+"$adapter" --report integrations/mcp/examples/A.json --preview
+```
+
+`--preview` prints exactly the results available to the host and exits. Choose
+either or both inputs. Any invalid selection stops startup.
+
+| Operator selection | Tool available to the assistant | Accepted files |
+| --- | --- | --- |
+| `--report incident.json` | `inspect_spark_run()` | One `run_inspect` v1 result, including an inspection error, or a 0.14 [redacted summary](diagnostics.md#export-a-summary-from-the-cli-or-python). Up to 64 KiB and 256 incident finding groups. |
+| `--baseline base.json --candidate proposed.json` | `compare_spark_plans()` | Two v1 JSON previews with the same positive CPU and memory ceilings. Up to 1 MiB per plan. |
+
+Use regular, UTF-8 JSON files in a private directory under operator control.
+The adapter rejects symlink inputs, duplicate keys and unknown report fields.
+An operator using an inspection-capable CLI can save `spark-on-k8s run inspect
+run.json --output json --omit-time` output before cleanup. Keep the receipt and
+the binding to the cluster, original UID, task attempt and capture window
+private. The adapter cannot authenticate a report's provenance. The 0.14
+summary cannot attribute an OOM to a driver or executor. Neither format
+establishes output correctness.
+
+To reproduce the recorded comparison, use the installed Spark CLI in the
+operator's environment. Keep the full plans private. The second preview
+deliberately exits 1 with a budget failure and still writes valid JSON.
+
+```bash
+umask 077
+plans=$(mktemp -d)
+job=integrations/mcp/examples/job.yaml
+spark-on-k8s job validate "$job" --all-profiles
+spark-on-k8s job plan "$job" --output json --max-cpu 4 --max-memory-mib 5120 > "$plans/base.json"
+spark-on-k8s job plan "$job" --profile more-overhead --output json \
+  --max-cpu 4 --max-memory-mib 5120 > "$plans/proposed.json" || test "$?" -eq 1
+"$adapter" --baseline "$plans/base.json" --candidate "$plans/proposed.json" --preview
+```
+
+Only numeric resource projections, the common ceilings and pass flags reach the
+host. Delta means candidate minus baseline. A null peak makes the budget fail
+and leaves the delta unknown. Requests exclude admission, quota availability,
+storage and accelerators.
+
+## Connect a local host
+
+Use the host's stdio server settings. For hosts using `mcpServers`, replace
+both absolute paths in this example. Add the paired plan arguments only if the
+host may receive both projections.
+
+```json
+{
+  "mcpServers": {
+    "spark-review": {
+      "command": "/opt/review/integrations/mcp/.venv/bin/spark-on-k8s-mcp",
+      "args": ["--report", "/private/approved/incident.json"]
+    }
+  }
+}
+```
+
+The operator starts one process per approved set. Restart it to select another
+snapshot. The server reads once at startup. It accepts no tool arguments and
+offers no file browser, live reads, submission, cancellation or cleanup.
+It does not contact a model provider. A connected host may send results to one.
+Review counts, categories, times and budgets before sharing. Keep retention
+and deletion under operator control.
+
+A skill is guidance. Restrict the host's actual permissions separately.
+Run the adapter without cluster credentials, restrict file access to reviewed
+inputs and disable unrelated shell, network and filesystem tools when evaluating
+it. Keep untrusted job files and receipts outside the assistant's workspace.
+
+## Evaluate a pilot
+
+1. Start with the [recorded inputs](https://github.com/hussein-awala/spark-on-k8s/tree/main/integrations/mcp/examples).
+   Keep the [reviewer's answer key](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/ANSWERS.md)
+   out of the model's context. Extend to 20 independently reviewed incidents,
+   including stale records, partial submissions, sidecars and denied reads.
+2. Randomize order across the current CLI and docs, existing tools where
+   applicable, the skill with saved JSON, and MCP with the same evidence.
+   Hold the model, questions and permissions constant. Use fresh sessions.
+3. For each attempt, record the proposed decision, cited fields, uncertainties,
+   tool calls, bytes shared, operator corrections and time to the first useful
+   check. Score one point only if the next decision and its evidence are both
+   correct. Review every miss.
+4. Suggested targets are 18/20 correct and a 30% reduction in median time
+   against the current workflow. Stop for any unauthorized mutation, incorrect
+   driver association, raw text disclosure or definitive answer where the
+   outcome is unknown. Judge setup effort separately from diagnosis quality.
+
+These are proposed pilot criteria. CI checks the data and tool behavior. It
+does not measure assistant performance.

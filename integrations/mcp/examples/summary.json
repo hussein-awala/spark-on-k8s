@@ -1,0 +1,12 @@
+{
+  "incomplete": false,
+  "inspected_pods": 2,
+  "inspected_events": 0,
+  "findings": [
+    {
+      "code": "oom_killed",
+      "severity": "error",
+      "count": 1
+    }
+  ]
+}

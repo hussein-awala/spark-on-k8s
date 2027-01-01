@@ -326,6 +326,29 @@ Record workflow URL, tested commit, scenario results and any omitted environment
 in PR/release validation. A failed or unexecuted scenario is not coverage.
 
 
+## Experimental agent tools
+
+The [agent guide](user-guide/agents.md) covers user-facing skills under
+`skills/` and the separate stdio adapter in `integrations/mcp/`. The
+**Experimental agent tools** workflow checks Python 3.11 and 3.14 without
+a model or cluster. The tests launch actual MCP clients, call the installed
+CLI, and simulate Kubernetes responses. Run them first against the locked
+0.14 release and then against a wheel from this checkout.
+
+```bash
+UV_PROJECT_ENVIRONMENT="$PWD/.venv-mcp" uv sync \
+  --project integrations/mcp --locked --python 3.12 --group test --no-editable
+.venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
+uv build --wheel --out-dir dist/agent-check
+uv pip install --python .venv-mcp/bin/python --no-deps --reinstall dist/agent-check/*.whl
+uv pip check --python .venv-mcp/bin/python
+.venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
+```
+
+The incident CLI replay test requires `inspect_run` and skips older SDKs. Review
+fixture changes against the independent inputs in `test_cases.py` and the
+answer key in `integrations/mcp/examples/ANSWERS.md`.
+
 ## Experimental dbt integration
 
 `integrations/dbt/` is a separate Python distribution with its own lockfile. Its
@@ -359,7 +382,7 @@ release only after it is seven days old:
 | Ecosystem | Files | Policy |
 | --- | --- | --- |
 | GitHub Actions | `.github/workflows/` | Keeps full-SHA pins and their version comments; groups minor/patch updates |
-| uv | `uv.lock`, `integrations/dbt/uv.lock` | Lockfile-only: refreshes locked and transitive versions within the declared ranges and pins; groups minor/patch updates. Excludes the Airflow core distributions and `pyspark-client`, whose versions workflows pin and assert |
+| uv | `uv.lock`, `integrations/dbt/uv.lock`, `integrations/mcp/uv.lock` | Lockfile-only: refreshes locked and transitive versions within the declared ranges and pins; groups minor/patch updates. Excludes the Airflow core distributions and `pyspark-client`, whose versions workflows pin and assert |
 | npm | `frontend/` | Groups the React packages, and minor/patch development tooling updates |
 | Docker | `docker/Dockerfile`, `tests/integration/chart/Dockerfile` | Updates the shared Python base tag and digest in both files together |
 
@@ -381,13 +404,13 @@ Node.js, Java, kind and `coverage` versions in workflows and scripts; Python,
 Airflow and Spark versions, image digests and `pyspark` pins in workflow matrices
 and environments; Dockerfiles whose base comes from a build `ARG`, the Airflow
 harness, dbt Hadoop and lakehouse starter images; declared ranges and exact pins
-in either `pyproject.toml` (with `.pre-commit-config.yaml` for Ruff and SQLFluff).
+in each `pyproject.toml` (with `.pre-commit-config.yaml` for Ruff and SQLFluff).
 
 The **Vulnerability scan** workflow (`.github/workflows/security-scan.yml`) runs
 daily, on demand, and for pushes to `main` and pull requests that change a lockfile,
 project manifest, `docker/` or the image preparation script:
 
-- OSV-Scanner checks `uv.lock`, `integrations/dbt/uv.lock` and
+- OSV-Scanner checks `uv.lock`, `integrations/dbt/uv.lock`, `integrations/mcp/uv.lock` and
   `frontend/package-lock.json`. The uv lockfiles contain every extra and dependency
   group, so a finding may affect only test, documentation or tooling profiles.
 - Grype scans the API image built from `docker/` with the release workflow's frozen
@@ -406,7 +429,7 @@ alerts setting separately reports advisories against the default branch's manife
 To triage a finding:
 
 1. Identify the exposure. `uv tree --frozen --invert --package NAME --all-groups`
-   (add `--project integrations/dbt` for the adapter) shows which extra or group
+   (add `--project integrations/dbt` or `--project integrations/mcp`) shows which extra or group
    pulls in a Python package; use `npm ls NAME` in `frontend/`. Image findings name
    the package and its location in the image.
 2. If a fixed version fits the declared ranges, refresh the lock

@@ -1,0 +1,58 @@
+{
+  "limits": {
+    "cpu_cores": 4.0,
+    "memory_mib": 5120.0
+  },
+  "baseline": {
+    "driver_requests": {
+      "cpu_cores": 1.0,
+      "memory_mib": 1536.0
+    },
+    "executor_requests": {
+      "cpu_cores": 1.0,
+      "memory_mib": 1536.0,
+      "heap_mib": 1024.0,
+      "overhead_mib": 512.0,
+      "off_heap_mib": 0.0,
+      "pyspark_mib": 0.0
+    },
+    "executor_counts": {
+      "minimum": 2,
+      "initial": 2,
+      "maximum": 2
+    },
+    "peak": {
+      "cpu_cores": 3.0,
+      "memory_mib": 4608.0
+    },
+    "passed": true
+  },
+  "candidate": {
+    "driver_requests": {
+      "cpu_cores": 1.0,
+      "memory_mib": 1536.0
+    },
+    "executor_requests": {
+      "cpu_cores": 1.0,
+      "memory_mib": 2048.0,
+      "heap_mib": 1024.0,
+      "overhead_mib": 1024.0,
+      "off_heap_mib": 0.0,
+      "pyspark_mib": 0.0
+    },
+    "executor_counts": {
+      "minimum": 2,
+      "initial": 2,
+      "maximum": 2
+    },
+    "peak": {
+      "cpu_cores": 3.0,
+      "memory_mib": 5632.0
+    },
+    "passed": false
+  },
+  "peak_delta": {
+    "cpu_cores": 0.0,
+    "memory_mib": 1024.0
+  }
+}

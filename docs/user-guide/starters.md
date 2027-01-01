@@ -137,7 +137,10 @@ a fourth to a different audience invalidate four old links.
   the document ID. Equal text can share a vector only within the same scope.
   `staff-v1` and `private-v1` represent fixed reader sets per tenant under the
   same policy rules on both snapshots. Other or missing policies are denied.
-  Change the policy revision whenever readers change.
+  Change the policy revision whenever readers change. If you change the
+  allowlist itself, compare against the committed links or reconstruct them
+  with the original allowlist first. Applying today's rules to both snapshots
+  can hide links that still need to be revoked.
 - `--inventory` lists the keys of **available** vectors as JSON Lines. Supply
   confirmed successes from the sink. Stale inventory can hide missing vectors.
   Retain the input revisions and inventory version with the run.

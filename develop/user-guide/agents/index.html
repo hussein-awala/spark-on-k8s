@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="e269ca6fa5388309ec90caab9e8e6154287d66c0">
+    <meta name="documentation-source" content="72ebbe60133779857b23508c13ea0e4acd89ada0">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e269ca6fa5388309ec90caab9e8e6154287d66c0"><code>e269ca6fa538</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/72ebbe60133779857b23508c13ea0e4acd89ada0"><code>72ebbe601337</code></a>.
   
 
           </div>
@@ -1208,6 +1208,45 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#take-the-same-workflow-to-a-real-incident" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Take the same workflow to a real incident
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Take the same workflow to a real incident">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#preserve-evidence-on-a-ci-failure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preserve evidence on a CI failure
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-the-data-before-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the data before publishing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -6012,6 +6051,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#take-the-same-workflow-to-a-real-incident" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Take the same workflow to a real incident
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Take the same workflow to a real incident">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#preserve-evidence-on-a-ci-failure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preserve evidence on a CI failure
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-the-data-before-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the data before publishing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#choose-a-skill" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6121,6 +6199,66 @@ needed to inspect them yourself.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="take-the-same-workflow-to-a-real-incident">Take the same workflow to a real incident<a class="headerlink" href="#take-the-same-workflow-to-a-real-incident" title="Permanent link">&para;</a></h2>
+<p>Have an operator select the original cluster and the specific task attempt.
+Keep the receipt, logs, full diagnostics and task identifiers private. Confirm
+that the report may be shared with the chosen assistant.</p>
+<table>
+<thead>
+<tr>
+<th>Where the evidence lives</th>
+<th>What to give the assistant</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A run receipt in CI</td>
+<td>The JSON from <a href="../run-inspection/"><code>run inspect</code></a>, collected before cleanup. See the failure handler below.</td>
+</tr>
+<tr>
+<td>A live driver in the console or Airflow tab</td>
+<td>The <a href="../diagnostics/#share-an-incident-report-with-an-agent">reviewed incident download</a>. The full diagnostics response includes private metadata.</td>
+</tr>
+<tr>
+<td>An <a href="../airflow/#saving-incidents-across-retries">Airflow callback</a></td>
+<td>Extract just <code>event["inspection"]</code> when present. The MCP server accepts the nested report. Describe the approved scheduler outcome separately. A detached handoff or cleanup error has no inspection of its own.</td>
+</tr>
+<tr>
+<td>The driver is gone</td>
+<td>Prefer a saved report. An operator can <a href="../run-history/#look-up-a-saved-run-after-cleanup">check recorded metadata</a> using the namespace and original driver UID. Check collector freshness. If the record is missing or ambiguous, leave the result unknown.</td>
+</tr>
+<tr>
+<td>A different launcher</td>
+<td>Use <a href="../run-inspection/#collect-from-python"><code>inspect_driver</code></a> with an independently recorded driver UID. Never select a replacement by name.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="preserve-evidence-on-a-ci-failure">Preserve evidence on a CI failure<a class="headerlink" href="#preserve-evidence-on-a-ci-failure" title="Permanent link">&para;</a></h3>
+<p>In a trusted runner, set <code>attempt_dir</code> to a fresh, private directory for this
+attempt. The following example waits for an existing submission. It preserves
+the waiting command's exit code even if the inspection fails. A timeout does
+not cancel the job.</p>
+<div class="highlight"><pre><span></span><code><span class="nb">umask</span><span class="w"> </span><span class="m">077</span>
+:<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">attempt_dir</span><span class="p">:?Set the private directory for this attempt</span><span class="si">}</span><span class="s2">"</span>
+<span class="nv">rc</span><span class="o">=</span><span class="m">0</span>
+spark-on-k8s<span class="w"> </span>run<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>run.json<span class="w"> </span>--timeout<span class="w"> </span><span class="m">900</span><span class="w"> </span>--output<span class="w"> </span>json<span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$attempt_dir</span><span class="s2">/wait.json"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nv">rc</span><span class="o">=</span><span class="nv">$?</span>
+<span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span><span class="s2">"</span><span class="nv">$rc</span><span class="s2">"</span><span class="w"> </span>-ne<span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">  </span>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>inspect<span class="w"> </span>run.json<span class="w"> </span>--omit-time<span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$attempt_dir</span><span class="s2">/incident.json"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"Inspection unavailable. Check for an error document."</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
+<span class="k">fi</span>
+<span class="nb">exit</span><span class="w"> </span><span class="s2">"</span><span class="nv">$rc</span><span class="s2">"</span>
+</code></pre></div>
+<p>Keep stderr and <code>wait.json</code> inside CI. Use an always-run artifact step with
+restricted access and a retention limit for this attempt. Review just
+<code>incident.json</code> before sharing. A missing, empty or invalid file provides
+no evidence. An inspection error is its own result, never a Spark phase.</p>
+<h3 id="check-the-data-before-publishing">Check the data before publishing<a class="headerlink" href="#check-the-data-before-publishing" title="Permanent link">&para;</a></h3>
+<p>If the job feeds a search index, follow the <a href="../starters/#plan-a-retrieval-index-refresh">retrieval starter</a>.
+Its first refresh has six eligible links but only four distinct vector keys.
+The <a href="../agent_checks/">named coverage check</a> demonstrates why a successful
+calculation can block publication. Three keys still need vectors. Ask the
+owner to reconcile committed writes before planning a retry. The two MCP
+tools cannot execute that check or publish the index.</p>
 <h2 id="choose-a-skill">Choose a skill<a class="headerlink" href="#choose-a-skill" title="Permanent link">&para;</a></h2>
 <p>Review and copy the complete skill folder from a trusted checkout into your
 host's skills directory, or give the assistant its <code>SKILL.md</code> as instructions.
@@ -6263,7 +6401,7 @@ does not measure assistant performance.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:27:01 UTC">January 1, 2027</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:42:25 UTC">January 1, 2027</span>
   </span>
 
     

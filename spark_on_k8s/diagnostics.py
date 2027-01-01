@@ -478,10 +478,15 @@ def _container_classes(pod: dict, role: str) -> dict[str, str]:
     """Use declared containers, never position or text from an event, to identify sidecars."""
     spec = pod.get("spec") or {}
     classes = {item["name"]: "init" for item in spec.get("init_containers") or [] if item.get("name")}
-    names = {item["name"] for item in spec.get("containers") or [] if item.get("name")}
-    # kubectl's default log target can be a sidecar. Do not treat it as Spark identity.
+    containers = spec.get("containers") or []
+    names = {item["name"] for item in containers if item.get("name")}
+    # A template can rename Spark and give a sidecar the conventional name.
+    # kubectl's default log target alone also cannot establish identity.
+    invoked = {
+        item["name"] for item in containers if item.get("name") and (item.get("args") or [])[:1] == [role]
+    }
     candidates = {"driver", "spark-kubernetes-driver"} if role == "driver" else {"spark-kubernetes-executor"}
-    known = names if len(names) == 1 else names & candidates
+    known = names if len(names) == 1 else invoked or names & candidates
     main = next(iter(known)) if len(known) == 1 else None
     if main:
         classes.update({name: "main" if name == main else "other" for name in names})

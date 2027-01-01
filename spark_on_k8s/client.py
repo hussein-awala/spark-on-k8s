@@ -308,7 +308,7 @@ class SparkOnK8S(LoggingMixin):
         _validate_run(run, timeout)
         deadline = _limits(pod_limit, event_limit, timeout)
         with self.k8s_client_manager.client() as client:
-            api = k8s.CoreV1Api(client)
+            api = single_attempt_api(client)
             driver = _read_run_driver(api, run, deadline.remaining())
             return _collect_diagnosis(
                 api,
@@ -362,7 +362,7 @@ class SparkOnK8S(LoggingMixin):
             raise ValueError("A valid driver UID is required")
         deadline = _limits(pod_limit, event_limit, timeout)
         with self.k8s_client_manager.client() as client:
-            api = k8s.CoreV1Api(client)
+            api = single_attempt_api(client)
             driver = api.read_namespaced_pod(namespace=namespace, name=pod_name, **deadline.request_options())
             meta = getattr(driver, "metadata", None)
             if (

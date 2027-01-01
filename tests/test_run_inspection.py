@@ -185,6 +185,22 @@ def test_previous_attempt_and_non_spark_containers_are_not_confused_with_driver(
     assert "private" not in json.dumps(snapshot)
 
 
+def test_driver_template_can_assign_the_conventional_name_to_a_sidecar(api):
+    driver = api.read_namespaced_pod.return_value
+    driver.spec.containers = [
+        k8s.V1Container(name="driver", args=["start-proxy"]),
+        k8s.V1Container(name="custom", args=["driver", "--master", "k8s://cluster"]),
+    ]
+    driver.status.container_statuses = [termination("driver"), termination("custom", "Error")]
+    findings = SparkOnK8S().inspect_run(RUN)["findings"]
+    assert {item["code"]: item["container_class"] for item in findings} == {
+        "oom_killed": "other",
+        "container_failed": "main",
+    }
+    driver.spec.containers[0].args = ["driver"]
+    assert {item["container_class"] for item in SparkOnK8S().inspect_run(RUN)["findings"]} == {"unknown"}
+
+
 @pytest.mark.parametrize("names", [("custom", "proxy"), ("driver", "spark-kubernetes-driver")])
 def test_ambiguous_containers_have_unknown_class(api, names):
     driver = api.read_namespaced_pod.return_value
@@ -333,3 +349,25 @@ def test_forged_fields_cannot_introduce_workload_text():
     assert report["captured_at"] is None
     assert report["coverage"]["pods"] is None and report["coverage"]["events"] is None
     assert report["findings"][0]["code"] == report["findings"][0]["severity"] == "unknown"
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_transport_does_not_restart_the_driver_read_budget(monkeypatch, native):
+    from urllib3.connectionpool import HTTPSConnectionPool
+    from urllib3.exceptions import MaxRetryError, ReadTimeoutError
+
+    settings = k8s.Configuration()
+    settings.host = "https://cluster.invalid"
+    settings.proxy = None
+    monkeypatch.setattr(KubernetesClientManager, "create_client", lambda self: k8s.ApiClient(settings))
+    request = Mock(side_effect=ReadTimeoutError(None, None, "timeout"))
+    monkeypatch.setattr(HTTPSConnectionPool, "_make_request", request)
+    client = SparkOnK8S()
+    with pytest.raises(MaxRetryError):
+        if native:
+            client.inspect_driver(
+                namespace=RUN.namespace, pod_name=RUN.driver_pod, expected_uid=RUN.driver_uid
+            )
+        else:
+            client.inspect_run(RUN)
+    assert request.call_count == 1

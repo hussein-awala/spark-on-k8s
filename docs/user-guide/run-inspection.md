@@ -71,8 +71,9 @@ does not establish an OOM. Never increase limits or resubmit from this file.
   (`driver` or `executor`), container class (`main`, `init` or `other`)
   and container attempt (`current` or `previous`). Attribution can be
   `unknown`, especially for events. The collector recognizes a single
-  regular container or a unique conventional Spark name. Counts summarize
-  classified findings, not restart totals or individual log lines.
+  regular container, then a unique Spark role argument, then a unique
+  conventional Spark name. Counts summarize classified findings. They do
+  not measure restarts or individual log lines.
 - `next_checks` contains suggestions for further observation. When coverage
   is incomplete, check access, collection limits and retention first. If
   evidence is insufficient, report the missing fact and stop.

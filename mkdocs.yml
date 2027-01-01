@@ -129,6 +129,7 @@ nav:
           - Remote submission: user-guide/remote-submission.md
   - Operate:
       - Diagnose failures: user-guide/diagnostics.md
+      - Inspect a run for an agent: user-guide/run-inspection.md
       - Live updates: user-guide/live-updates.md
       - Executors and resources: user-guide/resources.md
       - Connect console: user-guide/connect-console.md

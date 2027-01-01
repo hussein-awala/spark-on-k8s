@@ -22,6 +22,7 @@ observations = pytest.mark.parametrize(
         SparkOnK8S.wait_run_deleted,
         SparkOnK8S.run_logs,
         SparkOnK8S.diagnose_run,
+        SparkOnK8S.inspect_run,
     ],
 )
 

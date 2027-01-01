@@ -8,7 +8,7 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 import click
 
 from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
-from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
+from spark_on_k8s.utils.spark_app_status import DriverIdentityMismatch, SparkAppDeletedError, SparkAppStatus
 
 output_option = click.option(
     "--output", type=click.Choice(["text", "json"]), default="text", show_default=True
@@ -119,10 +119,20 @@ def execution(operation: str, namespace: str, output: str):
             }
         else:
             code = 1
-            result["error"] = {"code": "operation_error", "message": str(error)}
+            mismatch = operation == "run_inspect" and isinstance(error, DriverIdentityMismatch)
+            result["error"] = {
+                "code": "identity_mismatch" if mismatch else "operation_error",
+                "message": str(error),
+            }
     else:
         if operation in {"wait", "submit", "run_wait"} and result.get("status") is not None:
             code = outcome_code(result["status"])
+    if operation == "run_inspect":
+        # The report can leave the cluster. Never include a receipt, namespace,
+        # exception message, or any partial result on an unsuccessful inspection.
+        result.pop("namespace", None)
+        if code:
+            result = {"schema_version": 1, "operation": operation, "error": {"code": result["error"]["code"]}}
     if output == "json":
         click.echo(json.dumps(result, ensure_ascii=False))
     elif result["error"]:

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
+from spark_on_k8s.utils.spark_app_status import SparkAppStatus, get_app_status
 
 _NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 _POD_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")
@@ -31,6 +32,35 @@ _REPORT_CODES = frozenset(
         "unschedulable",
     }
 )
+
+
+_GAPS = frozenset(
+    {
+        "events_denied",
+        "events_unavailable",
+        "events_limit",
+        "executors_denied",
+        "executors_unavailable",
+        "executors_limit",
+        "executor_ownership",
+        "unknown",
+    }
+)
+
+_CHECKS = {
+    "cause_unknown": "collect_evidence",
+    "collection_incomplete": "check_coverage",
+    "container_failed": "inspect_termination",
+    "crash_loop": "inspect_termination",
+    "deadline_exceeded": "check_runtime",
+    "image_pull_failed": "verify_image_access",
+    "insufficient_resources": "check_scheduler",
+    "oom_killed": "check_memory",
+    "permission_denied": "check_permissions",
+    "pvc_missing": "check_volume",
+    "taint_mismatch": "check_scheduler",
+    "unschedulable": "check_scheduler",
+}
 
 
 def _report_count(value: int) -> int | None:
@@ -59,6 +89,66 @@ class Diagnosis:
     incomplete: bool = False
     schema_version: int = 1
     collected_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+    def __post_init__(self):
+        # Collector-only metadata stays outside the v1 dataclass / API fields.
+        # A deserialized legacy diagnosis cannot establish phase or attribution.
+        self._phase = SparkAppStatus.Unknown
+        self._locations: dict[DiagnosticFinding, tuple[str, str, str]] = {}
+        self._gaps: set[str] = set()
+
+    def incident_report(self, *, include_time: bool = True) -> dict[str, Any]:
+        """Project bounded run evidence without identifiers or free text (experimental).
+
+        Use inspect_run for receipt verification. This method does no additional
+        reads and cannot certify the scheduler state or any data written by Spark.
+        """
+        captured_at = None
+        if include_time:
+            try:
+                stamp = datetime.fromisoformat(self.collected_at)
+                if stamp.tzinfo is not None:
+                    captured_at = stamp.astimezone(UTC).isoformat()
+            except (TypeError, ValueError, OverflowError):
+                pass
+        groups = Counter()
+        checks: set[str] = set()
+        for item in self.findings:
+            code = item.code if item.code in _REPORT_CODES else "unknown"
+            severity = item.severity if item.severity in {"info", "warning", "error"} else "unknown"
+            role, kind, attempt = self._locations.get(item, ("unknown", "unknown", "unknown"))
+            groups[(code, severity, role, kind, attempt)] += 1
+            checks.add(_CHECKS.get(code, "collect_evidence"))
+        gaps = sorted(self._gaps)
+        if self.incomplete is not False:
+            checks.add("check_coverage")
+            gaps = gaps or ["unknown"]
+        return {
+            "schema_version": 1,
+            "operation": "run_inspect",
+            "error": None,
+            "captured_at": captured_at,
+            "driver_phase": self._phase.value,
+            "output_verification": "unknown",
+            "coverage": {
+                "pods": _report_count(self.inspected_pods),
+                "events": _report_count(self.inspected_events),
+                "incomplete": bool(gaps),
+                "gaps": gaps,
+            },
+            "findings": [
+                {
+                    "code": code,
+                    "severity": severity,
+                    "pod_role": role,
+                    "container_class": kind,
+                    "attempt": attempt,
+                    "count": count,
+                }
+                for (code, severity, role, kind, attempt), count in sorted(groups.items())
+            ],
+            "next_checks": sorted(checks),
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -116,21 +206,20 @@ def _evidence(value: Any) -> str:
 
 def classify_pod(pod: dict, events: list[dict]) -> list[DiagnosticFinding]:
     """Classify observed pod/container states and events; never inspect logs or secrets."""
+    return [item for item, _ in _classify(pod, events)]
+
+
+def _classify(pod: dict, events: list[dict]) -> list[tuple[DiagnosticFinding, str]]:
     name = pod["metadata"]["name"]
     status = pod.get("status") or {}
-    findings: dict[tuple[str, str | None], DiagnosticFinding] = {}
+    findings: dict[tuple[str, str | None], tuple[DiagnosticFinding, str]] = {}
 
-    def add(code, summary, evidence, remediation, container=None, severity="error"):
+    def add(code, summary, evidence, remediation, container=None, severity="error", *, previous=False):
         findings.setdefault(
             (code, container),
-            DiagnosticFinding(
-                code,
-                severity,
-                name,
-                summary,
-                _evidence(evidence),
-                remediation,
-                container,
+            (
+                DiagnosticFinding(code, severity, name, summary, _evidence(evidence), remediation, container),
+                "previous" if previous else "current" if container else "unknown",
             ),
         )
 
@@ -183,6 +272,7 @@ def classify_pod(pod: dict, events: list[dict]) -> list[DiagnosticFinding]:
                     "settings; investigate before increasing limits.",
                     container_name,
                     "warning" if previous else "error",
+                    previous=previous,
                 )
             elif not previous and terminated.get("exit_code") not in (None, 0):
                 add(
@@ -282,11 +372,17 @@ def _report(driver, namespace: str) -> Diagnosis:
     if not app_id:
         raise ValueError("The driver has no Spark application identity label")
     validate_target(namespace, app_id, label=True)
-    return Diagnosis(namespace, app_id, driver.metadata.name)
+    report = Diagnosis(namespace, app_id, driver.metadata.name)
+    if getattr(driver, "status", None) is not None:
+        report._phase = get_app_status(driver)
+    return report
 
 
-def _incomplete(report: Diagnosis, resource: str, message: str, *, remediation: str | None = None) -> None:
+def _incomplete(
+    report: Diagnosis, resource: str, message: str, *, remediation: str | None = None, gap: str = "unknown"
+) -> None:
     report.incomplete = True
+    report._gaps.add(gap if gap in _GAPS else "unknown")
     report.findings.append(
         DiagnosticFinding(
             "collection_incomplete",
@@ -317,6 +413,7 @@ def _owned_executors(driver, response, report: Diagnosis) -> list:
             report,
             report.driver_pod,
             "Executor limit reached; additional pods were not inspected.",
+            gap="executors_limit",
             remediation=(
                 "Increase pod_limit within the supported bound or inspect remaining executors "
                 "separately; retrying the same limit does not expand coverage."
@@ -333,6 +430,7 @@ def _owned_executors(driver, response, report: Diagnosis) -> list:
                 report,
                 report.driver_pod,
                 "An executor label matched, but driver ownership could not be verified; it was excluded.",
+                gap="executor_ownership",
                 remediation=(
                     "Inspect driver and executor UIDs and owner references; "
                     "do not merge evidence based only on labels."
@@ -356,6 +454,7 @@ def _record(report: Diagnosis, pod, response=None) -> None:
             report,
             pod.metadata.name,
             "Event limit reached; additional events were not inspected.",
+            gap="events_limit",
             remediation=(
                 "Increase event_limit within the supported bound or inspect events for this pod UID "
                 "separately. Deleted events cannot be recovered by retrying."
@@ -367,7 +466,30 @@ def _record(report: Diagnosis, pod, response=None) -> None:
     ]
     report.inspected_pods += 1
     report.inspected_events += len(events)
-    report.findings.extend(classify_pod(pod.to_dict(), [event.to_dict() for event in events]))
+    role = "driver" if pod.metadata.name == report.driver_pod else "executor"
+    snapshot = pod.to_dict()
+    classes = _container_classes(snapshot, role)
+    for finding, attempt in _classify(snapshot, [event.to_dict() for event in events]):
+        report.findings.append(finding)
+        report._locations[finding] = (role, classes.get(finding.container, "unknown"), attempt)
+
+
+def _container_classes(pod: dict, role: str) -> dict[str, str]:
+    """Use declared containers, never position or text from an event, to identify sidecars."""
+    spec = pod.get("spec") or {}
+    classes = {item["name"]: "init" for item in spec.get("init_containers") or [] if item.get("name")}
+    names = {item["name"] for item in spec.get("containers") or [] if item.get("name")}
+    # kubectl's default log target can be a sidecar. Do not treat it as Spark identity.
+    candidates = {"driver", "spark-kubernetes-driver"} if role == "driver" else {"spark-kubernetes-executor"}
+    known = names if len(names) == 1 else names & candidates
+    main = next(iter(known)) if len(known) == 1 else None
+    if main:
+        classes.update({name: "main" if name == main else "other" for name in names})
+    return classes
+
+
+def _gap(resource: str, error: Exception) -> str:
+    return resource + ("_denied" if getattr(error, "status", None) in {401, 403} else "_unavailable")
 
 
 def _read_remediation(error):
@@ -433,6 +555,7 @@ def _collect_diagnosis(
             driver.metadata.name,
             f"Executor listing failed ({getattr(error, 'status', 'timeout')}).",
             remediation=_read_remediation(error),
+            gap=_gap("executors", error),
         )
     for pod in pods:
         response = None
@@ -450,6 +573,7 @@ def _collect_diagnosis(
                 pod.metadata.name,
                 f"Event listing failed ({getattr(error, 'status', 'unavailable')}).",
                 remediation=_read_remediation(error),
+                gap=_gap("events", error),
             )
         _record(report, pod, response)
     return report
@@ -475,6 +599,7 @@ async def collect_diagnosis_async(
             driver.metadata.name,
             f"Executor listing failed ({getattr(error, 'status', 'timeout')}).",
             remediation=_read_remediation(error),
+            gap=_gap("executors", error),
         )
     for pod in pods:
         response = None
@@ -490,6 +615,7 @@ async def collect_diagnosis_async(
                 pod.metadata.name,
                 f"Event listing failed ({getattr(error, 'status', 'unavailable')}).",
                 remediation=_read_remediation(error),
+                gap=_gap("events", error),
             )
         _record(report, pod, response)
     return report

@@ -313,6 +313,10 @@ Driver logs may contain sensitive text. In text mode the snapshot goes to
 stdout. In JSON mode the snapshot goes to stderr alongside any progress
 messages. Keep it separate from the machine-readable result.
 
+To share a smaller report with an agent, use the experimental
+[`run inspect`](run-inspection.md) command. Its separate JSON format omits
+run identifiers and free text, including on runtime errors.
+
 ```bash
 spark-on-k8s run logs run.json --output json > log-result.json 2> driver.log
 ```

@@ -133,6 +133,26 @@ def diagnose(receipt, timeout, pod_limit, event_limit, output):
     display_report(report, output)
 
 
+@run_cli.command(name="inspect")
+@receipt_argument
+@click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+@click.option("--omit-time", is_flag=True, help="Omit the snapshot time when sharing the report.")
+@_timeout(maximum=30)
+@click.option("--pod-limit", type=click.IntRange(1, 50), default=20, show_default=True)
+@click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
+def inspect_run(receipt, timeout, pod_limit, event_limit, omit_time, output):
+    """Export a compact incident report for the original driver (experimental)."""
+    from spark_on_k8s.client import SparkOnK8S
+
+    with execution("run_inspect", "", output) as result:
+        run = read_receipt(receipt)
+        result.update(
+            SparkOnK8S().inspect_run(
+                run, timeout=timeout, pod_limit=pod_limit, event_limit=event_limit, include_time=not omit_time
+            )
+        )
+
+
 @run_cli.command()
 @receipt_argument
 @click.option(

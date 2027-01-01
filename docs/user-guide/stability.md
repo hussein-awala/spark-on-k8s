@@ -69,6 +69,7 @@ release that knows it.
 | `/health`, `/ready` and the documented `/metrics` names and labels | Stable | [Health and Prometheus](run-history.md#health-and-prometheus) |
 | Application routes: `GET` on `/apps/list_apps` and `/apps/list_apps/{namespace}`, and `PATCH` (stop) and `DELETE` on `/app/{namespace}/{app_id}` | Stable | Paths and methods; [REST API](getting_started.md#rest-api) |
 | Console diagnostics endpoint | Stable | [Console and Airflow task tab](diagnostics.md#console-and-airflow-task-tab) |
+| UID-bound incident endpoint, optional incident field and download | Experimental | [Share an incident report](diagnostics.md#share-an-incident-report-with-an-agent) |
 | Console page and Spark UI proxy URLs, such as `/webserver/apps?namespace=...` and `/webserver/ui/{namespace}/{app_id}` | Stable | [REST API](getting_started.md#rest-api) |
 | Other `/webserver/api` routes, React components and packaged static assets | Internal | Transport and rendering for the shared console |
 | Run history SQLite database | Internal | Read records through `/runs/v1`. The store refuses an unknown future schema version, so an older release cannot open a database upgraded by a newer one |
@@ -78,6 +79,7 @@ release that knows it.
 | Surface | Level | Contract |
 | --- | --- | --- |
 | `SparkOnK8SOperator` documented arguments and Kubernetes connection behavior | Stable | [Airflow](airflow.md) |
+| `on_spark_incident`, its routing target and event | Experimental | [Saving incidents across retries](airflow.md#saving-incidents-across-retries) |
 | Native task tab and dashboard settings and permission model | Stable | [Native task tab](airflow.md#native-task-tab-in-airflow-3) |
 | Triggers, operator links, XCom records used for adoption and the task tab, plugin routes and other provider modules | Internal | Documented behavior, not their structure |
 

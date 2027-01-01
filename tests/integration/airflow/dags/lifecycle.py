@@ -41,6 +41,13 @@ TIMEOUT = 15
 REQUEST_TIMEOUT = (5, 15)
 
 
+def save_incident(target, event):
+    """Test-only sink. DAG.test and the resumed worker share a disposable directory."""
+    path = Path(os.environ["AIRFLOW_K8S_INCIDENT_DIR"]) / f"{target.task.task_key()}-{target.task.try_number}"
+    with path.open("x", encoding="utf-8") as file:
+        json.dump({"driver_uid": target.driver_uid, "event": event}, file)
+
+
 class LoseSubmissionWorker(SparkOnK8SOperator):
     """Keep DAG.test alive to retry when the process submitting the driver dies before XCom."""
 
@@ -105,6 +112,7 @@ with DAG(
         startup_timeout=TIMEOUT if OUTCOME == "timeout" else 120,
         execution_timeout=timedelta(seconds=300),
         on_finish_action="keep",
+        on_spark_incident=save_incident,
         reattach_succeeded=WORKER_LOSS,
     )
 
@@ -182,6 +190,17 @@ def main():
     owner = AirflowTaskContext.model_validate_json(owner)
     task_key = owner.task_key()
     assert driver.metadata.labels.get("spark-on-k8s.io/airflow-task-key") == task_key, "Missing task key"
+    incidents = list(Path(os.environ["AIRFLOW_K8S_INCIDENT_DIR"]).iterdir())
+    if OUTCOME == "success":
+        assert not incidents
+    else:
+        assert [path.name for path in incidents] == [f"{task_key}-1"]
+        record = json.loads(incidents[0].read_text(encoding="utf-8"))
+        assert record["driver_uid"] == driver.metadata.uid
+        incident = record["event"]
+        assert incident["outcome"] == ("startup_timeout" if OUTCOME == "timeout" else "driver_failed")
+        assert incident["inspection"]["driver_phase"] == ("Pending" if OUTCOME == "timeout" else "Failed")
+        assert driver.metadata.uid not in json.dumps(incident)
     driver_container = next(container for container in driver.spec.containers if container.name == "driver")
     # The Kubernetes API may omit value="" while retaining the environment entry.
     driver_env = {item.name: item.value or "" for item in driver_container.env or []}
@@ -321,9 +340,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--submit-worker"]:
         submit_worker()
-    elif WORKER_LOSS:
-        with TemporaryDirectory() as directory:
-            os.environ["AIRFLOW_K8S_WORKER_RECEIPT"] = str(Path(directory) / "driver")
-            main()
     else:
-        main()
+        with TemporaryDirectory() as directory, TemporaryDirectory() as incident_dir:
+            os.environ["AIRFLOW_K8S_WORKER_RECEIPT"] = str(Path(directory) / "driver")
+            os.environ["AIRFLOW_K8S_INCIDENT_DIR"] = incident_dir
+            main()

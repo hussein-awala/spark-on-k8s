@@ -7,7 +7,7 @@ import {
   type Route,
   type WebSocketRoute,
 } from "@playwright/test";
-import { application } from "./data";
+import { application, incident } from "./data";
 import type { TaskProps } from "./airflow-fixture";
 
 const bundle = new URL(
@@ -588,14 +588,21 @@ test("a removed driver preserves task namespace and history without exposing liv
 test("native task details use the shared diagnostics view with task coordinates", async ({
   page,
 }) => {
+  const driver = application({ driver_uid: "original" });
   const requests = await api(page, {
     handle: async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith("/application")) {
+        await route.fulfill({ json: driver });
+        return true;
+      }
       if (!new URL(route.request().url()).pathname.endsWith("/diagnostics"))
         return false;
       await route.fulfill({
         json: {
-          application: application(),
+          application: driver,
+          incident,
           diagnosis: {
+            collected_at: incident.captured_at,
             schema_version: 1,
             namespace: "analytics",
             app_id: "report-1",
@@ -637,6 +644,15 @@ test("native task details use the shared diagnostics view with task coordinates"
   expect(new URL(request.url()).pathname).toBe(
     "/airflow/spark-on-k8s/api/diagnostics",
   );
+  expect(request.headers()["x-spark-driver-uid"]).toBe("original");
+  await page.getByRole("button", { name: "Preview incident report" }).click();
+  expect(
+    JSON.parse(
+      await page
+        .getByRole("textbox", { name: "Incident report JSON" })
+        .inputValue(),
+    ),
+  ).toEqual(incident);
   expect(queryOf(request)).toEqual({
     dag_id: "dag",
     run_id: "run",

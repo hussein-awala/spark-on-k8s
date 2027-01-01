@@ -248,6 +248,7 @@ class RunStore:
         self,
         *,
         namespace=None,
+        uid=None,
         status=None,
         presence="all",
         q="",
@@ -276,6 +277,14 @@ class RunStore:
         if namespace is not None:
             conditions.append("namespace=?")
             params.append(namespace)
+        if uid is not None:
+            if not namespace:
+                raise ValueError("The UID filter requires a namespace")
+            # A primary-key lookup can never issue a continuation cursor.
+            if cursor is not None:
+                raise InvalidRunCursor("Exact UID lookup does not accept a cursor")
+            conditions.append("uid=?")
+            params.append(uid)
         if status is not None:
             conditions.append("status=?")
             params.append(status)
@@ -293,23 +302,23 @@ class RunStore:
         if cursor is not None:
             try:
                 data = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
-                first, uid = data["first"], data["uid"]
+                first, cursor_uid = data["first"], data["uid"]
                 if (
                     data["filters"] != filters
                     or type(first) not in {int, float}
                     or not math.isfinite(first)
-                    or not isinstance(uid, str)
+                    or not isinstance(cursor_uid, str)
                 ):
                     raise ValueError
                 # JSON accepts lone surrogates, but SQLite binds text as UTF-8.
-                uid.encode("utf-8")
+                cursor_uid.encode("utf-8")
                 # first_seen is REAL; also bounds integers that SQLite cannot bind.
                 first = float(first)
             # Python 3.11 raises RecursionError for JSON nested deeper than its recursion limit.
             except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
                 raise InvalidRunCursor("Invalid run-list cursor") from error
             conditions.append("(first_seen, uid) < (?, ?)")
-            params.extend((first, uid))
+            params.extend((first, cursor_uid))
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self.connection() as db:
             rows = db.execute(

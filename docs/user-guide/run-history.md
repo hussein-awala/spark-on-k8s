@@ -161,7 +161,8 @@ present pod. Combine any of the following query parameters.
 
 | Parameter | Meaning |
 | --- | --- |
-| `namespace` | One recorded namespace. Omit to include all configured namespaces. |
+| `namespace` | One recorded namespace. Required with `uid`. Otherwise omit to include all configured namespaces. |
+| `uid` | Exact, case-sensitive Kubernetes driver pod UID. Use 1–128 printable ASCII characters without spaces or commas. Supply `namespace` and `uid` once each. |
 | `q` | Literal substring of application ID or name, up to 256 characters. Surrounding whitespace is trimmed and ASCII letter case is ignored. `%` and `_` are literal characters. |
 | `from`, `to` | Inclusive UTC calendar dates in `YYYY-MM-DD` format for `first_seen`. Omit either for an open-ended range. Invalid or reversed dates return HTTP 422. |
 | `status` | Last observed phase, one of `Pending`, `Running`, `Succeeded`, `Failed`, `Unknown`. |
@@ -183,6 +184,38 @@ namespaces are exposed, even if the database contains older records from another
 
 In [remote mode](remote-submission.md), history and metrics use the same operator bearer authorization
 as other API routes. The recorder does not introduce tenant-specific permissions.
+
+### Look up a saved run after cleanup
+
+If [live inspection](automation.md#observe-a-saved-run) is unavailable, use the recorder for the
+original cluster. Pass the receipt's `run.namespace` and `run.driver_uid` as URL-encoded query
+parameters. For the example above, request both the collection state and the recorded attempt.
+
+```http
+GET /runs/v1/config
+GET /runs/v1?namespace=analytics&uid=6fb31548-331f-4c94-bb51-b0af6b8cd263
+```
+
+An exact lookup returns zero or one item with `next_cursor: null`. A cursor returns HTTP 400.
+Omitting the namespace returns HTTP 422. A namespace outside the recorder's scope returns HTTP 403.
+Leave off other filters when investigating an attempt because they can hide a matching row.
+
+For agents and scripts, verify the response before reporting an outcome.
+
+1. Require one matching namespace and UID. Older servers may ignore `uid`, so reject a paged
+   response or an unexpected identity. Never substitute another driver with the same name or app ID.
+2. Read `fresh` and `last_success` for that namespace in `/runs/v1/config`. Report the row's
+   `last_seen` separately. A fresh collector can still miss a short-lived run.
+3. Keep the live lookup error separate from the last recorded phase. An empty result, disabled
+   recorder or failed read leaves the outcome unknown. A driver last seen `Running` with a
+   `disappeared_at` timestamp was absent at a later scan. Its final outcome is still unknown.
+   A recorded `Succeeded` or `Failed` describes the driver. Check data writes independently before
+   considering a retry.
+
+To compare attempts, look up each receipt separately. A changed image or Spark version can suggest
+what to investigate. The recorder cannot establish the cause of a failure, resource pressure or
+execution time. Share only the necessary differences with an agent. Names and image references
+can contain sensitive information.
 
 ## Health and Prometheus
 

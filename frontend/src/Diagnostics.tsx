@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { downloadText } from "./LogExcerpt";
 import { SnapshotAge } from "./SnapshotAge";
 import { errorMessage } from "./client";
-import { redactedReport } from "./diagnosticReport";
+import { incidentReport, redactedReport } from "./diagnosticReport";
 import type { ConsoleApplication, ConsoleTransport, Diagnosis } from "./types";
 import "./diagnostics.css";
 
@@ -20,7 +20,8 @@ export function Diagnostics({
   const [report, setReport] = useState<Diagnosis | null>(null);
   const [{ severity, start }, setPage] = useState(firstPage);
   const list = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<"redacted" | "incident" | null>(null);
+  const [omitTime, setOmitTime] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
@@ -95,6 +96,23 @@ export function Diagnostics({
     }
     return groups;
   }, [report]);
+  const incident = useMemo(
+    () =>
+      report && app.driver_uid && !error && !refreshing
+        ? incidentReport(report)
+        : null,
+    [report, app.driver_uid, error, refreshing],
+  );
+  const redactedJson =
+    preview === "redacted" && report ? redactedReport(report) : null;
+  const incidentJson =
+    preview === "incident" && incident
+      ? JSON.stringify(
+          omitTime ? { ...incident, captured_at: null } : incident,
+          null,
+          2,
+        )
+      : null;
   if (!supported) return null;
   const all = report?.findings ?? [];
   const filtered = groups.get(severity) ?? all;
@@ -124,11 +142,26 @@ export function Diagnostics({
           <button
             className="button button-secondary"
             disabled={refreshing}
-            aria-expanded={preview !== null}
-            onClick={() => setPreview(preview ? null : redactedReport(report))}
+            aria-expanded={preview === "redacted"}
+            onClick={() =>
+              setPreview(preview === "redacted" ? null : "redacted")
+            }
           >
-            {preview ? "Hide preview" : "Preview redacted report"}
+            {redactedJson ? "Hide preview" : "Preview redacted report"}
           </button>
+          {incident && (
+            <button
+              className="button button-secondary"
+              aria-expanded={preview === "incident"}
+              onClick={() =>
+                setPreview(preview === "incident" ? null : "incident")
+              }
+            >
+              {incidentJson
+                ? "Hide incident preview"
+                : "Preview incident report"}
+            </button>
+          )}
         </div>
       )}
       {!report && !error && (
@@ -157,11 +190,43 @@ export function Diagnostics({
               Some evidence was unavailable or exceeded collection limits.
             </p>
           )}
-          {preview && (
+          {incidentJson && (
+            <>
+              <label className="excerpt-label">
+                Incident report JSON
+                <textarea rows={12} value={incidentJson} readOnly />
+              </label>
+              <p className="muted">
+                Review before sharing. This snapshot includes driver phase,
+                evidence gaps, grouped findings and suggested checks. Data
+                output remains unverified. Names, identifiers and free text stay
+                out of the file.
+              </p>
+              <div className="app-links">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={omitTime}
+                    onChange={(event) => setOmitTime(event.target.checked)}
+                  />
+                  Omit capture time
+                </label>
+                <button
+                  className="button button-secondary"
+                  onClick={() =>
+                    downloadText(incidentJson, "spark-incident.json")
+                  }
+                >
+                  Download incident report
+                </button>
+              </div>
+            </>
+          )}
+          {redactedJson && (
             <>
               <label className="excerpt-label">
                 Redacted diagnostic JSON
-                <textarea rows={10} value={preview} readOnly />
+                <textarea rows={10} value={redactedJson} readOnly />
               </label>
               <p className="muted">
                 Review before sharing. This file includes only counts,
@@ -173,7 +238,7 @@ export function Diagnostics({
               <button
                 className="button button-secondary"
                 onClick={() =>
-                  downloadText(preview, "spark-diagnostics-redacted.json")
+                  downloadText(redactedJson, "spark-diagnostics-redacted.json")
                 }
               >
                 Download redacted report

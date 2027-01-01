@@ -124,6 +124,53 @@ appear as `unknown`. It omits application and resource identifiers, event text,
 summaries and remediation. Review the remaining counts and failure categories
 before sharing.
 
+### Share an incident report with an agent
+
+In the current source tree, open the run link from a saved receipt or select
+**Details** for a live driver. In **Diagnostics**, choose **Preview incident
+report**. Review the categories and counts, optionally select **Omit capture
+time**, then choose **Download incident report** to save `spark-incident.json`.
+Both previews use the same snapshot. No second Kubernetes read or automatic
+upload takes place.
+
+The experimental [run inspection format](run-inspection.md) adds driver phase,
+coverage gaps, container class, pod role, current or previous container state
+and suggested checks. It excludes names, UIDs, event text and log lines.
+For example, a previous executor failure can appear alongside a running driver.
+Check output independently before retrying a job that may have written data.
+
+The incident preview requires a successful snapshot matching the selected pod
+UID. Refresh closes it, and a failed refresh leaves only the previous display
+and legacy summary available. In Airflow the task binding also needs that UID.
+The backend verifies the task annotation and rechecks the authorized binding
+after collection. Older services or tasks without a recorded UID can still
+show regular diagnostics. The tab reads a live driver and cannot retrieve
+prior attempts after cleanup. See [saving incidents across retries](airflow.md#saving-incidents-across-retries).
+
+### Read just the incident through the API
+
+A trusted client can use the namespace, pod and UID from a previously verified
+receipt or launcher record. Send exactly one UID header and keep these
+coordinates inside the client. To omit the timestamp, use this request.
+
+```http
+GET /webserver/api/apps/{namespace}/pods/{driver_pod}/incident?omit_time=true HTTP/1.1
+X-Spark-Driver-Uid: <observed-driver-uid>
+```
+
+A successful response contains only the incident JSON. Missing or malformed
+UIDs return HTTP 400. A changed UID returns HTTP 409 before executor or event
+collection. A missing driver returns HTTP 404. Treat errors as unavailable
+evidence and keep error bodies out of the agent's input. The route uses the
+same access controls and `pod_limit` and `event_limit` bounds as diagnostics.
+The UID checks driver identity and grants no permissions. Restrict a gateway
+to the intended reads if the client must have read-only access.
+
+The console sends the same UID header to `/diagnostics` to request an
+additional `incident` field. That **full response contains identifying
+details**. Share only the reviewed download. Requests without the header
+retain the original two-field response.
+
 ### Export a summary from the CLI or Python
 
 Use `--output redacted-json` with a saved receipt to check the original

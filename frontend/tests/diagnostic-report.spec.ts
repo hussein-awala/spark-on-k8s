@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { application } from "./data";
+import { application, incident } from "./data";
 
 const driver = application();
 const finding = {
@@ -226,4 +226,163 @@ test("a stalled refresh preserves the snapshot and retry clears the timeout", as
   await page.clock.fastForward(21_000);
   await expect(region.getByRole("alert")).toHaveCount(0);
   expect(requests).toBe(3);
+});
+
+const snapshot = {
+  ...diagnosis,
+  collected_at: incident.captured_at,
+  inspected_pods: 1,
+  inspected_events: 1,
+  incomplete: false,
+  findings: [finding],
+};
+
+test("a run preview downloads only approved incident fields and closes on driver replacement", async ({
+  page,
+}) => {
+  const run = application({ driver_uid: "original" });
+  const region = page.getByRole("region", { name: "Application diagnostics" });
+  const preview = region.getByRole("button", {
+    name: "Preview incident report",
+  });
+  const save = region.getByRole("button", { name: "Download incident report" });
+  const json = region.getByRole("textbox", { name: "Incident report JSON" });
+  let requests = 0;
+  await page.route(
+    "**/webserver/api/apps/analytics/pods/report-1-driver",
+    // The driver can transition from Pending to Running by the time the
+    // diagnostics load. Use the phase from the diagnostics response.
+    (route) => route.fulfill({ json: { ...run, status: "Pending" } }),
+  );
+  await page.route("**/diagnostics", (route) => {
+    expect(route.request().headers()["x-spark-driver-uid"]).toBe("original");
+    return route.fulfill({
+      json: {
+        application: ++requests === 1 ? run : { ...run, driver_uid: "changed" },
+        diagnosis: snapshot,
+        incident: {
+          ...incident,
+          command: "private command",
+          coverage: { ...incident.coverage, namespace: "private namespace" },
+          findings: [{ ...incident.findings[0], evidence: "private evidence" }],
+        },
+      },
+    });
+  });
+  await page.goto("/tests/fixture.html?view=run");
+  await expect(save).toHaveCount(0);
+  await preview.click();
+  expect(JSON.parse(await json.inputValue())).toEqual(incident);
+  await region.getByRole("checkbox", { name: "Omit capture time" }).check();
+  const text = await json.inputValue();
+  expect(JSON.parse(text)).toEqual({ ...incident, captured_at: null });
+  const downloading = page.waitForEvent("download");
+  await save.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("spark-incident.json");
+  expect(await readFile(await download.path(), "utf8")).toBe(text);
+  expect(requests).toBe(1);
+  await region.getByRole("button", { name: "Refresh diagnostics" }).click();
+  await expect(region.getByRole("alert")).toContainText("different driver");
+  await expect(save).toHaveCount(0);
+  await expect(json).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+});
+
+test("a missing UID or an unsupported incident cannot become a download", async ({
+  page,
+}) => {
+  let selected = driver;
+  let payload: unknown = incident;
+  await page.route("**/diagnostics", (route) =>
+    route.fulfill({
+      json: {
+        application: selected,
+        diagnosis: snapshot,
+        incident: payload,
+      },
+    }),
+  );
+  const region = await openDiagnostics(page);
+  const old = region.getByRole("button", { name: "Preview redacted report" });
+  const preview = region.getByRole("button", {
+    name: "Preview incident report",
+  });
+  await expect(old).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  selected = application({ driver_uid: "original" });
+  await page.route(/\/webserver\/api\/apps\?/, (route) =>
+    route.fulfill({ json: { items: [selected], next_cursor: null } }),
+  );
+  for (const invalid of [
+    null,
+    { ...incident, driver_phase: "Failed" },
+    {
+      ...incident,
+      findings: [{ ...incident.findings[0], code: "crash_loop" }],
+    },
+    {
+      ...incident,
+      findings: [{ ...incident.findings[0], severity: "warning" }],
+    },
+    { ...incident, captured_at: "private" },
+    { ...incident, next_checks: ["private"] },
+    {
+      ...incident,
+      findings: [{ ...incident.findings[0], pod_role: "private" }],
+    },
+    { ...incident, findings: [{ ...incident.findings[0], count: 2 }] },
+  ]) {
+    payload = invalid;
+    await page.reload();
+    await page
+      .getByRole("button", { name: selected.name!, exact: true })
+      .click();
+    await expect(region.getByRole("article")).toContainText(finding.summary);
+    await expect(preview).toHaveCount(0);
+    await old.click();
+    await expect(
+      region.getByRole("button", { name: "Download redacted report" }),
+    ).toBeVisible();
+  }
+});
+
+test("an incident can split normalized diagnostic categories across roles and attempts", async ({
+  page,
+}) => {
+  const run = application({ driver_uid: "original" });
+  const group = incident.findings[0];
+  const grouped = {
+    ...incident,
+    findings: [
+      group,
+      { ...group, pod_role: "executor", attempt: "current", count: 2 },
+      { ...group, code: "unknown", severity: "unknown" },
+    ],
+  };
+  await page.route(
+    "**/webserver/api/apps/analytics/pods/report-1-driver",
+    (route) => route.fulfill({ json: run }),
+  );
+  await page.route("**/diagnostics", (route) =>
+    route.fulfill({
+      json: {
+        application: run,
+        diagnosis: {
+          ...snapshot,
+          findings: [
+            finding,
+            finding,
+            finding,
+            { ...finding, code: "private-code", severity: "private-severity" },
+          ],
+        },
+        incident: grouped,
+      },
+    }),
+  );
+  await page.goto("/tests/fixture.html?view=run");
+  await page.getByRole("button", { name: "Preview incident report" }).click();
+  const json = page.getByRole("textbox", { name: "Incident report JSON" });
+  expect(JSON.parse(await json.inputValue())).toEqual(grouped);
 });

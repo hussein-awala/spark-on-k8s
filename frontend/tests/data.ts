@@ -68,3 +68,24 @@ export const archiveApp = application({
   spark_ui_proxy: false,
   spark_history_proxy: true,
 });
+
+export const incident = {
+  schema_version: 1,
+  operation: "run_inspect",
+  error: null,
+  captured_at: "2026-11-07T10:12:34.112233+00:00",
+  driver_phase: "Running",
+  output_verification: "unknown",
+  coverage: { pods: 1, events: 1, incomplete: false, gaps: [] },
+  findings: [
+    {
+      code: "oom_killed",
+      severity: "error",
+      pod_role: "driver",
+      container_class: "main",
+      attempt: "previous",
+      count: 1,
+    },
+  ],
+  next_checks: ["check_memory"],
+};

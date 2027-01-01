@@ -1,14 +1,55 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 from datetime import UTC, datetime
 from importlib.metadata import distribution
+from pathlib import Path
 
 import pytest
 
 from conftest import AIRFLOW_INSTALLED
 
 pytestmark = pytest.mark.skipif(not AIRFLOW_INSTALLED, reason="Airflow extra is not installed")
+
+
+def save_private_incident(target, event):
+    raise AssertionError("DAG serialization must never run the worker callback")
+
+
+def test_detached_and_retried_cleanup_incidents_in_real_airflow(tmp_path):
+    """Run DAG.test in a disposable metadata database, including worker-side callback execution."""
+    dags = tmp_path / "dags"
+    dags.mkdir()
+    env = {
+        "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.defpath)),
+        "HOME": str(tmp_path),
+        "AIRFLOW_HOME": str(tmp_path),
+        "AIRFLOW_CONFIG": str(tmp_path / "airflow.cfg"),
+        "AIRFLOW__CORE__DAGS_FOLDER": str(dags),
+        "AIRFLOW__CORE__LOAD_EXAMPLES": "False",
+        "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"sqlite:///{tmp_path}/airflow.db",
+    }
+
+    def run(*args):
+        result = subprocess.run(
+            [sys.executable, "-I", *args],
+            env=env,
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=120,
+        )
+        assert result.returncode == 0, result.stdout
+        return result.stdout
+
+    run("-m", "airflow", "db", "migrate")
+    dag = shutil.copy(Path(__file__).with_name("incident_dag.py"), dags)
+    assert "AIRFLOW_INCIDENTS_OK" in run(dag)
 
 
 def test_installed_provider_is_discovered_with_its_extra_link():
@@ -54,11 +95,13 @@ def test_dag_round_trip_preserves_both_operators_templates_and_extra_links(tmp_p
             image="spark:{{ ds_nodash }}",
             app_path="local:///job.py",
             app_arguments=["{{ ds }}"],
+            on_spark_incident=save_private_incident,
         )
         sql = SparkSqlOnK8SOperator(
             task_id="sql",
             image="spark:{{ ds_nodash }}",
             sql="queries.sql",
+            on_spark_incident=save_private_incident,
         )
         application >> sql
 
@@ -70,7 +113,9 @@ def test_dag_round_trip_preserves_both_operators_templates_and_extra_links(tmp_p
         if hasattr(serialized_objects, "DagSerialization")
         else serialized_objects.SerializedDAG
     )
-    restored = serializer.from_dict(json.loads(json.dumps(serializer.to_dict(dag))))
+    serialized = json.dumps(serializer.to_dict(dag))
+    assert "save_private_incident" not in serialized
+    restored = serializer.from_dict(json.loads(serialized))
 
     assert restored.dag_id == dag.dag_id
     assert set(restored.task_ids) == {"application", "sql"}

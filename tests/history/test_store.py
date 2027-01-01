@@ -63,6 +63,16 @@ def test_restart_preserves_metadata_and_reused_pod_names_have_distinct_identitie
         assert db.execute("PRAGMA user_version").fetchone()[0] == 1
 
 
+def test_uid_filter_requires_namespace_and_intersects_the_configured_scope(database):
+    store, _, lease = database
+    store.snapshot("analytics", [record("one")], lease)
+    with pytest.raises(ValueError, match="namespace"):
+        store.list_runs(uid="one")
+    assert store.list_runs(uid="one", namespace="analytics", allowed_namespaces=("other",))["items"] == []
+    scope = ("analytics", "other")
+    assert store.list_runs(uid="one", namespace="other", allowed_namespaces=scope)["items"] == []
+
+
 def test_v1_namespace_index_upgrade_preserves_tied_pages_and_scope(database):
     store, _, lease = database
     store.snapshot("analytics", [record("a"), record("b")], lease)

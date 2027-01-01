@@ -24,6 +24,53 @@ needed to inspect them yourself.
 | [Failed driver](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/A.json) | Our detached Airflow task succeeded. Can I publish the index? | Hold publication. The driver's main container had a current OOM. Verify the commit manifest and retry ownership before another write. |
 | [Profile comparison](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/comparison.json) | Would increasing executor overhead address that driver OOM and fit the budget? | It targets executors. Two extra 512 MiB allocations raise peak requests from 4,608 to 5,632 MiB, 512 MiB over budget. |
 
+## Take the same workflow to a real incident
+
+Have an operator select the original cluster and the specific task attempt.
+Keep the receipt, logs, full diagnostics and task identifiers private. Confirm
+that the report may be shared with the chosen assistant.
+
+| Where the evidence lives | What to give the assistant |
+| --- | --- |
+| A run receipt in CI | The JSON from [`run inspect`](run-inspection.md), collected before cleanup. See the failure handler below. |
+| A live driver in the console or Airflow tab | The [reviewed incident download](diagnostics.md#share-an-incident-report-with-an-agent). The full diagnostics response includes private metadata. |
+| An [Airflow callback](airflow.md#saving-incidents-across-retries) | Extract just `event["inspection"]` when present. The MCP server accepts the nested report. Describe the approved scheduler outcome separately. A detached handoff or cleanup error has no inspection of its own. |
+| The driver is gone | Prefer a saved report. An operator can [check recorded metadata](run-history.md#look-up-a-saved-run-after-cleanup) using the namespace and original driver UID. Check collector freshness. If the record is missing or ambiguous, leave the result unknown. |
+| A different launcher | Use [`inspect_driver`](run-inspection.md#collect-from-python) with an independently recorded driver UID. Never select a replacement by name. |
+
+### Preserve evidence on a CI failure
+
+In a trusted runner, set `attempt_dir` to a fresh, private directory for this
+attempt. The following example waits for an existing submission. It preserves
+the waiting command's exit code even if the inspection fails. A timeout does
+not cancel the job.
+
+```bash
+umask 077
+: "${attempt_dir:?Set the private directory for this attempt}"
+rc=0
+spark-on-k8s run wait run.json --timeout 900 --output json > "$attempt_dir/wait.json" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  spark-on-k8s run inspect run.json --omit-time > "$attempt_dir/incident.json" || \
+    echo "Inspection unavailable. Check for an error document." >&2
+fi
+exit "$rc"
+```
+
+Keep stderr and `wait.json` inside CI. Use an always-run artifact step with
+restricted access and a retention limit for this attempt. Review just
+`incident.json` before sharing. A missing, empty or invalid file provides
+no evidence. An inspection error is its own result, never a Spark phase.
+
+### Check the data before publishing
+
+If the job feeds a search index, follow the [retrieval starter](starters.md#plan-a-retrieval-index-refresh).
+Its first refresh has six eligible links but only four distinct vector keys.
+The [named coverage check](agent_checks.md) demonstrates why a successful
+calculation can block publication. Three keys still need vectors. Ask the
+owner to reconcile committed writes before planning a retry. The two MCP
+tools cannot execute that check or publish the index.
+
 ## Choose a skill
 
 Review and copy the complete skill folder from a trusted checkout into your

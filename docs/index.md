@@ -81,6 +81,26 @@ machine. See [Spark compatibility](user-guide/spark_compatibility.md) for image 
     [:octicons-arrow-right-24: Chart deployment](user-guide/chart-deployments.md) ·
     [Remote submission](user-guide/remote-submission.md)
 
+-   :material-file-search-outline:{ .lg .middle } **Review a failure with an agent**
+
+    ---
+
+    Try a recorded incident, distinguish a driver OOM from executor loss
+    and check whether a proposed change fits its budget.
+
+    [:octicons-arrow-right-24: Offline skills and MCP](user-guide/agents.md) ·
+    [Inspect a run](user-guide/run-inspection.md)
+
+-   :material-database-search:{ .lg .middle } **Check a retrieval refresh**
+
+    ---
+
+    Plan changes after edits or access revocations. Count missing vectors
+    and verify a replay on synthetic data without calling a model.
+
+    [:octicons-arrow-right-24: Retrieval starter](user-guide/starters.md#plan-a-retrieval-index-refresh) ·
+    [Embedding coverage](user-guide/agent_checks.md)
+
 </div>
 
 Try the [ETL starter locally](user-guide/starters.md#order-events-to-parquet) before

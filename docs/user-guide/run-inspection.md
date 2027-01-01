@@ -92,6 +92,9 @@ drivers. Runtime failures produce only an error document, for example
 | 4 | `not_found` | The driver was missing at lookup. Its final state remains unknown. |
 | 5, 130 | `timeout`, `interrupted` | No complete observation was returned. |
 
+For an end-to-end example, follow the [CI failure handler](agents.md#preserve-evidence-on-a-ci-failure)
+or try the [offline troubleshooting skill](agents.md#choose-a-skill).
+
 ## Collect from Python
 
 ```python

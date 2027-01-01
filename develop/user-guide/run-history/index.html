@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="3133db4eb579507417c0cdd5664c29e1f690898b">
+    <meta name="documentation-source" content="33546e765e1b59e3b3f55a46c885d38dd361f8b2">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/3133db4eb579507417c0cdd5664c29e1f690898b"><code>3133db4eb579</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/33546e765e1b59e3b3f55a46c885d38dd361f8b2"><code>33546e765e1b</code></a>.
   
 
           </div>
@@ -1783,6 +1783,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Read-only HTTP API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-up-a-saved-run-after-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look up a saved run after cleanup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -6093,6 +6110,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Read-only HTTP API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-up-a-saved-run-after-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look up a saved run after cleanup
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -6346,7 +6380,11 @@ present pod. Combine any of the following query parameters.</p>
 <tbody>
 <tr>
 <td><code>namespace</code></td>
-<td>One recorded namespace. Omit to include all configured namespaces.</td>
+<td>One recorded namespace. Required with <code>uid</code>. Otherwise omit to include all configured namespaces.</td>
+</tr>
+<tr>
+<td><code>uid</code></td>
+<td>Exact, case-sensitive Kubernetes driver pod UID. Use 1–128 printable ASCII characters without spaces or commas. Supply <code>namespace</code> and <code>uid</code> once each.</td>
 </tr>
 <tr>
 <td><code>q</code></td>
@@ -6381,6 +6419,32 @@ does not move it between pages. Retention may remove rows between requests. Only
 namespaces are exposed, even if the database contains older records from another namespace.</p>
 <p>In <a href="../remote-submission/">remote mode</a>, history and metrics use the same operator bearer authorization
 as other API routes. The recorder does not introduce tenant-specific permissions.</p>
+<h3 id="look-up-a-saved-run-after-cleanup">Look up a saved run after cleanup<a class="headerlink" href="#look-up-a-saved-run-after-cleanup" title="Permanent link">&para;</a></h3>
+<p>If <a href="../automation/#observe-a-saved-run">live inspection</a> is unavailable, use the recorder for the
+original cluster. Pass the receipt's <code>run.namespace</code> and <code>run.driver_uid</code> as URL-encoded query
+parameters. For the example above, request both the collection state and the recorded attempt.</p>
+<div class="highlight"><pre><span></span><code><span class="err">GET /runs/v1/config</span>
+<span class="err">GET /runs/v1?namespace=analytics&amp;uid=6fb31548-331f-4c94-bb51-b0af6b8cd263</span>
+</code></pre></div>
+<p>An exact lookup returns zero or one item with <code>next_cursor: null</code>. A cursor returns HTTP 400.
+Omitting the namespace returns HTTP 422. A namespace outside the recorder's scope returns HTTP 403.
+Leave off other filters when investigating an attempt because they can hide a matching row.</p>
+<p>For agents and scripts, verify the response before reporting an outcome.</p>
+<ol>
+<li>Require one matching namespace and UID. Older servers may ignore <code>uid</code>, so reject a paged
+   response or an unexpected identity. Never substitute another driver with the same name or app ID.</li>
+<li>Read <code>fresh</code> and <code>last_success</code> for that namespace in <code>/runs/v1/config</code>. Report the row's
+   <code>last_seen</code> separately. A fresh collector can still miss a short-lived run.</li>
+<li>Keep the live lookup error separate from the last recorded phase. An empty result, disabled
+   recorder or failed read leaves the outcome unknown. A driver last seen <code>Running</code> with a
+   <code>disappeared_at</code> timestamp was absent at a later scan. Its final outcome is still unknown.
+   A recorded <code>Succeeded</code> or <code>Failed</code> describes the driver. Check data writes independently before
+   considering a retry.</li>
+</ol>
+<p>To compare attempts, look up each receipt separately. A changed image or Spark version can suggest
+what to investigate. The recorder cannot establish the cause of a failure, resource pressure or
+execution time. Share only the necessary differences with an agent. Names and image references
+can contain sensitive information.</p>
 <h2 id="health-and-prometheus">Health and Prometheus<a class="headerlink" href="#health-and-prometheus" title="Permanent link">&para;</a></h2>
 <p><code>/health</code> remains a lightweight liveness probe. <code>GET</code> and <code>HEAD /ready</code> check actual pod-list access in
 the configured namespaces, with a five-second overall deadline. Without history, readiness checks the
@@ -6520,7 +6584,7 @@ through <code>env</code>:</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 22:59:04 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:36:01 UTC">January 1, 2027</span>
   </span>
 
     

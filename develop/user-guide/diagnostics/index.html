@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="3133db4eb579507417c0cdd5664c29e1f690898b">
+    <meta name="documentation-source" content="33546e765e1b59e3b3f55a46c885d38dd361f8b2">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/3133db4eb579507417c0cdd5664c29e1f690898b"><code>3133db4eb579</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/33546e765e1b59e3b3f55a46c885d38dd361f8b2"><code>33546e765e1b</code></a>.
   
 
           </div>
@@ -1641,6 +1641,28 @@
     <span class="md-ellipsis">
       
         Share a redacted diagnostic report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#share-an-incident-report-with-an-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Share an incident report with an agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-just-the-incident-through-the-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read just the incident through the API
       
     </span>
   </a>
@@ -6075,6 +6097,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#share-an-incident-report-with-an-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Share an incident report with an agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#read-just-the-incident-through-the-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read just the incident through the API
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#export-a-summary-from-the-cli-or-python" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6218,6 +6262,43 @@ finding counts grouped by code and severity. Unrecognized codes and severities
 appear as <code>unknown</code>. It omits application and resource identifiers, event text,
 summaries and remediation. Review the remaining counts and failure categories
 before sharing.</p>
+<h3 id="share-an-incident-report-with-an-agent">Share an incident report with an agent<a class="headerlink" href="#share-an-incident-report-with-an-agent" title="Permanent link">&para;</a></h3>
+<p>In the current source tree, open the run link from a saved receipt or select
+<strong>Details</strong> for a live driver. In <strong>Diagnostics</strong>, choose <strong>Preview incident
+report</strong>. Review the categories and counts, optionally select <strong>Omit capture
+time</strong>, then choose <strong>Download incident report</strong> to save <code>spark-incident.json</code>.
+Both previews use the same snapshot. No second Kubernetes read or automatic
+upload takes place.</p>
+<p>The experimental <a href="../run-inspection/">run inspection format</a> adds driver phase,
+coverage gaps, container class, pod role, current or previous container state
+and suggested checks. It excludes names, UIDs, event text and log lines.
+For example, a previous executor failure can appear alongside a running driver.
+Check output independently before retrying a job that may have written data.</p>
+<p>The incident preview requires a successful snapshot matching the selected pod
+UID. Refresh closes it, and a failed refresh leaves only the previous display
+and legacy summary available. In Airflow the task binding also needs that UID.
+The backend verifies the task annotation and rechecks the authorized binding
+after collection. Older services or tasks without a recorded UID can still
+show regular diagnostics. The tab reads a live driver and cannot retrieve
+prior attempts after cleanup. See <a href="../airflow/#saving-incidents-across-retries">saving incidents across retries</a>.</p>
+<h3 id="read-just-the-incident-through-the-api">Read just the incident through the API<a class="headerlink" href="#read-just-the-incident-through-the-api" title="Permanent link">&para;</a></h3>
+<p>A trusted client can use the namespace, pod and UID from a previously verified
+receipt or launcher record. Send exactly one UID header and keep these
+coordinates inside the client. To omit the timestamp, use this request.</p>
+<div class="highlight"><pre><span></span><code><span class="nf">GET</span> <span class="nn">/webserver/api/apps/{namespace}/pods/{driver_pod}/incident?omit_time=true</span> <span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span>
+<span class="na">X-Spark-Driver-Uid</span><span class="o">:</span> <span class="l">&lt;observed-driver-uid&gt;</span>
+</code></pre></div>
+<p>A successful response contains only the incident JSON. Missing or malformed
+UIDs return HTTP 400. A changed UID returns HTTP 409 before executor or event
+collection. A missing driver returns HTTP 404. Treat errors as unavailable
+evidence and keep error bodies out of the agent's input. The route uses the
+same access controls and <code>pod_limit</code> and <code>event_limit</code> bounds as diagnostics.
+The UID checks driver identity and grants no permissions. Restrict a gateway
+to the intended reads if the client must have read-only access.</p>
+<p>The console sends the same UID header to <code>/diagnostics</code> to request an
+additional <code>incident</code> field. That <strong>full response contains identifying
+details</strong>. Share only the reviewed download. Requests without the header
+retain the original two-field response.</p>
 <h3 id="export-a-summary-from-the-cli-or-python">Export a summary from the CLI or Python<a class="headerlink" href="#export-a-summary-from-the-cli-or-python" title="Permanent link">&para;</a></h3>
 <p>Use <code>--output redacted-json</code> with a saved receipt to check the original
 driver UID, or with an application ID when you have no receipt.</p>
@@ -6263,7 +6344,7 @@ spark-on-k8s<span class="w"> </span>doctor<span class="w"> </span>--namespace<sp
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 23:16:14 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:36:01 UTC">January 1, 2027</span>
   </span>
 
     

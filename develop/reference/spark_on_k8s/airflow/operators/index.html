@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="3133db4eb579507417c0cdd5664c29e1f690898b">
+    <meta name="documentation-source" content="33546e765e1b59e3b3f55a46c885d38dd361f8b2">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/3133db4eb579507417c0cdd5664c29e1f690898b"><code>3133db4eb579</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/33546e765e1b59e3b3f55a46c885d38dd361f8b2"><code>33546e765e1b</code></a>.
   
 
           </div>
@@ -6705,6 +6705,24 @@ case, unless this attempt already streamed the driver log. 0 disables. Defaults 
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>on_spark_incident</code>
+            </td>
+            <td>
+                  <code><span title="callable">callable</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Experimental synchronous worker callback receiving a
+private IncidentTarget and a separate, shareable event for verified failure diagnoses,
+detached observation handoff or cleanup failure after success. Defaults to None.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>startup_timeout</code>
             </td>
             <td>
@@ -6785,16 +6803,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>spark_on_k8s/airflow/operators.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">  85</span>
-<span class="normal">  86</span>
-<span class="normal">  87</span>
-<span class="normal">  88</span>
-<span class="normal">  89</span>
-<span class="normal">  90</span>
-<span class="normal">  91</span>
-<span class="normal">  92</span>
-<span class="normal">  93</span>
-<span class="normal">  94</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">  94</span>
 <span class="normal">  95</span>
 <span class="normal">  96</span>
 <span class="normal">  97</span>
@@ -7721,7 +7730,77 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
 <span class="normal">1018</span>
 <span class="normal">1019</span>
 <span class="normal">1020</span>
-<span class="normal">1021</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">SparkOnK8SOperator</span><span class="p">(</span><span class="n">BaseOperator</span><span class="p">):</span>
+<span class="normal">1021</span>
+<span class="normal">1022</span>
+<span class="normal">1023</span>
+<span class="normal">1024</span>
+<span class="normal">1025</span>
+<span class="normal">1026</span>
+<span class="normal">1027</span>
+<span class="normal">1028</span>
+<span class="normal">1029</span>
+<span class="normal">1030</span>
+<span class="normal">1031</span>
+<span class="normal">1032</span>
+<span class="normal">1033</span>
+<span class="normal">1034</span>
+<span class="normal">1035</span>
+<span class="normal">1036</span>
+<span class="normal">1037</span>
+<span class="normal">1038</span>
+<span class="normal">1039</span>
+<span class="normal">1040</span>
+<span class="normal">1041</span>
+<span class="normal">1042</span>
+<span class="normal">1043</span>
+<span class="normal">1044</span>
+<span class="normal">1045</span>
+<span class="normal">1046</span>
+<span class="normal">1047</span>
+<span class="normal">1048</span>
+<span class="normal">1049</span>
+<span class="normal">1050</span>
+<span class="normal">1051</span>
+<span class="normal">1052</span>
+<span class="normal">1053</span>
+<span class="normal">1054</span>
+<span class="normal">1055</span>
+<span class="normal">1056</span>
+<span class="normal">1057</span>
+<span class="normal">1058</span>
+<span class="normal">1059</span>
+<span class="normal">1060</span>
+<span class="normal">1061</span>
+<span class="normal">1062</span>
+<span class="normal">1063</span>
+<span class="normal">1064</span>
+<span class="normal">1065</span>
+<span class="normal">1066</span>
+<span class="normal">1067</span>
+<span class="normal">1068</span>
+<span class="normal">1069</span>
+<span class="normal">1070</span>
+<span class="normal">1071</span>
+<span class="normal">1072</span>
+<span class="normal">1073</span>
+<span class="normal">1074</span>
+<span class="normal">1075</span>
+<span class="normal">1076</span>
+<span class="normal">1077</span>
+<span class="normal">1078</span>
+<span class="normal">1079</span>
+<span class="normal">1080</span>
+<span class="normal">1081</span>
+<span class="normal">1082</span>
+<span class="normal">1083</span>
+<span class="normal">1084</span>
+<span class="normal">1085</span>
+<span class="normal">1086</span>
+<span class="normal">1087</span>
+<span class="normal">1088</span>
+<span class="normal">1089</span>
+<span class="normal">1090</span>
+<span class="normal">1091</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">SparkOnK8SOperator</span><span class="p">(</span><span class="n">BaseOperator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Submit a Spark application on Kubernetes.</span>
 
 <span class="sd">    Args:</span>
@@ -7774,6 +7853,9 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
 <span class="sd">            "spark_failure_diagnosis" XCom key (not from on_kill). Defaults to True.</span>
 <span class="sd">        failure_log_tail_lines (int, optional): Also log the driver's last lines (0 to 1000) in that</span>
 <span class="sd">            case, unless this attempt already streamed the driver log. 0 disables. Defaults to 100.</span>
+<span class="sd">        on_spark_incident (callable, optional): Experimental synchronous worker callback receiving a</span>
+<span class="sd">            private IncidentTarget and a separate, shareable event for verified failure diagnoses,</span>
+<span class="sd">            detached observation handoff or cleanup failure after success. Defaults to None.</span>
 <span class="sd">        startup_timeout (int, optional): Timeout for the Spark application to start.</span>
 <span class="sd">            Defaults to 0 (no timeout).</span>
 <span class="sd">        max_runtime (int, optional): Maximum driver lifetime in seconds, counted from the driver</span>
@@ -7879,6 +7961,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
         <span class="n">max_runtime</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">reattach_by_label</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
         <span class="n">reattach_succeeded</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">on_spark_incident</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">IncidentTarget</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">):</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -7888,6 +7971,12 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
             <span class="ow">or</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">failure_log_tail_lines</span> <span class="o">&lt;=</span> <span class="n">MAX_LOG_TAIL_LINES</span>
         <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"failure_log_tail_lines must be an integer from 0 to </span><span class="si">{</span><span class="n">MAX_LOG_TAIL_LINES</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">on_spark_incident</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">on_spark_incident</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">iscoroutinefunction</span><span class="p">(</span><span class="n">on_spark_incident</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="n">iscoroutinefunction</span><span class="p">(</span><span class="n">on_spark_incident</span><span class="o">.</span><span class="fm">__call__</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"on_spark_incident must be a synchronous callable"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">image</span> <span class="o">=</span> <span class="n">image</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">app_path</span> <span class="o">=</span> <span class="n">app_path</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">namespace</span> <span class="o">=</span> <span class="n">namespace</span>
@@ -7931,6 +8020,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
         <span class="bp">self</span><span class="o">.</span><span class="n">on_kill_action</span> <span class="o">=</span> <span class="n">on_kill_action</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">failure_diagnostics</span> <span class="o">=</span> <span class="n">failure_diagnostics</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">failure_log_tail_lines</span> <span class="o">=</span> <span class="n">failure_log_tail_lines</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">on_spark_incident</span> <span class="o">=</span> <span class="n">on_spark_incident</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">startup_timeout</span> <span class="o">=</span> <span class="n">startup_timeout</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_runtime</span> <span class="o">=</span> <span class="n">max_runtime</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">reattach_by_label</span> <span class="o">=</span> <span class="n">reattach_by_label</span>
@@ -8414,6 +8504,43 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
                 <span class="sa">f</span><span class="s2">"Something went wrong: on_finish_action=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">on_finish_action</span><span class="si">}</span><span class="s2">, app_status=</span><span class="si">{</span><span class="n">app_status</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_send_incident</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">,</span>
+        <span class="n">outcome</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">driver</span><span class="p">:</span> <span class="n">k8s</span><span class="o">.</span><span class="n">V1Pod</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">diagnosis</span><span class="p">:</span> <span class="n">Diagnosis</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Keep routing identity out of the report. Never replace the task outcome with a sink error."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_spark_incident</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">task</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_task_identity</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+            <span class="k">if</span> <span class="p">(</span>
+                <span class="n">task</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="ow">or</span> <span class="n">task</span><span class="o">.</span><span class="n">task_id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">task_id</span>
+                <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">],</span> <span class="s2">"try_number"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="o">!=</span> <span class="n">task</span><span class="o">.</span><span class="n">try_number</span>
+                <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_driver_uid</span>
+            <span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Skipping Spark incident without a task identity and recorded driver UID."</span><span class="p">)</span>
+                <span class="k">return</span>
+            <span class="n">target</span> <span class="o">=</span> <span class="n">IncidentTarget</span><span class="p">(</span><span class="n">task</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">namespace</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_driver_pod_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_driver_uid</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">diagnosis</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">driver</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">matches_driver</span><span class="p">(</span><span class="n">driver</span><span class="p">)):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Skipping Spark incident without verified driver ownership."</span><span class="p">)</span>
+                <span class="k">return</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">on_spark_incident</span><span class="p">(</span>
+                <span class="n">target</span><span class="p">,</span>
+                <span class="p">{</span>
+                    <span class="s2">"schema_version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+                    <span class="s2">"operation"</span><span class="p">:</span> <span class="s2">"airflow_incident"</span><span class="p">,</span>
+                    <span class="s2">"outcome"</span><span class="p">:</span> <span class="n">outcome</span><span class="p">,</span>
+                    <span class="s2">"inspection"</span><span class="p">:</span> <span class="n">diagnosis</span><span class="o">.</span><span class="n">incident_report</span><span class="p">()</span> <span class="k">if</span> <span class="n">diagnosis</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+                <span class="p">},</span>
+            <span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="c1"># Sink errors can contain arbitrary payloads, endpoints or credentials.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Could not deliver the Spark incident. Continuing with the task outcome."</span><span class="p">)</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_log_failure_postmortem</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">spark_app_manager</span><span class="p">:</span> <span class="n">SparkAppManager</span><span class="p">,</span> <span class="n">status</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -8427,6 +8554,14 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_driver_pod_name</span> <span class="ow">or</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">failure_diagnostics</span> <span class="ow">or</span> <span class="n">tail_lines</span><span class="p">):</span>
             <span class="k">return</span>
         <span class="k">try</span><span class="p">:</span>
+            <span class="n">on_diagnosis</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_spark_incident</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">outcome</span> <span class="o">=</span> <span class="p">{</span>
+                    <span class="n">SparkAppStatus</span><span class="o">.</span><span class="n">Failed</span><span class="p">:</span> <span class="s2">"driver_failed"</span><span class="p">,</span>
+                    <span class="s2">"startup_timeout"</span><span class="p">:</span> <span class="s2">"startup_timeout"</span><span class="p">,</span>
+                    <span class="s2">"error"</span><span class="p">:</span> <span class="s2">"observation_error"</span><span class="p">,</span>
+                <span class="p">}</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">status</span><span class="p">,</span> <span class="s2">"driver_unknown"</span><span class="p">)</span>
+                <span class="n">on_diagnosis</span> <span class="o">=</span> <span class="n">partial</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_send_incident</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">outcome</span><span class="p">)</span>
             <span class="n">summary</span> <span class="o">=</span> <span class="n">log_failure_postmortem</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="p">,</span>
                 <span class="n">spark_app_manager</span><span class="o">.</span><span class="n">k8s_client_manager</span><span class="p">,</span>
@@ -8434,6 +8569,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
                 <span class="n">status</span><span class="o">=</span><span class="n">status</span><span class="p">,</span>
                 <span class="n">diagnose</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">failure_diagnostics</span><span class="p">,</span>
                 <span class="n">log_tail_lines</span><span class="o">=</span><span class="n">tail_lines</span><span class="p">,</span>
+                <span class="n">on_diagnosis</span><span class="o">=</span><span class="n">on_diagnosis</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">summary</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">context</span> <span class="ow">and</span> <span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ti"</span><span class="p">):</span>
                 <span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">]</span><span class="o">.</span><span class="n">xcom_push</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">XCOM_FAILURE_DIAGNOSIS</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">summary</span><span class="p">)</span>
@@ -8476,6 +8612,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
         <span class="bp">self</span><span class="o">.</span><span class="n">_persist_spark_ui_link</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_persist_console_metadata</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">app_waiter</span> <span class="o">==</span> <span class="n">AppWaiter</span><span class="o">.</span><span class="n">NO_WAIT</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_send_incident</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="s2">"detached"</span><span class="p">)</span>
             <span class="k">return</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">deferrable</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span>
@@ -8525,7 +8662,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
             <span class="n">app_status</span> <span class="o">=</span> <span class="n">spark_app_manager</span><span class="o">.</span><span class="n">app_status</span><span class="p">(</span><span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_driver_target</span><span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_persist_spark_history_ui_link</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">app_status</span> <span class="o">==</span> <span class="n">SparkAppStatus</span><span class="o">.</span><span class="n">Succeeded</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_clean_up_after_success</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_clean_up_after_success</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">app_status</span>
         <span class="n">failure</span> <span class="o">=</span> <span class="n">AirflowException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"The job finished with status: </span><span class="si">{</span><span class="n">app_status</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_log_failure_postmortem</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
@@ -8608,7 +8745,7 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
                 <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_persist_spark_history_ui_link</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">event</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"Succeeded"</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_clean_up_after_success</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">event</span><span class="p">[</span><span class="s2">"status"</span><span class="p">])</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_clean_up_after_success</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">event</span><span class="p">[</span><span class="s2">"status"</span><span class="p">],</span> <span class="n">context</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">event</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">event</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"error"</span><span class="p">:</span>
             <span class="n">failure</span> <span class="o">=</span> <span class="n">AirflowException</span><span class="p">(</span>
@@ -8624,10 +8761,13 @@ instance as the attempt's result instead of rerunning Spark. Defaults to False.<
             <span class="k">raise</span> <span class="n">failure</span> <span class="kn">from</span><span class="w"> </span><span class="nn">cleanup_error</span>
         <span class="k">raise</span> <span class="n">failure</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_clean_up_after_success</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">spark_app_manager</span><span class="p">:</span> <span class="n">SparkAppManager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_clean_up_after_success</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">spark_app_manager</span><span class="p">:</span> <span class="n">SparkAppManager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_clean_up</span><span class="p">(</span><span class="n">spark_app_manager</span><span class="p">,</span> <span class="n">app_status</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">cleanup_error</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_send_incident</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="s2">"cleanup_failed_after_success"</span><span class="p">)</span>
             <span class="c1"># Name the outcome: the bare cleanup error read as a Spark failure, and a retry reran the job.</span>
             <span class="k">raise</span> <span class="n">AirflowException</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"The job finished with status: </span><span class="si">{</span><span class="n">app_status</span><span class="si">}</span><span class="s2">, but its cleanup failed; "</span>
@@ -8745,60 +8885,60 @@ internal runner receives a JSON statement list and does not require a SQL parser
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>spark_on_k8s/airflow/operators.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1024</span>
-<span class="normal">1025</span>
-<span class="normal">1026</span>
-<span class="normal">1027</span>
-<span class="normal">1028</span>
-<span class="normal">1029</span>
-<span class="normal">1030</span>
-<span class="normal">1031</span>
-<span class="normal">1032</span>
-<span class="normal">1033</span>
-<span class="normal">1034</span>
-<span class="normal">1035</span>
-<span class="normal">1036</span>
-<span class="normal">1037</span>
-<span class="normal">1038</span>
-<span class="normal">1039</span>
-<span class="normal">1040</span>
-<span class="normal">1041</span>
-<span class="normal">1042</span>
-<span class="normal">1043</span>
-<span class="normal">1044</span>
-<span class="normal">1045</span>
-<span class="normal">1046</span>
-<span class="normal">1047</span>
-<span class="normal">1048</span>
-<span class="normal">1049</span>
-<span class="normal">1050</span>
-<span class="normal">1051</span>
-<span class="normal">1052</span>
-<span class="normal">1053</span>
-<span class="normal">1054</span>
-<span class="normal">1055</span>
-<span class="normal">1056</span>
-<span class="normal">1057</span>
-<span class="normal">1058</span>
-<span class="normal">1059</span>
-<span class="normal">1060</span>
-<span class="normal">1061</span>
-<span class="normal">1062</span>
-<span class="normal">1063</span>
-<span class="normal">1064</span>
-<span class="normal">1065</span>
-<span class="normal">1066</span>
-<span class="normal">1067</span>
-<span class="normal">1068</span>
-<span class="normal">1069</span>
-<span class="normal">1070</span>
-<span class="normal">1071</span>
-<span class="normal">1072</span>
-<span class="normal">1073</span>
-<span class="normal">1074</span>
-<span class="normal">1075</span>
-<span class="normal">1076</span>
-<span class="normal">1077</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">SparkSqlOnK8SOperator</span><span class="p">(</span><span class="n">SparkOnK8SOperator</span><span class="p">):</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1094</span>
+<span class="normal">1095</span>
+<span class="normal">1096</span>
+<span class="normal">1097</span>
+<span class="normal">1098</span>
+<span class="normal">1099</span>
+<span class="normal">1100</span>
+<span class="normal">1101</span>
+<span class="normal">1102</span>
+<span class="normal">1103</span>
+<span class="normal">1104</span>
+<span class="normal">1105</span>
+<span class="normal">1106</span>
+<span class="normal">1107</span>
+<span class="normal">1108</span>
+<span class="normal">1109</span>
+<span class="normal">1110</span>
+<span class="normal">1111</span>
+<span class="normal">1112</span>
+<span class="normal">1113</span>
+<span class="normal">1114</span>
+<span class="normal">1115</span>
+<span class="normal">1116</span>
+<span class="normal">1117</span>
+<span class="normal">1118</span>
+<span class="normal">1119</span>
+<span class="normal">1120</span>
+<span class="normal">1121</span>
+<span class="normal">1122</span>
+<span class="normal">1123</span>
+<span class="normal">1124</span>
+<span class="normal">1125</span>
+<span class="normal">1126</span>
+<span class="normal">1127</span>
+<span class="normal">1128</span>
+<span class="normal">1129</span>
+<span class="normal">1130</span>
+<span class="normal">1131</span>
+<span class="normal">1132</span>
+<span class="normal">1133</span>
+<span class="normal">1134</span>
+<span class="normal">1135</span>
+<span class="normal">1136</span>
+<span class="normal">1137</span>
+<span class="normal">1138</span>
+<span class="normal">1139</span>
+<span class="normal">1140</span>
+<span class="normal">1141</span>
+<span class="normal">1142</span>
+<span class="normal">1143</span>
+<span class="normal">1144</span>
+<span class="normal">1145</span>
+<span class="normal">1146</span>
+<span class="normal">1147</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">SparkSqlOnK8SOperator</span><span class="p">(</span><span class="n">SparkOnK8SOperator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Execute Spark SQL commands on Kubernetes.</span>
 
 <span class="sd">    This operator passes the SQL commands to a Python script that runs them on Spark,</span>
@@ -8904,7 +9044,7 @@ internal runner receives a JSON statement list and does not require a SQL parser
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:35:21 UTC">January 1, 2027</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:36:40 UTC">January 1, 2027</span>
   </span>
 
     

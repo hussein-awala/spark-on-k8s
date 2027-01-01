@@ -5,6 +5,8 @@ import time
 from collections import ChainMap
 from dataclasses import replace
 from enum import StrEnum
+from functools import partial
+from inspect import iscoroutinefunction
 from typing import TYPE_CHECKING, Any
 
 from airflow.exceptions import AirflowException
@@ -12,7 +14,12 @@ from kubernetes.client import ApiException
 
 from spark_on_k8s.airflow._compat import BaseOperator, get_current_context
 from spark_on_k8s.airflow.operator_links import SparkOnK8SOperatorLink
-from spark_on_k8s.airflow.postmortem import MAX_LOG_TAIL_LINES, describe_error, log_failure_postmortem
+from spark_on_k8s.airflow.postmortem import (
+    MAX_LOG_TAIL_LINES,
+    IncidentTarget,
+    describe_error,
+    log_failure_postmortem,
+)
 from spark_on_k8s.airflow.triggers import SparkOnK8STrigger
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.sql import (
@@ -30,6 +37,7 @@ from spark_on_k8s.utils.spark_app_status import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Literal
 
     import jinja2
@@ -37,6 +45,7 @@ if TYPE_CHECKING:
 
     from spark_on_k8s.airflow._compat import Context
     from spark_on_k8s.client import ExecutorInstances, PodResources
+    from spark_on_k8s.diagnostics import Diagnosis
     from spark_on_k8s.utils.console_models import AirflowTaskContext
     from spark_on_k8s.utils.types import ConfigMap
 
@@ -135,6 +144,9 @@ class SparkOnK8SOperator(BaseOperator):
             "spark_failure_diagnosis" XCom key (not from on_kill). Defaults to True.
         failure_log_tail_lines (int, optional): Also log the driver's last lines (0 to 1000) in that
             case, unless this attempt already streamed the driver log. 0 disables. Defaults to 100.
+        on_spark_incident (callable, optional): Experimental synchronous worker callback receiving a
+            private IncidentTarget and a separate, shareable event for verified failure diagnoses,
+            detached observation handoff or cleanup failure after success. Defaults to None.
         startup_timeout (int, optional): Timeout for the Spark application to start.
             Defaults to 0 (no timeout).
         max_runtime (int, optional): Maximum driver lifetime in seconds, counted from the driver
@@ -240,6 +252,7 @@ class SparkOnK8SOperator(BaseOperator):
         max_runtime: int | None = None,
         reattach_by_label: bool = True,
         reattach_succeeded: bool = False,
+        on_spark_incident: Callable[[IncidentTarget, dict[str, Any]], None] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -249,6 +262,12 @@ class SparkOnK8SOperator(BaseOperator):
             or not 0 <= failure_log_tail_lines <= MAX_LOG_TAIL_LINES
         ):
             raise ValueError(f"failure_log_tail_lines must be an integer from 0 to {MAX_LOG_TAIL_LINES}")
+        if on_spark_incident is not None and (
+            not callable(on_spark_incident)
+            or iscoroutinefunction(on_spark_incident)
+            or iscoroutinefunction(on_spark_incident.__call__)
+        ):
+            raise ValueError("on_spark_incident must be a synchronous callable")
         self.image = image
         self.app_path = app_path
         self.namespace = namespace
@@ -292,6 +311,7 @@ class SparkOnK8SOperator(BaseOperator):
         self.on_kill_action = on_kill_action
         self.failure_diagnostics = failure_diagnostics
         self.failure_log_tail_lines = failure_log_tail_lines
+        self.on_spark_incident = on_spark_incident
         self.startup_timeout = startup_timeout
         self.max_runtime = max_runtime
         self.reattach_by_label = reattach_by_label
@@ -775,6 +795,43 @@ class SparkOnK8SOperator(BaseOperator):
                 f"Something went wrong: on_finish_action={self.on_finish_action}, app_status={app_status}"
             )
 
+    def _send_incident(
+        self,
+        context: Context,
+        outcome: str,
+        driver: k8s.V1Pod | None = None,
+        diagnosis: Diagnosis | None = None,
+    ) -> None:
+        """Keep routing identity out of the report. Never replace the task outcome with a sink error."""
+        if self.on_spark_incident is None:
+            return
+        try:
+            task = self._task_identity(context)
+            if (
+                task is None
+                or task.task_id != self.task_id
+                or getattr(context["ti"], "try_number", None) != task.try_number
+                or not self._driver_uid
+            ):
+                self.log.warning("Skipping Spark incident without a task identity and recorded driver UID.")
+                return
+            target = IncidentTarget(task, self.namespace, self._driver_pod_name, self._driver_uid)
+            if diagnosis is not None and (driver is None or not target.matches_driver(driver)):
+                self.log.warning("Skipping Spark incident without verified driver ownership.")
+                return
+            self.on_spark_incident(
+                target,
+                {
+                    "schema_version": 1,
+                    "operation": "airflow_incident",
+                    "outcome": outcome,
+                    "inspection": diagnosis.incident_report() if diagnosis is not None else None,
+                },
+            )
+        except Exception:
+            # Sink errors can contain arbitrary payloads, endpoints or credentials.
+            self.log.warning("Could not deliver the Spark incident. Continuing with the task outcome.")
+
     def _log_failure_postmortem(
         self, spark_app_manager: SparkAppManager, status: str, context: Context | None = None
     ) -> None:
@@ -788,6 +845,14 @@ class SparkOnK8SOperator(BaseOperator):
         if not self._driver_pod_name or not (self.failure_diagnostics or tail_lines):
             return
         try:
+            on_diagnosis = None
+            if self.on_spark_incident is not None and context is not None:
+                outcome = {
+                    SparkAppStatus.Failed: "driver_failed",
+                    "startup_timeout": "startup_timeout",
+                    "error": "observation_error",
+                }.get(status, "driver_unknown")
+                on_diagnosis = partial(self._send_incident, context, outcome)
             summary = log_failure_postmortem(
                 self.log,
                 spark_app_manager.k8s_client_manager,
@@ -795,6 +860,7 @@ class SparkOnK8SOperator(BaseOperator):
                 status=status,
                 diagnose=self.failure_diagnostics,
                 log_tail_lines=tail_lines,
+                on_diagnosis=on_diagnosis,
             )
             if summary is not None and context and context.get("ti"):
                 context["ti"].xcom_push(key=self.XCOM_FAILURE_DIAGNOSIS, value=summary)
@@ -837,6 +903,7 @@ class SparkOnK8SOperator(BaseOperator):
         self._persist_spark_ui_link(context)
         self._persist_console_metadata(context)
         if self.app_waiter == AppWaiter.NO_WAIT:
+            self._send_incident(context, "detached")
             return
         if self.deferrable:
             self.defer(
@@ -886,7 +953,7 @@ class SparkOnK8SOperator(BaseOperator):
             app_status = spark_app_manager.app_status(**self._driver_target())
         self._persist_spark_history_ui_link(context)
         if app_status == SparkAppStatus.Succeeded:
-            self._clean_up_after_success(spark_app_manager, app_status)
+            self._clean_up_after_success(spark_app_manager, app_status, context)
             return app_status
         failure = AirflowException(f"The job finished with status: {app_status}")
         self._log_failure_postmortem(spark_app_manager, app_status, context)
@@ -969,7 +1036,7 @@ class SparkOnK8SOperator(BaseOperator):
                 )
         self._persist_spark_history_ui_link(context)
         if event["status"] == "Succeeded":
-            self._clean_up_after_success(spark_app_manager, event["status"])
+            self._clean_up_after_success(spark_app_manager, event["status"], context)
             return event["status"]
         if event["status"] == "error":
             failure = AirflowException(
@@ -985,10 +1052,13 @@ class SparkOnK8SOperator(BaseOperator):
             raise failure from cleanup_error
         raise failure
 
-    def _clean_up_after_success(self, spark_app_manager: SparkAppManager, app_status) -> None:
+    def _clean_up_after_success(
+        self, spark_app_manager: SparkAppManager, app_status, context: Context
+    ) -> None:
         try:
             self._clean_up(spark_app_manager, app_status)
         except Exception as cleanup_error:
+            self._send_incident(context, "cleanup_failed_after_success")
             # Name the outcome: the bare cleanup error read as a Spark failure, and a retry reran the job.
             raise AirflowException(
                 f"The job finished with status: {app_status}, but its cleanup failed; "

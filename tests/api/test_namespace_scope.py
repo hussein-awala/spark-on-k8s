@@ -163,6 +163,7 @@ def client():
         ("get", "/webserver/api/apps?namespace=kube-system"),
         ("get", "/webserver/api/apps/kube-system/pods/driver"),
         ("get", "/webserver/api/apps/kube-system/pods/driver/diagnostics"),
+        ("get", "/webserver/api/apps/kube-system/pods/driver/incident"),
         ("get", "/webserver/ui/kube-system/kube-dns/"),
         ("get", "/webserver/ui/kube-system/app-svc/api/v1/applications"),
         ("get", "/webserver/apps?namespace=kube-system"),

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from kubernetes_asyncio.client import CoreV1Api
 from starlette.responses import JSONResponse, Response
 
@@ -17,6 +17,7 @@ from spark_on_k8s.api.namespace_scope import namespace_scope
 from spark_on_k8s.history.collector import RunCollector, error_category
 from spark_on_k8s.history.settings import HistorySettings
 from spark_on_k8s.history.store import STATUSES, InvalidRunCursor, RunStore, timestamp
+from spark_on_k8s.utils.run import valid_driver_uid
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Run history and operational health"])
@@ -99,7 +100,12 @@ async def history_config():
 
 @router.get("/runs/v1")
 async def list_runs(
+    request: Request,
     namespace: Annotated[str | None, Query(max_length=63)] = None,
+    uid: Annotated[
+        str | None,
+        Query(min_length=1, max_length=128, description="Exact driver pod UID, requires namespace"),
+    ] = None,
     status: Literal["Pending", "Running", "Succeeded", "Failed", "Unknown"] | None = None,
     presence: Literal["all", "present", "missing"] = "all",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -119,6 +125,14 @@ async def list_runs(
 ):
     store = _store()
     settings = get_history_settings()
+    if uid is not None and (
+        not namespace
+        or not valid_driver_uid(uid)
+        or any(len(request.query_params.getlist(key)) != 1 for key in ("namespace", "uid"))
+    ):
+        raise HTTPException(
+            422, detail={"code": "invalid_request", "message": "Provide one namespace and one driver UID."}
+        )
     if namespace is not None and namespace not in settings.namespaces:
         raise HTTPException(
             403, detail={"code": "namespace_unavailable", "message": "Namespace is not recorded."}
@@ -136,6 +150,7 @@ async def list_runs(
         result = await asyncio.to_thread(
             store.list_runs,
             namespace=namespace,
+            uid=uid,
             status=status,
             presence=presence,
             q=(q or "").strip(),

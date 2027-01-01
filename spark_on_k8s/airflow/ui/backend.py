@@ -29,6 +29,7 @@ from spark_on_k8s.airflow.ui_config import UISettings, normalize_service_url
 from spark_on_k8s.utils.console_models import (
     ConsoleApplication,
     ConsoleDiagnostics,
+    ConsoleDiagnosticsWithIncident,
     ConsoleHistory,
     expected_driver_uid,
 )
@@ -210,6 +211,8 @@ def owns_task(binding: TaskBinding, application: ConsoleApplication) -> bool:
     return bool(
         binding.task_context
         and application.task_context
+        # A retry may adopt a previous attempt's driver. A newer attempt is never its owner.
+        and application.task_context.try_number <= binding.try_number
         and (binding.driver_uid is None or binding.driver_uid == application.driver_uid)
         and binding.task_context.owns_same_task(application.task_context)
     )
@@ -303,18 +306,34 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
         binding = await binding_for(request, reference)
         return await snapshot_for(request, binding)
 
-    @app.get("/api/diagnostics", response_model=ConsoleDiagnostics)
-    async def diagnostics(request: Request, reference: ReferenceDep, user: GetUserDep):
+    @app.get("/api/diagnostics", response_model=ConsoleDiagnosticsWithIncident | ConsoleDiagnostics)
+    async def diagnostics(request: Request, reference: ReferenceDep, user: GetUserDep, output: Response):
         await authorize(request, user, reference, DagAccessEntity.TASK_INSTANCE)
         binding = await binding_for(request, reference)
+        try:
+            selected = expected_driver_uid(request.headers.getlist(DRIVER_UID_HEADER))
+        except ValueError:
+            raise failure("invalid_request", "Invalid driver UID header.", 400) from None
+        # Older bindings may have no UID. Keep display diagnostics, but never export an
+        # incident without both a server-side binding and a matching viewer selection.
+        headers = {}
+        if selected is not None and binding.driver_uid is not None:
+            if selected != binding.driver_uid:
+                raise failure("driver_changed", "The selected driver changed. Refresh and try again.", 409)
+            headers[DRIVER_UID_HEADER] = binding.driver_uid
         response = await upstream(
             request,
             "GET",
             f"webserver/api/apps/{quote(binding.namespace, safe='')}/pods/"
             f"{quote(binding.driver_pod, safe='')}/diagnostics",
+            headers=headers,
         )
         try:
-            result = ConsoleDiagnostics.model_validate(response.json())
+            data = response.json()
+            if headers and isinstance(data, dict) and "incident" in data:
+                result = ConsoleDiagnosticsWithIncident.model_validate(data)
+            else:
+                result = ConsoleDiagnostics.model_validate(data)
         except ValueError as error:
             raise failure(
                 "invalid_response", "The Spark service returned invalid diagnostics.", 502
@@ -324,6 +343,7 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
             application.namespace != binding.namespace
             or application.driver_pod != binding.driver_pod
             or (binding.app_id and application.app_id != binding.app_id)
+            or (selected is not None and application.driver_uid != selected)
             or report.namespace != binding.namespace
             or report.driver_pod != binding.driver_pod
             or report.app_id != application.app_id
@@ -337,6 +357,14 @@ def create_ui_app(settings: UISettings | None = None) -> FastAPI:
                 "These diagnostics are not bound to the selected Airflow task.",
                 409,
             )
+        if (
+            isinstance(result, ConsoleDiagnosticsWithIncident)
+            and await binding_for(request, reference) != binding
+        ):
+            raise failure(
+                "binding_changed", "The task's Spark application changed. Refresh and try again.", 409
+            )
+        output.headers["Cache-Control"] = "no-store"
         return result
 
     @app.get("/api/capabilities")

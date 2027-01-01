@@ -64,6 +64,8 @@ export interface ApplicationPage {
 }
 
 export interface Diagnosis {
+  collected_at?: string;
+  incident?: unknown;
   schema_version: number;
   namespace: string;
   app_id: string;

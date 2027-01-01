@@ -420,6 +420,79 @@ error). A failure callback can read it with
 `ti.xcom_pull(task_ids=ti.task_id, map_indexes=ti.map_index, key="spark_failure_diagnosis")`.
 Airflow removes it when the next attempt starts.
 
+## Saving incidents across retries
+
+The experimental `on_spark_incident` option lets either operator send evidence
+to your own attempt store. It is off by default. When enabled, the worker calls
+a synchronous function with **two separate arguments**. Keep the first private.
+
+* `target` is an `IncidentTarget` from `spark_on_k8s.airflow.postmortem`. It
+  carries the current Airflow task identity plus `namespace`, `pod_name` and
+  the recorded `driver_uid`. Your trusted observer needs these to follow a
+  detached submission. Keep the cluster selection in your deployment.
+* `event` is a JSON-compatible dictionary with `schema_version=1`,
+  `operation="airflow_incident"`, `outcome` and `inspection`. Only the event
+  is intended for review before sharing. Check whether timestamps and counts
+  may leave the deployment. Keep task logs, XComs and routing metadata private.
+
+This example assumes a deployment-provided `attempt_store` that accepts a
+private routing key and an event. Use a short timeout and an idempotent write.
+
+```python
+def save_incident(target, event):
+    task = target.task
+    attempt_store.put_if_absent(
+        key=(task.task_key(), task.try_number, target.driver_uid),
+        event=event,
+        timeout=1,
+    )
+    if event["outcome"] == "detached":
+        attempt_store.enqueue_observation(target, timeout=1)
+
+
+job = SparkOnK8SOperator(
+    task_id="refresh_index",
+    namespace="spark",
+    image="my-spark-image:1",
+    app_path="local:///app/refresh.py",
+    on_spark_incident=save_incident,
+)
+```
+
+Airflow can serialize callback source with a mapped task or DAG defaults.
+Keep private values out of the function body and defaults. Resolve the storage
+connection and credentials on the worker.
+
+Scope the store to the Airflow deployment and cluster. The task key includes
+the DAG run, task, map and region. Save each observing try separately, even
+when it adopts an earlier driver's UID. Apply the same task access checks on
+every retrieval and set a retention limit. A key alone grants no permission.
+
+| Outcome | What the worker knows |
+| --- | --- |
+| `driver_failed`, `driver_unknown`, `startup_timeout`, `observation_error` | Before cleanup, `inspection` contains the [run report](run-inspection.md) from the existing postmortem. A trigger observation error can coincide with a running driver. |
+| `detached` | `no_wait` returned a submission or adoption. The observer must still determine the Spark result. |
+| `cleanup_failed_after_success` | Spark succeeded and cleanup raised. A retry can submit another run. Check the output commit before retrying. |
+
+The last two outcomes carry `inspection=None` and make no extra Kubernetes
+reads. A trusted detached observer should read the named driver in the original
+cluster and require `target.matches_driver(pod)` before collecting evidence
+from **that same pod**. Treat a missing or replaced driver as an unknown outcome.
+Store the observation separately from the original handoff. No event verifies
+data publication or the final Airflow task state.
+
+Failure reports require `failure_diagnostics=True`, an available diagnosis,
+a matching driver UID, and a matching Airflow task annotation on the inspected
+pod. The operator skips delivery without a task identity or recorded UID.
+There is no delivery on ordinary waiting success, driver disappearance,
+`on_kill` or worker loss. A missing event cannot establish success.
+
+The callback runs on the worker, including after deferred resumption, after
+the postmortem's bounded reads. It adds its own latency. Keep the callback
+short and queue further work. An ordinary callback exception produces a
+generic warning. Cleanup, XCom and task failure handling proceed as usual.
+Delivery is best effort, with no built-in queue or automatic retry.
+
 ## Native task tab in Airflow 3
 
 The optional **Spark on Kubernetes** tab is available for `SparkOnK8SOperator` and

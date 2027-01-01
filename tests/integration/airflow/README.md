@@ -21,6 +21,15 @@ cases require a real Pending/Unschedulable pod and operator cleanup even when
 Failure and timeout cases must log the operator's failure postmortem: the failures
 a driver log tail, the timeouts an `unschedulable` finding read before deletion.
 Successful cases must not log one.
+For each failure and timeout, an opt-in callback must also save one incident
+in a private temporary directory before the evidence is lost. The harness
+checks the owning task key, attempt, driver UID, outcome and observed phase
+after the DAG finishes, including after timeout cleanup. The success cases
+must produce no incidents.
+
+The separate installed-wheel test `tests/airflow/incident_dag.py` runs in a
+disposable Airflow home with simulated Spark operations. It checks a successful
+`no_wait` task and two distinct attempts after cleanup fails on Spark success.
 
 Two cases exercise dynamically mapped tasks. `mapped-deferred` resumes both
 mapped instances. In `mapped-reattach`, index 1 raises an exception after

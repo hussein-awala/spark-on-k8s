@@ -254,8 +254,8 @@ at an arbitrary current kubeconfig context.
   selection and cleanup from `quickstart-result.json`, and fails if the credential
   value appears in any saved evidence. The pull Secret is referenced but unused,
   because kind nodes already hold the image; registry authentication is not covered.
-- `tests/integration/starters/check.py` verifies ETL/Iceberg output and replay in
-  the selected Spark image. Its container-local results do not validate shared
+- `tests/integration/starters/check.py` verifies ETL, Iceberg and retrieval
+  output and replay in the selected Spark image. Its container-local results do not validate shared
   storage provisioning on a target cluster.
 - `tests/integration/sso_gateway/check.sh` is an opt-in check that no workflow runs.
   It deploys `examples/sso-gateway` with a mock OIDC provider in a kind cluster named

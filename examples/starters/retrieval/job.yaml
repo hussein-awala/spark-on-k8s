@@ -1,0 +1,27 @@
+apiVersion: spark-on-k8s/v1
+kind: SparkJob
+metadata:
+  name: retrieval-plan
+spec:
+  image: starter-retrieval:4.3.0
+  image_pull_policy: Never
+  app_path: local:///opt/spark/work-dir/starters/retrieval/job.py
+  app_arguments:
+    - --previous
+    - /opt/spark/work-dir/starters/retrieval/previous
+    - --current
+    - /opt/spark/work-dir/starters/retrieval/current
+    - --inventory
+    - /opt/spark/work-dir/starters/retrieval/inventory.json
+    - --output
+    - /data/retrieval
+  namespace: spark
+  service_account: spark
+  app_waiter: log
+  max_runtime: 600
+  executor_instances:
+    initial: 1
+  driver_pod_template: ../driver.yaml
+  executor_pod_template: ../executor.yaml
+  spark_conf:
+    spark.sql.shuffle.partitions: 2

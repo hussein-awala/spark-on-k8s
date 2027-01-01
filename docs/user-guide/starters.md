@@ -1,6 +1,6 @@
-# ETL and lakehouse starters
+# ETL, lakehouse and retrieval starters
 
-The source checkout includes two small projects with data, application images,
+The source checkout includes three small projects with data, application images,
 and [portable job definitions](jobs.md). Each has real Spark execution checks;
 they are starting points for batch pipelines, not production storage or catalog
 installations. Run the following commands from the repository root.
@@ -93,6 +93,119 @@ This is a single-writer demonstration. The bootstrap step is not a concurrent
 initialization protocol, and snapshot cleanup or retention policies are not
 configured. Set those policies before growing a real table indefinitely.
 
+## Plan a retrieval index refresh
+
+Use `examples/starters/retrieval/` to answer two questions before an embedding
+job runs. Which document links changed, and how many distinct vectors are
+missing? This Spark 4.3.0 starter stages a plan on synthetic data. It makes no
+model calls and leaves the index untouched.
+
+```bash
+docker build -f examples/starters/retrieval/Dockerfile -t starter-retrieval:4.3.0 .
+docker run --rm --network none --memory 2g --cpus 2 \
+  -e SPARK_LOCAL_IP=127.0.0.1 \
+  --mount "type=bind,source=$PWD/tests/integration/starters/check.py,target=/opt/spark/work-dir/check.py,readonly" \
+  --entrypoint /opt/spark/bin/spark-submit starter-retrieval:4.3.0 \
+  --master 'local[2]' --conf spark.ui.enabled=false --conf spark.driver.host=127.0.0.1 \
+  /opt/spark/work-dir/check.py --case retrieval --project /opt/spark/work-dir/starters \
+  --work-dir /tmp/starter-check --spark-version 4.3.0
+```
+
+Look for `SPARK_STARTER_OK`. Of seven current documents, one lost access and
+six can be indexed with four distinct vectors. The starter can reuse one
+existing vector. Editing a document, deleting one, revoking another and moving
+a fourth to a different audience invalidate four old links.
+
+| Scenario | Remove links | Add links | Missing vectors |
+| --- | ---: | ---: | ---: |
+| Refresh from `s1` to `s2` | 4 | 5 | 3 |
+| Links updated, original vector inventory | 0 | 0 | 3 |
+| Replay after simulated complete commit | 0 | 0 | 0 |
+| Change either model or chunker revision | 6 | 6 | 4 |
+
+### Inputs and safeguards
+
+- `--previous` must reproduce the last committed links. `--current` is a new,
+  complete source snapshot. Each directory contains JSON Lines in
+  `documents.json` and a single `manifest.json` record. The check rejects an
+  unconfirmed or empty snapshot, missing revisions, incorrect totals, duplicate
+  tenant/document pairs, mismatched snapshot IDs and missing eligible text.
+  Use immutable snapshots and trusted counts. Counts alone cannot prove
+  completeness. Never pass an incremental change feed as a full snapshot.
+- Each document is one chunk. The vector key combines tenant, policy revision,
+  model revision, chunker revision and SHA-256 of the UTF-8 body. A link adds
+  the document ID. Equal text can share a vector only within the same scope.
+  `staff-v1` and `private-v1` represent fixed reader sets per tenant under the
+  same policy rules on both snapshots. Other or missing policies are denied.
+  Change the policy revision whenever readers change. If you change the
+  allowlist itself, compare against the committed links or reconstruct them
+  with the original allowlist first. Applying today's rules to both snapshots
+  can hide links that still need to be revoked.
+- `--inventory` lists the keys of **available** vectors as JSON Lines. Supply
+  confirmed successes from the sink. Stale inventory can hide missing vectors.
+  Retain the input revisions and inventory version with the run.
+
+### Staging and replay
+
+On Kubernetes, `job.yaml` stages a fresh directory under
+`/data/retrieval/<Spark application ID>/` for each application. Use a single
+writer and discard incomplete attempts. Require successful completion and
+verify the final JSON `manifest` against the intended snapshots and revisions
+before consuming either Parquet dataset.
+
+- `coverage` has an `add` or `keep` row for each eligible current document,
+  an `exclude` placeholder for each denied document and a `remove` row for
+  each obsolete link. `missing` flags eligible links without a matching vector.
+  Removing one link can leave other references to the same vector.
+- `requests` selects one representative document ID per missing key. Before
+  embedding, retrieve the authorized source from the pinned snapshot and
+  verify the digest and current access again. Enforce revocations at query
+  time immediately, even while a refresh is pending.
+
+The application prints aggregate counts. Its `publish_allowed` check requires at
+least one eligible key, zero missing keys and no pending link changes. A true
+result cannot authorize publication or prove a sink commit. Apply changes and
+verify the index separately before advancing the committed snapshot. Keep
+staging, digests and raw logs private. Check whether even small aggregate counts
+are safe to share with an agent. The shared demo volume is for synthetic data.
+
+### Batch prediction and evaluation
+
+For local inference, build a reviewed image with a pinned model and dependencies.
+Use [Spark's batch prediction UDF](https://spark.apache.org/docs/latest/api/python/reference/api/pyspark.ml.functions.predict_batch_udf.html)
+on revalidated requests. For a paid API, hand the request keys to a rate-limited
+worker that deduplicates retries and reconciles successful responses by key.
+[Spark can retry tasks](https://spark.apache.org/docs/4.3.0/configuration.html#scheduling),
+so calling that API per row can repeat charges.
+
+To prepare a separate evaluation cohort, start with approved, redacted
+`traces` and `references` DataFrames for one tenant and fixed input versions.
+This example keeps matched requests for one model and stops on conflicting
+observations. Choose a new private `cohort_path` for each version.
+
+```python
+from pyspark.sql import functions as F
+
+matched = (
+    traces.where("model = 'm1'")
+    .select("request_id", "question")
+    .join(references.select("request_id", "expected_response"), "request_id")
+    .dropna()
+    .distinct()
+)
+if matched.groupBy("request_id").count().where("count > 1").take(1):
+    raise ValueError("Conflicting evaluation records")
+matched.select(
+    F.create_map(F.lit("question"), "question").alias("inputs"),
+    F.create_map(F.lit("expected_response"), "expected_response").alias("expectations"),
+).write.parquet(cohort_path)
+```
+
+Track unmatched requests separately. The evaluation system can read the
+Parquet as a [Spark DataFrame for MLflow](https://mlflow.org/docs/latest/genai/eval-monitor/running-evaluation/eval-examples/#evaluate-using-a-spark-dataframe)
+and choose a compatible prediction function and scorers. Both handoffs are
+optional adaptations. The starter image includes no model or MLflow dependency.
+
 ## Submit on Kubernetes
 
 Configure namespace `spark` and service account `spark` as described in
@@ -114,11 +227,12 @@ Continue only when the claim is `Bound`. For a local kind cluster, preload the
 images; the job files use `image_pull_policy: Never`:
 
 ```bash
-kind load docker-image starter-etl:4.3.0 starter-lakehouse:4.0.5
+kind load docker-image starter-etl:4.3.0 starter-lakehouse:4.0.5 starter-retrieval:4.3.0
 uv run --no-sync spark-on-k8s job validate examples/starters/etl/job.yaml
 uv run --no-sync spark-on-k8s job plan examples/starters/etl/job.yaml --output json
 uv run --no-sync spark-on-k8s job submit examples/starters/etl/job.yaml --timeout 300
 uv run --no-sync spark-on-k8s job submit examples/starters/lakehouse/job.yaml --timeout 300
+uv run --no-sync spark-on-k8s job submit examples/starters/retrieval/job.yaml --timeout 600
 ```
 
 For another cluster, push the images to a registry it can access, then update the

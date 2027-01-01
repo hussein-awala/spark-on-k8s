@@ -1,0 +1,5 @@
+{"snapshot":"s1","tenant":"A","doc":"a","policy":"staff-v1","body":"Intro"}
+{"snapshot":"s1","tenant":"A","doc":"b","policy":"staff-v1","body":"Draft"}
+{"snapshot":"s1","tenant":"A","doc":"c","policy":"staff-v1","body":"Withdrawn"}
+{"snapshot":"s1","tenant":"A","doc":"d","policy":"staff-v1","body":"Restricted"}
+{"snapshot":"s1","tenant":"A","doc":"e","policy":"staff-v1","body":"Guide"}

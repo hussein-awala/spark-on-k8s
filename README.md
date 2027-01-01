@@ -386,7 +386,7 @@ Run the following commands from a source checkout. The examples use namespace
 above. See the [examples guide](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/examples/) for the application
 code, driver configuration and executor templates, and the
 [Airflow guide](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/airflow/) for DAG examples.
-The [ETL and Iceberg starters](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/starters/) include real data checks
+The [ETL, Iceberg and retrieval starters](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/starters/) include real data checks
 and portable job definitions for shared-storage deployments.
 [SQL jobs](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/sql/) can be submitted from the CLI or Python without Airflow.
 [Spark compatibility](https://hussein.awala.fr/spark-on-k8s/latest/user-guide/spark_compatibility/) describes the Spark 3.5

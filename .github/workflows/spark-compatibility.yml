@@ -128,6 +128,21 @@ jobs:
             /opt/spark/work-dir/check_starters.py --case etl \
             --project /opt/spark/work-dir/starters --work-dir /tmp/starter-check \
             --spark-version "$SPARK_VERSION" 2>&1 | tee "$RUNNER_TEMP/starter-results/etl.log"
+      - name: Check retrieval inventory, link changes and replay on Spark 4.3
+        timeout-minutes: 5
+        if: matrix.spark == '4.3.0'
+        run: |
+          set -euo pipefail
+          docker build --build-arg "SPARK_IMAGE=$SPARK_IMAGE" -f examples/starters/retrieval/Dockerfile \
+            -t "starter-retrieval:$SPARK_VERSION" .
+          mkdir -p "$RUNNER_TEMP/starter-results"
+          docker run --rm --network none --memory 2g --cpus 2 -e SPARK_LOCAL_IP=127.0.0.1 \
+            --mount "type=bind,source=$PWD/tests/integration/starters/check.py,target=/opt/spark/work-dir/check.py,readonly" \
+            --entrypoint /opt/spark/bin/spark-submit "starter-retrieval:$SPARK_VERSION" \
+            --master 'local[2]' --conf spark.ui.enabled=false --conf spark.driver.host=127.0.0.1 \
+            /opt/spark/work-dir/check.py --case retrieval \
+            --project /opt/spark/work-dir/starters --work-dir /tmp/starter-check \
+            --spark-version "$SPARK_VERSION" 2>&1 | tee "$RUNNER_TEMP/starter-results/retrieval.log"
       - name: Cache the pinned Spark 4.0 Iceberg runtime
         if: matrix.spark == '4.0.5'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

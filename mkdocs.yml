@@ -115,7 +115,7 @@ nav:
           - SQL jobs: user-guide/sql.md
           - Driver pod templates: user-guide/driver_pod_templates.md
           - Application examples: user-guide/examples.md
-          - ETL and lakehouse starters: user-guide/starters.md
+          - ETL, lakehouse and retrieval starters: user-guide/starters.md
       - Integrate and automate:
           - CLI automation and recovery: user-guide/automation.md
           - Ecosystem recipes: user-guide/recipes.md

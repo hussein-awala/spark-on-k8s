@@ -6,6 +6,8 @@ using the existing submission machinery. The separate
 [connection profiles guide](spark_connect.md) covers client sessions and existing
 services. For the complete local notebook workflow, including an isolated kernel,
 planned restart and cleanup, use [Jupyter notebooks on Kubernetes](jupyter.md).
+For a short-lived workspace running one approved operation, see the
+[embedding coverage example](agent_checks.md).
 
 This feature creates one driver and its private Services in an existing namespace.
 It does not restart a failed driver or restore sessions after a driver replacement.

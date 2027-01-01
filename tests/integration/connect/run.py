@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -76,6 +77,13 @@ def main():
                         assert not second.catalog.tableExists("private_view")
                         assert second.sql("SELECT 2 AS value").first().value == 2
                     assert first.range(3).count() == 3
+                    # Run the operator example's aggregate against the real Connect client.
+                    examples = Path(__file__).resolve().parents[3] / "examples/agent_checks"
+                    query = runpy.run_path(str(examples / "_query.py"))
+                    expected = runpy.run_path(str(examples / "check.py"))["EXPECTED"]
+                    for snapshot, counts in expected.items():
+                        assert query["aggregate"](query["fixture"](first, snapshot)) == counts
+                    result["coverage_snapshots"] = sorted(expected)
                 try:
                     with profile.session(expected_app_id="different-application"):
                         raise AssertionError("Mismatched application yielded a session")

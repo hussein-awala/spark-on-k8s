@@ -29,7 +29,7 @@
     
     
       
-        <title>ETL and lakehouse starters - Spark on Kubernetes</title>
+        <title>ETL, lakehouse and retrieval starters - Spark on Kubernetes</title>
       
     
     
@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="cb7d655382942767af68969a8411121bccf97fc5">
+    <meta name="documentation-source" content="569bb1385b8ff7316319a4c46226bf5a58e2aac1">
   
 
   </head>
@@ -90,7 +90,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#etl-and-lakehouse-starters" class="md-skip">
+        <a href="#etl-lakehouse-and-retrieval-starters" class="md-skip">
           Skip to content
         </a>
       
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/cb7d655382942767af68969a8411121bccf97fc5"><code>cb7d65538294</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/569bb1385b8ff7316319a4c46226bf5a58e2aac1"><code>569bb1385b8f</code></a>.
   
 
           </div>
@@ -148,7 +148,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              ETL and lakehouse starters
+              ETL, lakehouse and retrieval starters
             
           </span>
         </div>
@@ -1012,7 +1012,7 @@
   <span class="md-ellipsis">
     
   
-    ETL and lakehouse starters
+    ETL, lakehouse and retrieval starters
   
 
     
@@ -1030,7 +1030,7 @@
   <span class="md-ellipsis">
     
   
-    ETL and lakehouse starters
+    ETL, lakehouse and retrieval starters
   
 
     
@@ -1074,6 +1074,56 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plan-a-retrieval-index-refresh" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan a retrieval index refresh
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Plan a retrieval index refresh">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inputs-and-safeguards" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inputs and safeguards
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#staging-and-replay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging and replay
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#batch-prediction-and-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batch prediction and evaluation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -5922,6 +5972,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plan-a-retrieval-index-refresh" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan a retrieval index refresh
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Plan a retrieval index refresh">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inputs-and-safeguards" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inputs and safeguards
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#staging-and-replay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staging and replay
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#batch-prediction-and-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batch prediction and evaluation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#submit-on-kubernetes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5968,8 +6068,8 @@
   
 
 
-<h1 id="etl-and-lakehouse-starters">ETL and lakehouse starters<a class="headerlink" href="#etl-and-lakehouse-starters" title="Permanent link">&para;</a></h1>
-<p>The source checkout includes two small projects with data, application images,
+<h1 id="etl-lakehouse-and-retrieval-starters">ETL, lakehouse and retrieval starters<a class="headerlink" href="#etl-lakehouse-and-retrieval-starters" title="Permanent link">&para;</a></h1>
+<p>The source checkout includes three small projects with data, application images,
 and <a href="../jobs/">portable job definitions</a>. Each has real Spark execution checks;
 they are starting points for batch pipelines, not production storage or catalog
 installations. Run the following commands from the repository root.</p>
@@ -6060,6 +6160,135 @@ at runtime. Check merges, replay safety, and reading the pre-merge snapshot:</p>
 This is a single-writer demonstration. The bootstrap step is not a concurrent
 initialization protocol, and snapshot cleanup or retention policies are not
 configured. Set those policies before growing a real table indefinitely.</p>
+<h2 id="plan-a-retrieval-index-refresh">Plan a retrieval index refresh<a class="headerlink" href="#plan-a-retrieval-index-refresh" title="Permanent link">&para;</a></h2>
+<p>Use <code>examples/starters/retrieval/</code> to answer two questions before an embedding
+job runs. Which document links changed, and how many distinct vectors are
+missing? This Spark 4.3.0 starter stages a plan on synthetic data. It makes no
+model calls and leaves the index untouched.</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>build<span class="w"> </span>-f<span class="w"> </span>examples/starters/retrieval/Dockerfile<span class="w"> </span>-t<span class="w"> </span>starter-retrieval:4.3.0<span class="w"> </span>.
+docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>--memory<span class="w"> </span>2g<span class="w"> </span>--cpus<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-e<span class="w"> </span><span class="nv">SPARK_LOCAL_IP</span><span class="o">=</span><span class="m">127</span>.0.0.1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--mount<span class="w"> </span><span class="s2">"type=bind,source=</span><span class="nv">$PWD</span><span class="s2">/tests/integration/starters/check.py,target=/opt/spark/work-dir/check.py,readonly"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--entrypoint<span class="w"> </span>/opt/spark/bin/spark-submit<span class="w"> </span>starter-retrieval:4.3.0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--master<span class="w"> </span><span class="s1">'local[2]'</span><span class="w"> </span>--conf<span class="w"> </span>spark.ui.enabled<span class="o">=</span><span class="nb">false</span><span class="w"> </span>--conf<span class="w"> </span>spark.driver.host<span class="o">=</span><span class="m">127</span>.0.0.1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>/opt/spark/work-dir/check.py<span class="w"> </span>--case<span class="w"> </span>retrieval<span class="w"> </span>--project<span class="w"> </span>/opt/spark/work-dir/starters<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--work-dir<span class="w"> </span>/tmp/starter-check<span class="w"> </span>--spark-version<span class="w"> </span><span class="m">4</span>.3.0
+</code></pre></div>
+<p>Look for <code>SPARK_STARTER_OK</code>. Of seven current documents, one lost access and
+six can be indexed with four distinct vectors. The starter can reuse one
+existing vector. Editing a document, deleting one, revoking another and moving
+a fourth to a different audience invalidate four old links.</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th style="text-align: right;">Remove links</th>
+<th style="text-align: right;">Add links</th>
+<th style="text-align: right;">Missing vectors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Refresh from <code>s1</code> to <code>s2</code></td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td>Links updated, original vector inventory</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td>Replay after simulated complete commit</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Change either model or chunker revision</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4</td>
+</tr>
+</tbody>
+</table>
+<h3 id="inputs-and-safeguards">Inputs and safeguards<a class="headerlink" href="#inputs-and-safeguards" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>--previous</code> must reproduce the last committed links. <code>--current</code> is a new,
+  complete source snapshot. Each directory contains JSON Lines in
+  <code>documents.json</code> and a single <code>manifest.json</code> record. The check rejects an
+  unconfirmed or empty snapshot, missing revisions, incorrect totals, duplicate
+  tenant/document pairs, mismatched snapshot IDs and missing eligible text.
+  Use immutable snapshots and trusted counts. Counts alone cannot prove
+  completeness. Never pass an incremental change feed as a full snapshot.</li>
+<li>Each document is one chunk. The vector key combines tenant, policy revision,
+  model revision, chunker revision and SHA-256 of the UTF-8 body. A link adds
+  the document ID. Equal text can share a vector only within the same scope.
+  <code>staff-v1</code> and <code>private-v1</code> represent fixed reader sets per tenant under the
+  same policy rules on both snapshots. Other or missing policies are denied.
+  Change the policy revision whenever readers change. If you change the
+  allowlist itself, compare against the committed links or reconstruct them
+  with the original allowlist first. Applying today's rules to both snapshots
+  can hide links that still need to be revoked.</li>
+<li><code>--inventory</code> lists the keys of <strong>available</strong> vectors as JSON Lines. Supply
+  confirmed successes from the sink. Stale inventory can hide missing vectors.
+  Retain the input revisions and inventory version with the run.</li>
+</ul>
+<h3 id="staging-and-replay">Staging and replay<a class="headerlink" href="#staging-and-replay" title="Permanent link">&para;</a></h3>
+<p>On Kubernetes, <code>job.yaml</code> stages a fresh directory under
+<code>/data/retrieval/&lt;Spark application ID&gt;/</code> for each application. Use a single
+writer and discard incomplete attempts. Require successful completion and
+verify the final JSON <code>manifest</code> against the intended snapshots and revisions
+before consuming either Parquet dataset.</p>
+<ul>
+<li><code>coverage</code> has an <code>add</code> or <code>keep</code> row for each eligible current document,
+  an <code>exclude</code> placeholder for each denied document and a <code>remove</code> row for
+  each obsolete link. <code>missing</code> flags eligible links without a matching vector.
+  Removing one link can leave other references to the same vector.</li>
+<li><code>requests</code> selects one representative document ID per missing key. Before
+  embedding, retrieve the authorized source from the pinned snapshot and
+  verify the digest and current access again. Enforce revocations at query
+  time immediately, even while a refresh is pending.</li>
+</ul>
+<p>The application prints aggregate counts. Its <code>publish_allowed</code> check requires at
+least one eligible key, zero missing keys and no pending link changes. A true
+result cannot authorize publication or prove a sink commit. Apply changes and
+verify the index separately before advancing the committed snapshot. Keep
+staging, digests and raw logs private. Check whether even small aggregate counts
+are safe to share with an agent. The shared demo volume is for synthetic data.</p>
+<h3 id="batch-prediction-and-evaluation">Batch prediction and evaluation<a class="headerlink" href="#batch-prediction-and-evaluation" title="Permanent link">&para;</a></h3>
+<p>For local inference, build a reviewed image with a pinned model and dependencies.
+Use <a href="https://spark.apache.org/docs/latest/api/python/reference/api/pyspark.ml.functions.predict_batch_udf.html">Spark's batch prediction UDF</a>
+on revalidated requests. For a paid API, hand the request keys to a rate-limited
+worker that deduplicates retries and reconciles successful responses by key.
+<a href="https://spark.apache.org/docs/4.3.0/configuration.html#scheduling">Spark can retry tasks</a>,
+so calling that API per row can repeat charges.</p>
+<p>To prepare a separate evaluation cohort, start with approved, redacted
+<code>traces</code> and <code>references</code> DataFrames for one tenant and fixed input versions.
+This example keeps matched requests for one model and stops on conflicting
+observations. Choose a new private <code>cohort_path</code> for each version.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pyspark.sql</span><span class="w"> </span><span class="kn">import</span> <span class="n">functions</span> <span class="k">as</span> <span class="n">F</span>
+
+<span class="n">matched</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">traces</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="s2">"model = 'm1'"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="s2">"request_id"</span><span class="p">,</span> <span class="s2">"question"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">references</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="s2">"request_id"</span><span class="p">,</span> <span class="s2">"expected_response"</span><span class="p">),</span> <span class="s2">"request_id"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">distinct</span><span class="p">()</span>
+<span class="p">)</span>
+<span class="k">if</span> <span class="n">matched</span><span class="o">.</span><span class="n">groupBy</span><span class="p">(</span><span class="s2">"request_id"</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="s2">"count &gt; 1"</span><span class="p">)</span><span class="o">.</span><span class="n">take</span><span class="p">(</span><span class="mi">1</span><span class="p">):</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Conflicting evaluation records"</span><span class="p">)</span>
+<span class="n">matched</span><span class="o">.</span><span class="n">select</span><span class="p">(</span>
+    <span class="n">F</span><span class="o">.</span><span class="n">create_map</span><span class="p">(</span><span class="n">F</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="s2">"question"</span><span class="p">),</span> <span class="s2">"question"</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"inputs"</span><span class="p">),</span>
+    <span class="n">F</span><span class="o">.</span><span class="n">create_map</span><span class="p">(</span><span class="n">F</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="s2">"expected_response"</span><span class="p">),</span> <span class="s2">"expected_response"</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"expectations"</span><span class="p">),</span>
+<span class="p">)</span><span class="o">.</span><span class="n">write</span><span class="o">.</span><span class="n">parquet</span><span class="p">(</span><span class="n">cohort_path</span><span class="p">)</span>
+</code></pre></div>
+<p>Track unmatched requests separately. The evaluation system can read the
+Parquet as a <a href="https://mlflow.org/docs/latest/genai/eval-monitor/running-evaluation/eval-examples/#evaluate-using-a-spark-dataframe">Spark DataFrame for MLflow</a>
+and choose a compatible prediction function and scorers. Both handoffs are
+optional adaptations. The starter image includes no model or MLflow dependency.</p>
 <h2 id="submit-on-kubernetes">Submit on Kubernetes<a class="headerlink" href="#submit-on-kubernetes" title="Permanent link">&para;</a></h2>
 <p>Configure namespace <code>spark</code> and service account <code>spark</code> as described in
 <a href="../getting_started/">Getting Started</a>. The job definitions mount the same PVC at
@@ -6074,11 +6303,12 @@ kubectl<span class="w"> </span>-n<span class="w"> </span>spark<span class="w"> <
 </code></pre></div>
 <p>Continue only when the claim is <code>Bound</code>. For a local kind cluster, preload the
 images; the job files use <code>image_pull_policy: Never</code>:</p>
-<div class="highlight"><pre><span></span><code>kind<span class="w"> </span>load<span class="w"> </span>docker-image<span class="w"> </span>starter-etl:4.3.0<span class="w"> </span>starter-lakehouse:4.0.5
+<div class="highlight"><pre><span></span><code>kind<span class="w"> </span>load<span class="w"> </span>docker-image<span class="w"> </span>starter-etl:4.3.0<span class="w"> </span>starter-lakehouse:4.0.5<span class="w"> </span>starter-retrieval:4.3.0
 uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>spark-on-k8s<span class="w"> </span>job<span class="w"> </span>validate<span class="w"> </span>examples/starters/etl/job.yaml
 uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>spark-on-k8s<span class="w"> </span>job<span class="w"> </span>plan<span class="w"> </span>examples/starters/etl/job.yaml<span class="w"> </span>--output<span class="w"> </span>json
 uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>spark-on-k8s<span class="w"> </span>job<span class="w"> </span>submit<span class="w"> </span>examples/starters/etl/job.yaml<span class="w"> </span>--timeout<span class="w"> </span><span class="m">300</span>
 uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>spark-on-k8s<span class="w"> </span>job<span class="w"> </span>submit<span class="w"> </span>examples/starters/lakehouse/job.yaml<span class="w"> </span>--timeout<span class="w"> </span><span class="m">300</span>
+uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>spark-on-k8s<span class="w"> </span>job<span class="w"> </span>submit<span class="w"> </span>examples/starters/retrieval/job.yaml<span class="w"> </span>--timeout<span class="w"> </span><span class="m">600</span>
 </code></pre></div>
 <p>For another cluster, push the images to a registry it can access, then update the
 job files' image names and use <code>IfNotPresent</code>. Change the input and output paths
@@ -6138,7 +6368,7 @@ layout, production storage capacity baseline or data retention policy.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 7, 2026 23:37:11 UTC">November 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 23:20:53 UTC">January 1, 2027</span>
   </span>
 
     

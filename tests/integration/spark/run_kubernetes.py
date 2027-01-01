@@ -18,6 +18,7 @@ from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import RunHandle
 
 REQUEST_TIMEOUT = (5, 20)
+JAVA_FIXTURE = "local:///opt/spark/fixtures/integration.jar"
 
 
 def read_logs(api, namespace, pod_name, **kwargs):
@@ -173,7 +174,7 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         options["sql"] = ";\n".join(queries) + ";"
     elif scenario == "java":
         options.update(
-            app_path="local:///opt/spark/work-dir/integration.jar",
+            app_path=JAVA_FIXTURE,
             class_name="IntegrationJob",
             app_arguments=[args.spark_version],
         )
@@ -559,7 +560,7 @@ def run_native_case(api, submitter, args, namespace):
             *(arg for key, value in properties.items() for arg in ("--conf", f"{key}={value}")),
             "--class",
             "IntegrationJob",
-            "local:///opt/spark/work-dir/integration.jar",
+            JAVA_FIXTURE,
             args.spark_version,
         ],
     )

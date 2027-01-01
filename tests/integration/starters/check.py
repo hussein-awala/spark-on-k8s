@@ -60,9 +60,120 @@ def check_lakehouse(spark, project: Path):
     return {"case": "iceberg", "replays": 2, "orders": expected, "initial_snapshot": first["before_snapshot"]}
 
 
+def check_retrieval(spark, project: Path, output: Path):
+    source = project / "retrieval"
+    job = load_job(source / "job.py")
+    current = source / "current"
+    inventory = source / "inventory.json"
+
+    def plan(name, previous, desired, available):
+        return job.run(spark, str(previous), str(desired), str(available), str(output / name))
+
+    first = plan("refresh", source / "previous", current, inventory)
+    assert first == {
+        "operation": "embedding_coverage",
+        "schema_version": 1,
+        "source_records": 7,
+        "eligible_links": 6,
+        "eligible_keys": 4,
+        "excluded_records": 1,
+        "missing_keys": 3,
+        "links_to_remove": 4,
+        "links_to_add": 5,
+        "publish_allowed": False,
+    }, first
+    manifest = spark.read.json(str(output / "refresh/manifest")).first().asDict()
+    assert manifest == {
+        "application_id": spark.sparkContext.applicationId,
+        "previous": "s1",
+        "current": "s2",
+        "model": "m1",
+        "chunker": "c1",
+        **first,
+    }
+
+    coverage = spark.read.parquet(str(output / "refresh/coverage"))
+    rows = coverage.collect()
+    # Edited, deleted, revoked and re-scoped links must all leave the old audience.
+    assert {(r.tenant, r.doc, r.policy) for r in rows if r.action == "remove"} == {
+        ("A", doc, "staff-v1") for doc in "bcde"
+    }
+    assert {(r.tenant, r.doc) for r in rows if r.action == "add"} == {
+        ("A", "b"),
+        ("A", "e"),
+        ("A", "f"),
+        ("A", "g"),
+        ("B", "a"),
+    }
+    assert [(r.tenant, r.doc) for r in rows if r.action == "keep"] == [("A", "a")]
+    assert all(not r.missing for r in rows if r.action in {"remove", "exclude"})
+    excluded = [r for r in rows if r.action == "exclude"]
+    assert len(excluded) == 1 and all(excluded[0][field] is None for field in job.LINK)
+    assert "body" not in coverage.columns
+    requests = spark.read.parquet(str(output / "refresh/requests"))
+    assert set(requests.columns) == set(job.LINK)
+    # A/f reuses A/a. Identical text from B/a needs its own vector. A/b and
+    # A/g share a single request. A/e changed audience despite unchanged text.
+    assert {(r.tenant, r.doc, r.policy) for r in requests.collect()} == {
+        ("A", "b", "staff-v1"),
+        ("A", "e", "private-v1"),
+        ("B", "a", "staff-v1"),
+    }
+    # Replaying the same source with an incomplete inventory still requests repairs.
+    partial = plan("partial", current, current, inventory)
+    assert partial == {**first, "links_to_add": 0, "links_to_remove": 0}
+    committed = output / "committed"
+    coverage.where("action IN ('add', 'keep')").select(*job.KEY).write.json(str(committed))
+    replay = plan("replay", current, current, committed)
+    assert replay == {**partial, "missing_keys": 0, "publish_allowed": True}
+    assert spark.read.parquet(str(output / "replay/requests")).count() == 0
+
+    manifest = json.loads((current / "manifest.json").read_text())
+    documents = (current / "documents.json").read_text().splitlines()
+
+    def fixture(name, lines, **metadata):
+        path = output / name
+        path.mkdir()
+        (path / "manifest.json").write_text(json.dumps({**manifest, **metadata}))
+        (path / "documents.json").write_text("\n".join(lines))
+        return path
+
+    for revision in ["model", "chunker"]:
+        changed = fixture(revision, documents, **{revision: "v2"})
+        result = plan("new-" + revision, current, changed, committed)
+        assert result == {**first, "links_to_add": 6, "links_to_remove": 6, "missing_keys": 4}
+    # An unrecognized audience is denied even when the document was present.
+    denied = fixture("denied", [json.dumps({**json.loads(documents[0]), "policy": "unknown"})], records=1)
+    result = plan("denied-replay", denied, denied, committed)
+    assert result == {
+        **replay,
+        "source_records": 1,
+        "eligible_keys": 0,
+        "eligible_links": 0,
+        "excluded_records": 1,
+        "publish_allowed": False,
+    }
+    for invalid in [
+        fixture("unconfirmed", documents, complete=False),
+        fixture("empty", [], records=0),
+        fixture("missing-revision", documents, model=None),
+        fixture("missing-text", [json.dumps({**json.loads(documents[0]), "body": None})], records=1),
+        fixture("truncated", documents[:-1]),
+        fixture("duplicate", [*documents[:-1], documents[0]]),
+        fixture("wrong-snapshot", documents, snapshot="unexpected"),
+    ]:
+        try:
+            job.snapshot(spark, str(invalid))
+        except ValueError as exc:
+            assert "snapshot" in str(exc).lower()
+        else:
+            raise AssertionError(f"Accepted invalid snapshot {invalid.name}")
+    return {"case": "retrieval", "refresh": first, "replay": replay}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Execute and verify the starter outputs using real Spark")
-    parser.add_argument("--case", choices=["etl", "iceberg"], required=True)
+    parser.add_argument("--case", choices=["etl", "iceberg", "retrieval"], required=True)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--spark-version", required=True)
@@ -83,11 +194,12 @@ def main():
     spark = builder.getOrCreate()
     try:
         assert spark.version == args.spark_version
-        result = (
-            check_etl(spark, args.project, args.work_dir / "etl")
-            if args.case == "etl"
-            else check_lakehouse(spark, args.project)
-        )
+        if args.case == "etl":
+            result = check_etl(spark, args.project, args.work_dir / "etl")
+        elif args.case == "retrieval":
+            result = check_retrieval(spark, args.project, args.work_dir / "retrieval")
+        else:
+            result = check_lakehouse(spark, args.project)
         print("SPARK_STARTER_OK " + json.dumps({"spark": spark.version, **result}), flush=True)
     finally:
         spark.stop()

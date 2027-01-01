@@ -1,0 +1,12 @@
+**
+!examples/
+!examples/starters/
+!examples/starters/retrieval/
+!examples/starters/retrieval/job.py
+!examples/starters/retrieval/inventory.json
+!examples/starters/retrieval/previous/
+!examples/starters/retrieval/previous/documents.json
+!examples/starters/retrieval/previous/manifest.json
+!examples/starters/retrieval/current/
+!examples/starters/retrieval/current/documents.json
+!examples/starters/retrieval/current/manifest.json

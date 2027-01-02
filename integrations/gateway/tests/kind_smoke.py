@@ -126,6 +126,7 @@ def policy(args, namespace):
     return Policy(
         name="smoke",
         revision="1",
+        strict_handoff=True,
         max_drivers=1,
         max_sessions=4,
         idle_seconds=120,

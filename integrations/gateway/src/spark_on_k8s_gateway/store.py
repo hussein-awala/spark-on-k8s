@@ -19,6 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolClosed
 
+from spark_on_k8s_gateway import handoff
 from spark_on_k8s_gateway.contracts import GatewayError, Policy, Principal, Route, Task
 
 _DELETE_ATTEMPTS = 5
@@ -324,7 +325,8 @@ class Store:
                 """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
                           reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
                           slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended
-                   FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
+                   FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations,
+                        gateway_handoff_operations
                    LIMIT 0"""
             )
 
@@ -633,9 +635,11 @@ class Store:
 
             return _confirmed_until(db, route.lease_id)
 
-    def begin(self, route: Route, operation_id: str, *, attempt_id=None, deadline=None) -> float:
+    def begin(
+        self, route: Route, operation_id: str, *, attempt_id=None, deadline=None, retain=False
+    ) -> float:
         with self._db(deadline) as db:
-            _session(db, route)
+            _, lease = _session(db, route)
             # Only the original handler can resolve a lost commit reply before
             # dispatch. A different RPC (or an old row with NULL) cannot match.
             if not db.execute(
@@ -647,6 +651,10 @@ class Store:
                 (route.lease_id, route.session_id, _uuid(operation_id), attempt_id),
             ).rowcount:
                 raise GatewayError("conflict", "This operation is already registered.")
+            if retain:
+                handoff.record(
+                    db, route.driver_id, lease["principal"], route.session_id, operation_id, route.lease_id
+                )
             return _confirmed_until(db, route.lease_id)
 
     def finish(self, route: Route, operation_id: str, *, success: bool, deadline=None):
@@ -857,6 +865,20 @@ class Store:
             else:
                 raise _lost()
 
+    def record_probe(self, task: Task, session_id: str, operation_id: str):
+        with self._db() as db:
+            driver = self._claimed(db, task)
+            if task.action != "create" or driver["state"] != "creating" or driver["stale"]:
+                raise _lost()
+            handoff.record(db, task.driver_id, handoff.probe_user(task.driver_id), session_id, operation_id)
+
+    def expected_handoff(self, task: Task) -> handoff.Evidence:
+        with self._db() as db:
+            driver = self._claimed(db, task)
+            if task.action != "verify" or driver["state"] != "verifying" or driver["stale"]:
+                raise _lost()
+            return handoff.expected(db, task.driver_id)
+
     def deleted(self, task: Task):
         with self._db() as db:
             driver = self._claimed(db, task)
@@ -864,6 +886,7 @@ class Store:
             if task.action != action or driver["state"] != "deleting" or driver["stale"]:
                 raise _lost()
             _transition(db, driver, "gone")
+            db.execute("DELETE FROM gateway_handoff_operations WHERE driver_id=%s", (task.driver_id,))
             db.execute(
                 "UPDATE gateway_drivers SET receipt=NULL, endpoint=NULL WHERE id=%s", (task.driver_id,)
             )

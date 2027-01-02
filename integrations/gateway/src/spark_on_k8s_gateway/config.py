@@ -33,6 +33,7 @@ class _Profile(_Config):
     isolation: Isolation = "exclusive"
     min_remaining_seconds: int = Field(default=0, ge=0, le=2**31 - 1)
     named_detach_seconds: int = Field(default=0, ge=0, le=3600)
+    strict_handoff: bool = False
 
 
 class Settings(_Config):

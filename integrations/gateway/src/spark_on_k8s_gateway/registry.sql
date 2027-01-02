@@ -111,3 +111,14 @@ ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS named_ended boolean NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS gateway_live_names ON gateway_leases
     (principal, profile, coalesce(named_team,''), named_name)
     WHERE named_name IS NOT NULL AND state <> 'released' AND NOT named_ended;
+
+-- Strict reuse retains only ExecutePlan identifiers through physical deletion.
+-- The initial SDK readiness probe has no workload lease.
+CREATE TABLE IF NOT EXISTS gateway_handoff_operations (
+    driver_id text NOT NULL REFERENCES gateway_drivers,
+    principal text NOT NULL,
+    session_id text NOT NULL,
+    operation_id text NOT NULL,
+    lease_id text REFERENCES gateway_leases,
+    PRIMARY KEY (driver_id,principal,session_id,operation_id)
+);

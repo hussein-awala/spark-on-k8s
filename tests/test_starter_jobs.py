@@ -80,7 +80,7 @@ docker() { touch started; }
     assert (tmp_path / "started").exists() is runs
 
 
-@pytest.mark.parametrize("starter", ["etl", "lakehouse", "retrieval"])
+@pytest.mark.parametrize("starter", ["etl", "lakehouse", "retrieval", "ai"])
 def test_starter_job_plans_share_the_same_storage(root_path, starter, monkeypatch, tmp_path):
     root = Path(root_path) / "examples/starters"
     # Paths to templates belong to the job file, independent of the caller's cwd.
@@ -100,6 +100,21 @@ def test_starter_job_plans_share_the_same_storage(root_path, starter, monkeypatc
     executor = yaml.safe_load(template["data"]["executor-template.yaml"])
     assert executor["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"] == "spark-starter-data"
     assert executor["spec"]["containers"][0]["volumeMounts"][0]["mountPath"] == "/data"
+    if starter == "ai":
+        base = "/opt/spark/work-dir/starters/ai"
+        assert job.spec["app_path"] == f"local://{base}/job.py"
+        assert job.spec["image"] == "starter-ai:4.3.0"
+        assert job.spec["max_runtime"] == 600
+        assert job.spec["app_arguments"] == [
+            "--source",
+            base,
+            "--output",
+            "/data/ai",
+            "--task",
+            "all",
+            "--batch-size",
+            "2",
+        ]
     if starter == "retrieval":
         base = "/opt/spark/work-dir/starters/retrieval"
         assert job.spec["app_path"] == f"local://{base}/job.py"

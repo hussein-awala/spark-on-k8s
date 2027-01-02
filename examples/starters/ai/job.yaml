@@ -1,0 +1,27 @@
+apiVersion: spark-on-k8s/v1
+kind: SparkJob
+metadata:
+  name: ai-workloads
+spec:
+  image: starter-ai:4.3.0
+  image_pull_policy: Never
+  app_path: local:///opt/spark/work-dir/starters/ai/job.py
+  app_arguments:
+    - --source
+    - /opt/spark/work-dir/starters/ai
+    - --output
+    - /data/ai
+    - --task
+    - all
+    - --batch-size
+    - "2"
+  namespace: spark
+  service_account: spark
+  app_waiter: log
+  max_runtime: 600
+  executor_instances:
+    initial: 1
+  driver_pod_template: ../driver.yaml
+  executor_pod_template: ../executor.yaml
+  spark_conf:
+    spark.sql.shuffle.partitions: 2

@@ -1,0 +1,12 @@
+{"tenant":"A","policy":"staff-v1","request_id":"r1","approved":true,"split":"evaluation","question":"Where is my invoice?"}
+{"tenant":"A","policy":"staff-v1","request_id":"r1","approved":true,"split":"evaluation","question":"Where is my invoice?"}
+{"tenant":"A","policy":"staff-v1","request_id":"r2","approved":true,"split":"evaluation","question":"Can I get a discount?"}
+{"tenant":"B","policy":"staff-v1","request_id":"r1","approved":true,"split":"evaluation","question":"How do I reset my password?"}
+{"tenant":"A","policy":"staff-v1","request_id":"r3","approved":true,"split":"evaluation","question":"Unlabeled holdout"}
+{"tenant":"A","policy":"staff-v1","request_id":"t1","approved":true,"split":"training","question":"How do I request a refund?"}
+{"tenant":"A","policy":"staff-v1","request_id":"t2","approved":true,"split":"training","question":"How do I REQUEST  a refund?"}
+{"tenant":"A","policy":"staff-v1","request_id":"t3","approved":true,"split":"training","question":"Where\u00a0is\u2003my INVOICE?"}
+{"tenant":"A","policy":"staff-v1","request_id":"t4","approved":true,"split":"training","question":"Cannot login"}
+{"tenant":"A","policy":"staff-v1","request_id":"t5","approved":false,"split":"training","question":"Unapproved record"}
+{"tenant":"A","policy":"staff-v1","request_id":"t6","approved":true,"split":"training","question":"Please check case-1234"}
+{"tenant":"A","policy":"staff-v1","request_id":"t7","approved":true,"split":"training","question":"Unlabeled holdout"}

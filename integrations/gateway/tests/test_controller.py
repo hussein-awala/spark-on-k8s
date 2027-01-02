@@ -124,6 +124,23 @@ def test_driver_requires_a_runtime_ceiling_and_validated_resources():
         server_config({**POLICY.compute, "driver_resources": {"cpu": -1}})
 
 
+@pytest.mark.parametrize("strict", [False, True])
+def test_only_strict_drivers_pin_connect_history(cluster, monkeypatch, strict):
+    conf = {"spark.sql.shuffle.partitions": "8", "spark.sql.connect.ui.retainedSessions": "100"}
+    policy = replace(POLICY, strict_handoff=strict, compute={**POLICY.compute, "spark_conf": conf.copy()})
+    monkeypatch.setattr(controller.handoff, "capture_probe", Mock(return_value=("session", "operation")))
+    cluster.store.next_task.return_value = task("create")
+    assert Controller(cluster.store, {"ci": policy}, cluster.backend).step()
+    cluster.store.ready.assert_called_once()
+    actual = cluster.client.create_connect_server.call_args.args[0].spark_conf
+    expected = conf.copy()
+    if strict:
+        expected["spark.sql.connect.ui.retainedSessions"] = "1000"
+        expected["spark.sql.connect.ui.retainedStatements"] = "1000"
+    assert actual == expected
+    assert policy.compute["spark_conf"] == conf
+
+
 def test_persist_before_readiness_and_fence_publication(cluster, monkeypatch):
     monkeypatch.setattr(WaitDeadline, "remaining", lambda self: 47)
     store = cluster.store

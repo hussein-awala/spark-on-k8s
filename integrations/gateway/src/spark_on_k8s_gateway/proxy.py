@@ -348,7 +348,13 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             confirmed_until = _registry_write(
                 context,
                 bound_until,
-                lambda deadline: self.store.begin(route, call_id, attempt_id=attempt_id, deadline=deadline),
+                lambda deadline: self.store.begin(
+                    route,
+                    call_id,
+                    attempt_id=attempt_id,
+                    deadline=deadline,
+                    retain=policy.strict_handoff and method == "ExecutePlan",
+                ),
             )
             success = False
             lost = False
@@ -389,7 +395,14 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                             request.operation_id,
                         ):
                             raise GatewayError("lost", "Unexpected operation release response.")
-                success = True
+                # A reattachable stream can end before delivery of the terminal
+                # marker. Server-side close alone cannot prove it was read.
+                incomplete = (
+                    method == "ExecutePlan"
+                    and terminal is None
+                    and any(option.reattach_options.reattachable for option in request.request_options)
+                )
+                success = not policy.strict_handoff or (context.is_active() and not incomplete)
             except grpc.RpcError as error:
                 if route.holder_id and (
                     error.code() == grpc.StatusCode.UNAVAILABLE

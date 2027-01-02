@@ -127,7 +127,7 @@ class Spark(rpc.SparkConnectServiceServicer):
 
 
 @pytest.fixture
-def relay():
+def relay(request):
     backend = Spark()
     store = Mock()
     server = grpc.server(ThreadPoolExecutor(max_workers=4))
@@ -152,7 +152,7 @@ def relay():
 
     store.activate.side_effect = activate
     auth = Mock(side_effect=authenticate)
-    add_proxy(proxy, store, {"batch": POLICY}, auth, max_streams=1)
+    add_proxy(proxy, store, {"batch": getattr(request, "param", POLICY)}, auth, max_streams=1)
     target = f"127.0.0.1:{proxy.add_insecure_port('127.0.0.1:0')}"
     server.start()
     proxy.start()
@@ -186,7 +186,7 @@ def test_first_plan_pins_identity_and_interrupt_routes_from_another_channel(rela
     relay.store.bind.side_effect = None
     relay.store.activate.assert_called_once_with(relay.route, relay.backend.server_id)
     relay.store.begin.assert_called_once_with(
-        relay.store.bind.return_value, request.operation_id, attempt_id=ANY, deadline=ANY
+        relay.store.bind.return_value, request.operation_id, attempt_id=ANY, deadline=ANY, retain=False
     )
     with grpc.insecure_channel(relay.target) as channel:
         stub = rpc.SparkConnectServiceStub(channel)
@@ -488,3 +488,15 @@ def test_jdbc_noop_interrupt_allows_verified_handoff_only_for_a_targeted_operati
     relay.store.end_session.assert_not_called()
     relay.stub.ReleaseSession(pb.ReleaseSessionRequest(session_id=relay.session), metadata=AUTH, timeout=5)
     relay.store.end_session.assert_called_once_with(relay.store.bind.return_value, success=True)
+
+
+@pytest.mark.parametrize("relay", [replace(POLICY, strict_handoff=True)], indirect=True)
+@pytest.mark.parametrize("terminal", [False, True])
+def test_strict_handoff_requires_terminal_marker_for_reattachable_plans(relay, terminal):
+    if terminal:
+        relay.backend.failure = "complete"
+    request = plan(relay)
+    request.request_options.add().reattach_options.reattachable = True
+    list(relay.stub.ExecutePlan(request, metadata=AUTH, timeout=5))
+    assert relay.store.begin.call_args.kwargs["retain"] is True
+    assert relay.store.finish.call_args.kwargs["success"] is terminal

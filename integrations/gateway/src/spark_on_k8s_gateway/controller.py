@@ -20,6 +20,7 @@ from spark_on_k8s.connect_server import (
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import WaitDeadline
 
+from spark_on_k8s_gateway import handoff
 from spark_on_k8s_gateway.contracts import GatewayError
 
 if TYPE_CHECKING:
@@ -215,11 +216,14 @@ class KubernetesBackend:
         persist: Callable[[dict], None],
         *,
         submitting: Callable[[str], None],
+        record_probe: Callable[[str, str], None],
     ) -> tuple[str, str]:
         try:
             deadline = WaitDeadline(policy.startup_seconds)
             client = self._client(deadline)
             config = server_config(policy.compute)
+            if policy.strict_handoff:
+                config = replace(config, spark_conf={**config.spark_conf, **handoff.RETENTION})
             # A correlation hint for investigating an uncertain create. A name is never a receipt.
             prefix = config.app_name[:5].rstrip("-")
             config = replace(config, app_name=f"{prefix}-{_marker(driver_id)}")
@@ -259,7 +263,11 @@ class KubernetesBackend:
             break
         # A killed query probe can leave a session open. Give one child the full
         # remaining budget to run its query, check the app ID and release its session.
+        if policy.strict_handoff:
+            profile = replace(profile, user_id=handoff.probe_user(driver_id))
         profile.probe(timeout=deadline.remaining(), expected_app_id=handle.run.app_id)
+        if policy.strict_handoff:
+            record_probe(*handoff.capture_probe(client, handle, deadline, profile.user_id))
         self._check(client, handle, uid, deadline, policy.lease_seconds)
         return endpoint, handle.run.app_id
 
@@ -275,7 +283,7 @@ class KubernetesBackend:
             raise RuntimeError("Driver is no longer eligible")
         deadline.remaining()
 
-    def verify(self, policy: Policy, receipt: dict) -> tuple[str, str]:
+    def verify(self, policy: Policy, receipt: dict, *, expected=None) -> tuple[str, str]:
         """Only after the registry has fenced admission and confirmed session release."""
         deadline = WaitDeadline(15)
         client = self._client(deadline)
@@ -285,15 +293,20 @@ class KubernetesBackend:
         uid = receipt["namespace_uid"]
         _namespace(client, handle.run.namespace, deadline, uid)
         # Activity is an additional veto. Empty or incomplete observations cannot prove idle.
-        previous = None
-        while True:
-            sample = connect_server_activity(client, handle, **_budget(deadline))
-            if not sample["retained_sessions"] or not sample["retained_operations"]:
-                raise RuntimeError("No retained driver activity")
-            if sample == previous and not sample["active_sessions"] and not sample["active_operations"]:
-                break
-            previous = sample
-            deadline.sleep(0.5)
+        if policy.strict_handoff:
+            if expected is None:
+                raise RuntimeError("Missing gateway history")
+            handoff.verify(client, handle, deadline, expected)
+        else:
+            previous = None
+            while True:
+                sample = connect_server_activity(client, handle, **_budget(deadline))
+                if not sample["retained_sessions"] or not sample["retained_operations"]:
+                    raise RuntimeError("No retained driver activity")
+                if sample == previous and not sample["active_sessions"] and not sample["active_operations"]:
+                    break
+                previous = sample
+                deadline.sleep(0.5)
         self._check(client, handle, uid, deadline, policy.lease_seconds + policy.idle_seconds)
         return self.resolve(handle), handle.run.app_id
 
@@ -387,9 +400,18 @@ class Controller:
                     task.driver_id,
                     lambda receipt: self._persist(task, receipt),
                     submitting=lambda uid: self.store.submitting(task, uid),
+                    record_probe=lambda session, op: self.store.record_probe(task, session, op),
                 )
             elif task.action == "verify":
-                result = self.backend.verify(policy, task.receipt)
+                try:
+                    expected = self.store.expected_handoff(task) if policy.strict_handoff else None
+                except handoff.HistoryFull:
+                    # The last reservation has ended. Use the fenced deletion
+                    # path without publishing the driver or failing a run.
+                    _LOG.info("Retiring driver %s at the Connect history threshold", task.driver_id)
+                    self.store.failed(task)
+                    return
+                result = self.backend.verify(policy, task.receipt, expected=expected)
             else:
                 raise RuntimeError("Invalid gateway task")
         except GatewayError:

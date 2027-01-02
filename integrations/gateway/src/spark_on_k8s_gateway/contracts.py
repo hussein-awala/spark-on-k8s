@@ -39,6 +39,7 @@ class Policy:
     isolation: Isolation = "exclusive"
     min_remaining_seconds: int = 0
     named_detach_seconds: int = 0
+    strict_handoff: bool = False
 
     @property
     def grant_floor(self) -> int:

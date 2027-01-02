@@ -162,9 +162,33 @@ management API returns no backend addresses or credentials.
 | `POST /v1/leases/{id}/renew` | Renew before expiry. Send the lease UUID as `x-spark-reservation` alongside authorization on all Spark RPCs, including interruption and release. |
 | `POST /v1/leases/{id}/release` | Close every physical session first. Send `{"success":true}` only after a fully clean run. Send false after failure. Verify the returned state. |
 | `GET /v1/overview` | Operator view of active totals and at most 100 recent records per resource, including history. |
+| `GET /v1/runs/{lease_id}` | Operator lookup of a reservation, its time window, Spark app ID, driver Pod UID and up to 100 sessions. Follow `?after=<next_after>` until null. |
 | `POST /v1/drivers/{id}/drain` | Operator request to retire the generation after the current run. The controller confirms deletion separately. |
 | `GET /metrics` | Operator-only aggregate driver, lease and session gauges. |
 | `GET /healthz`, `GET /readyz` | Public process liveness and registry availability. Neither proves Spark or Kubernetes readiness. |
+
+## Investigate a run in the console
+
+Open the management origin at `https://gw-analytics.spark-gateway.svc:8443/`
+with a trusted certificate. Enter an operator token. The console keeps the
+credential in memory until disconnect or page reload. Filter recent drivers
+by identity, profile, Pod UID or state and follow the links from driver to
+lease to session. The three totals include active records outside the recent
+lists. Confirm drain to prevent the next handoff. Acknowledgment records
+intent. Check that the driver reaches `gone` and investigate `quarantined`
+with the original operator.
+
+For an older incident, take the lease ID from the private dbt receipt and use
+the operator run endpoint. For a complete list, paginate after the run ends.
+Active runs may continue to open sessions. The end time records the registry
+decision, which can be later than expiry. Older data may lack a Pod UID or
+end time. Use the UID and time window to correlate driver logs with the
+specific reservation. SQL outcomes still require catalog or table evidence.
+Treat these identifiers and timestamps as private operational data.
+
+Run `migrate` before updating existing deployments. It adds nullable evidence
+fields, preserving earlier records. Rebuild the packaged console with
+`npm ci && npm run build` in `frontend/` before building the wheel.
 
 ## Scale and recovery
 

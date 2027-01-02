@@ -1,0 +1,122 @@
+export interface Driver {
+  id: string;
+  profile: string;
+  principal: string;
+  state: string;
+  app_id: string | null;
+  driver_uid?: string | null;
+  draining: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface Lease {
+  id: string;
+  request_id: string;
+  driver_id: string;
+  app_id: string | null;
+  driver_uid?: string | null;
+  state: string;
+  created_at?: string;
+  ended_at?: string | null;
+  expires_at: string;
+  profile: string;
+  principal: string;
+  slots: number;
+}
+
+interface Session {
+  id: string;
+  lease_id: string;
+  state: string;
+  created_at: string;
+}
+
+export interface Overview {
+  drivers: Driver[];
+  leases: Lease[];
+  sessions: Session[];
+  counts: { drivers: number; leases: number; sessions: number };
+}
+
+export class AccessDenied extends Error {}
+
+// Keep operator credentials on this origin. Never display an upstream error
+// body (it could come from a proxy or contain private cluster information).
+async function request(
+  path: string,
+  token: string,
+  signal: AbortSignal,
+  method: "GET" | "POST",
+) {
+  const response = await fetch(path, {
+    method,
+    headers: { Authorization: "Bearer " + token },
+    mode: "same-origin",
+    redirect: "error",
+    credentials: "omit",
+    cache: "no-store",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (response.status === 401 || response.status === 403)
+    throw new AccessDenied();
+  if (!response.ok) throw new Error("Gateway request failed.");
+  return response;
+}
+
+export async function overview(
+  token: string,
+  signal: AbortSignal,
+): Promise<Overview> {
+  const response = await request("/v1/overview", token, signal, "GET");
+  const data: Overview = await response.json();
+  if (
+    !["drivers", "leases", "sessions"].every((key) => {
+      const kind = key as keyof Overview["counts"];
+      return (
+        Number.isSafeInteger(data.counts[kind]) &&
+        data.counts[kind] >= 0 &&
+        Array.isArray(data[kind]) &&
+        data[kind].every(
+          (item) =>
+            typeof item.id === "string" &&
+            item.id &&
+            typeof item.state === "string",
+        )
+      );
+    }) ||
+    !data.drivers.every(
+      (driver) =>
+        typeof driver.draining === "boolean" &&
+        (driver.driver_uid == null || typeof driver.driver_uid === "string") &&
+        typeof driver.principal === "string" &&
+        typeof driver.profile === "string" &&
+        (driver.app_id === null || typeof driver.app_id === "string"),
+    ) ||
+    !data.leases.every(
+      (lease) =>
+        typeof lease.driver_id === "string" &&
+        typeof lease.request_id === "string" &&
+        (lease.driver_uid == null || typeof lease.driver_uid === "string") &&
+        (lease.created_at == null || typeof lease.created_at === "string") &&
+        (lease.ended_at == null || typeof lease.ended_at === "string") &&
+        typeof lease.principal === "string" &&
+        typeof lease.profile === "string" &&
+        (lease.app_id === null || typeof lease.app_id === "string") &&
+        Number.isSafeInteger(lease.slots),
+    ) ||
+    !data.sessions.every((session) => typeof session.lease_id === "string")
+  )
+    throw new Error("Invalid gateway snapshot.");
+  return data;
+}
+
+export async function drain(token: string, id: string, signal: AbortSignal) {
+  const result = await request(
+    "/v1/drivers/" + encodeURIComponent(id) + "/drain",
+    token,
+    signal,
+    "POST",
+  );
+  if (result.status !== 204) throw new Error("Drain unconfirmed.");
+}

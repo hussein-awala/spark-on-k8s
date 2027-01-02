@@ -48,10 +48,11 @@ def store():
                 "created_at": NOW,
                 "updated_at": NOW,
                 "draining": False,
+                "driver_uid": None,
                 "receipt": {"driver": "private-receipt"},
             }
         ],
-        "leases": [private],
+        "leases": [dict(private, driver_uid=None, created_at=NOW, ended_at=None)],
         "sessions": [{"id": str(uuid4()), "lease_id": LEASE["id"], "state": "closed", "created_at": NOW}],
         "counts": {"drivers": 8, "leases": 6, "sessions": 3},
     }
@@ -125,6 +126,7 @@ def test_workload_and_operator_rights_are_disjoint(client, store):
         assert client.get(PATH, headers=headers).status_code == 403
         assert client.post(PATH + "/renew", headers=headers).status_code == 403
         assert client.post(PATH + "/release", headers=headers, json={"success": True}).status_code == 403
+    assert client.get("/v1/runs/" + LEASE["id"], headers=CLIENT_AUTH).status_code == 403
     assert client.get("/v1/overview", headers=CLIENT_AUTH).status_code == 403
     assert client.get("/metrics", headers=CLIENT_AUTH).status_code == 403
     assert client.post(DRAIN, headers=CLIENT_AUTH).status_code == 403
@@ -199,3 +201,19 @@ def test_metrics_only_include_aggregate_counts(client, store):
     assert "spark_gateway_leases 6" in response.text
     assert "spark_gateway_sessions 3" in response.text
     assert "private" not in response.text and USER.name not in response.text
+
+
+def test_operator_run_lookup_redacts_details_and_validates_cursor(client, store):
+    snapshot = store.snapshot.return_value
+    cursor = str(uuid4())
+    path = "/v1/runs/" + LEASE["id"]
+    store.run.return_value = {
+        "lease": snapshot["leases"][0],
+        "sessions": snapshot["sessions"],
+        "next_after": None,
+    }
+    response = client.get(path, params={"after": cursor}, headers=OPERATOR_AUTH)
+    assert response.status_code == 200 and "private" not in response.text
+    assert response.json()["lease"]["id"] == LEASE["id"]
+    assert client.get(path, params={"after": "invalid"}, headers=OPERATOR_AUTH).status_code == 400
+    store.run.assert_called_once_with(LEASE["id"], cursor)

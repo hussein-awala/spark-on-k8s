@@ -199,3 +199,24 @@ def test_metrics_only_include_aggregate_counts(client, store):
     assert "spark_gateway_leases 6" in response.text
     assert "spark_gateway_sessions 3" in response.text
     assert "private" not in response.text and USER.name not in response.text
+
+
+def test_reconcile_requires_operator_and_never_promises_deletion(client, store):
+    path = f"/v1/drivers/{LEASE['driver_id']}/reconcile"
+    retry = {"action": "retry_delete"}
+    assert client.post(path, headers=CLIENT_AUTH, json=retry).status_code == 403
+    assert client.post(path, headers=OPERATOR_AUTH, json={"action": "force"}).status_code == 400
+    assert client.post(path, headers=OPERATOR_AUTH, json={**retry, "fenced": "true"}).status_code == 400
+    store.reconcile.assert_not_called()
+    assert client.post(path, headers=OPERATOR_AUTH, json=retry).status_code == 202
+    store.reconcile.assert_called_once_with(
+        OPERATOR, LEASE["driver_id"], "retry_delete", namespace_uid=None, fenced=False
+    )
+    namespace = str(uuid4())
+    verify = {"action": "verify_absence", "namespace_uid": namespace, "fenced": True}
+    assert client.post(path, headers=OPERATOR_AUTH, json=verify).status_code == 202
+    store.reconcile.assert_called_with(
+        OPERATOR, LEASE["driver_id"], "verify_absence", namespace_uid=namespace, fenced=True
+    )
+    store.reconcile.side_effect = GatewayError("conflict", "Requires verification.")
+    assert client.post(path, headers=OPERATOR_AUTH, json=retry).status_code == 409

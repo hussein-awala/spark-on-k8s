@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
@@ -58,13 +60,19 @@ def history():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append((self.path, dict(self.headers)))
-            code, payload = replies.pop(0)
+            code, payload, *overrides = replies.pop(0)
             body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
             self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Location", "/private-redirect")
-            if payload != b"trickle":
-                self.send_header("Content-Length", str(len(body)))
+            headers = {
+                "Content-Type": "application/json; charset=utf-8",
+                "Location": "/private-redirect",
+                "Content-Length": None if payload == b"trickle" else str(len(body)),
+            }
+            if overrides:
+                headers.update(overrides[0])
+            for name, value in headers.items():
+                if value is not None:
+                    self.send_header(name, value)
             self.end_headers()
             try:
                 if payload == b"trickle":
@@ -164,8 +172,14 @@ def test_cli_selects_explicit_application_attempt_and_keeps_missing_stage_unknow
         ((200, {**APP, "attempts": [{**ATTEMPT, "attemptId": "../private"}]}), "invalid_response"),
         ((200, {**APP, "attempts": [{**ATTEMPT, "completed": 1}]}), "invalid_response"),
         ((200, {**APP, "attempts": [ATTEMPT] * 65}), "invalid_response"),
+        ((200, {**APP, "attempts": [ATTEMPT, None]}), "invalid_response"),
+        ((200, [APP]), "invalid_response"),
+        ((200, APP, {"Content-Type": "text/html"}), "invalid_response"),
+        ((200, APP, {"Content-Encoding": "gzip"}), "invalid_response"),
+        ((200, APP, {"Content-Length": "1024"}), "invalid_response"),
         ((200, b'{"id":"private-app","id":"private-app"}'), "invalid_response"),
         ((200, b"private" * 40000), "response_too_large"),
+        ((200, b"private" * 40000, {"Content-Length": None}), "response_too_large"),
         ((302, b"private"), "redirect_refused"),
         ((403, b"private"), "access_denied"),
         ((404, b"private"), "not_found"),
@@ -185,6 +199,18 @@ def test_cli_discards_server_text_and_stops_before_stage_read(history, tmp_path,
         "error": {"code": code},
     }
     assert "private" not in result.output and len(requests) == 1
+
+
+def test_stage_denial_discards_earlier_rows_and_stops_before_next_stage(history):
+    url, replies, requests = history
+    replies.extend([(200, APP), (200, stage()), (403, b"private-error")])
+    with pytest.raises(StageAnalysisError, match="^access_denied$"):
+        analyze_stages(RUN, history_url=url, stages=[(2, 0), (3, 0), (4, 0)])
+    assert [path for path, _ in requests] == [
+        PATH,
+        PATH + "/stages/2/0" + SUMMARY,
+        PATH + "/stages/3/0" + SUMMARY,
+    ]
 
 
 @pytest.mark.parametrize("selection", ["1", "3"])
@@ -294,6 +320,7 @@ def test_unsafe_base_urls_fail_before_access(monkeypatch, url):
         {"stages": [(-1, 0)]},
         {"stages": [(1, 2**31)]},
         {"application_attempt_id": "../x"},
+        {"run": RunHandle(namespace="ns", app_id="app", driver_pod="driver")},
         {"run": RunHandle(namespace="ns", app_id="../bad", driver_pod="driver", driver_uid="uid")},
     ],
 )
@@ -301,6 +328,37 @@ def test_invalid_selections_fail_before_access(monkeypatch, changes):
     monkeypatch.setattr(stage_analysis, "_get", lambda *_: pytest.fail("unexpected request"))
     with pytest.raises(StageAnalysisError, match="invalid_selection"):
         analyze_stages(**{"run": RUN, "history_url": "https://example.org", "stages": [(1, 0)], **changes})
+
+
+@pytest.mark.parametrize("selection", ["2", "2:3:4", "2:0/../private", "12345678901:1"])
+def test_cli_rejects_malformed_stage_before_access(monkeypatch, tmp_path, selection):
+    monkeypatch.setattr(stage_analysis, "_get", lambda *_: pytest.fail("unexpected request"))
+    path = tmp_path / "receipt.json"
+    RUN.save_receipt(path)
+    args = ["stages", str(path), "--history-url", "https://example.org", "--stage", selection]
+    result = CliRunner().invoke(run_cli, args)
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"] == {"code": "invalid_selection"}
+    assert "private" not in result.output
+
+
+def test_disconnect_during_deadline_shutdown_cleans_up_and_hides_transport_errors():
+    with patch("http.client.HTTPConnection") as client, patch("threading.Timer") as timer:
+        connection = client.return_value
+        connection.sock.shutdown.side_effect = OSError("private-socket")
+
+        def disconnected():
+            # Fire the deadline callback while the peer is already gone.
+            timer.call_args.args[1]()
+            raise ConnectionResetError("private-server")
+
+        connection.getresponse.side_effect = disconnected
+        with pytest.raises(StageAnalysisError, match="^history_unavailable$"):
+            analyze_stages(RUN, history_url="http://127.0.0.1:18080", stages=[(2, 0)])
+        connection.sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        timer.return_value.cancel.assert_called_once_with()
+        timer.return_value.join.assert_called_once_with()
+        connection.close.assert_called_once_with()
 
 
 def test_slow_trickle_hits_the_shared_deadline_without_retry(history):

@@ -231,6 +231,21 @@ def test_assertions_fail_closed_before_publication(api, tmp_path, case):
     assert not list(tmp_path.iterdir())
 
 
+def test_finish_before_pod_creation_cannot_support_an_output_check(api, tmp_path):
+    pod = api.read_namespaced_pod.return_value
+    created = pod.metadata.creation_timestamp
+    pod.status.container_statuses[0].state.terminated.finished_at = created - timedelta(seconds=1)
+
+    observation = capture_run(RUN, tmp_path / "observation")
+    assert observation["incident"]["driver_phase"] == "Succeeded"
+    assert observation["provenance"]["driver_created_at"] == created.isoformat()
+    assert observation["provenance"]["driver_finished_at"] is None
+
+    with pytest.raises(ValueError):
+        capture_run(RUN, tmp_path / "with-check", output_check=owner_check())
+    assert not (tmp_path / "with-check").exists()
+
+
 @pytest.mark.parametrize(
     "section,key,value",
     [
@@ -288,6 +303,26 @@ def test_ambiguous_spec_and_unsupported_quantities_are_unknown():
     assert facts["driver_image_sha256"] and facts["max_runtime_seconds"] == 300
     assert facts["driver_cpu_request_cores"] is facts["driver_memory_request_mib"] is None
     assert facts["spark.executor.instances"] is None
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        pytest.param(["--unknown", "value", "job.py"], id="unsupported-option"),
+        pytest.param(["--class"], id="missing-option-value"),
+        pytest.param([], id="missing-application"),
+    ],
+)
+def test_incomplete_launcher_keeps_pod_facts_but_discards_partial_spark_settings(tail):
+    driver = {
+        "name": "driver",
+        "args": ["driver", "--conf", "spark.executor.instances=3", *tail],
+        "resources": {"requests": {"cpu": "500m"}},
+    }
+    facts = driver_facts({"spec": {"containers": [driver]}})
+    assert facts["driver_cpu_request_cores"] == 0.5
+    assert facts["spark.executor.instances"] is None
+    assert facts["app_path_sha256"] is None
 
 
 def test_review_does_not_alias_mutable_private_fields():

@@ -73,17 +73,20 @@ Java, an AI provider or a kubeconfig.
 
 ## Interpret the result
 
-- `passed` means the supplied files validated and every configured budget passed.
+- `passed` means the candidate validated and every configured budget passed.
   Omit both limits for validation and comparison alone. An unknown peak can
   then appear in a passing review.
 - `budget_failed` means at least one candidate profile exceeded a limit or
   its peak was unknown with a limit set. Both limits take positive finite
   numbers. Equality passes. For an unknown peak, check the dynamic allocation
   maximum, templates and resource overrides before assuming spare capacity.
-- `invalid` means the candidate or supplied baseline could not be reviewed.
+- `invalid` means the candidate could not be reviewed, or the baseline path was
+  missing or not allowed.
   Resolve unsupported settings, missing files or validation failures first.
   On **trusted** files, run `spark-on-k8s job validate --all-profiles FILE`
-  to see detailed errors.
+  to see detailed errors. A baseline file that exists but fails validation or
+  uses unsupported templates does not block the candidate. The summary explains
+  the problem and omits the peak changes, so a pull request can repair a broken job.
 
 Read the fixed status from `steps.review.outputs.status`. By default, the last
 two statuses fail the step. Advisory mode preserves the status while allowing

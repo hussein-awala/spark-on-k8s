@@ -231,6 +231,52 @@ def test_assertions_fail_closed_before_publication(api, tmp_path, case):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize(
+    "case, code",
+    [
+        ("exists", "destination_exists"),
+        ("race", "destination_exists"),
+        ("directory", "destination_unavailable"),
+        ("receipt", "invalid_receipt"),
+        ("no_uid", "invalid_receipt"),
+        ("fields", "invalid_output_check"),
+        ("other_run", "invalid_output_check"),
+        ("unreadable", "invalid_output_check"),
+        ("early", "output_check_rejected"),
+    ],
+)
+def test_capture_names_the_local_problem_without_details(api, tmp_path, case, code):
+    receipt, owner, path = tmp_path / "receipt", tmp_path / "private-owner", tmp_path / "private-bundle"
+    RUN.save_receipt(receipt)
+    check, contacted = owner_check(), case in {"race", "early"}
+    if case == "exists":
+        path.write_text("original")
+    elif case == "race":
+        api.list_namespaced_event.side_effect = lambda **_: (
+            path.write_text("original") and k8s.CoreV1EventList(items=[])
+        )
+    elif case == "directory":
+        path = tmp_path / "private-missing" / "bundle"
+    elif case == "receipt":
+        receipt.write_text("hidden")
+    elif case == "no_uid":
+        receipt.write_text(json.dumps({"schema_version": 1, "run": {**RUN.to_dict(), "driver_uid": None}}))
+    elif case == "fields":
+        check["logs"] = "hidden"
+    elif case == "other_run":
+        check["run"]["driver_uid"] = "hidden"
+    elif case == "early":
+        check["checked_at"] = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    owner.write_text("hidden" if case == "unreadable" else json.dumps(check))
+    assert invoke("capture", receipt, path, "--output-check", owner, exit_code=1) == {
+        "schema_version": 1,
+        "operation": "run_capture",
+        "error": {"code": code},
+    }
+    assert bool(api.method_calls) is contacted
+    assert path.read_text() == "original" if case in {"exists", "race"} else not path.exists()
+
+
 def test_finish_before_pod_creation_cannot_support_an_output_check(api, tmp_path):
     pod = api.read_namespaced_pod.return_value
     created = pod.metadata.creation_timestamp

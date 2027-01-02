@@ -220,6 +220,11 @@ def _distribution(summary, *keys):
     return dict(zip(("p50", "p95", "max"), values, strict=True))
 
 
+def _tail(values, floor):
+    """Find a broad slow tail at p95, or a few outliers that only the maximum can show."""
+    return values["p95"] >= max(floor, 3 * values["p50"]) or values["max"] >= max(floor, 5 * values["p50"])
+
+
 def _hints(row):
     hints = []
     if row["status"] == "FAILED":
@@ -241,12 +246,12 @@ def _hints(row):
         and row["failed_tasks"] == row["killed_tasks"] == 0
         and duration
         and duration["p50"] > 0
-        and duration["p95"] >= max(1000, 3 * duration["p50"])
+        and _tail(duration, 1000)
     ):
         hints.append("duration_tail")
         for source in ("input", "shuffle_read"):
             size = row[f"task_{source}_bytes"]
-            if size and size["p95"] >= max(8 * 1024 * 1024, 3 * size["p50"]):
+            if size and _tail(size, 8 * 1024 * 1024):
                 hints.append("possible_" + source + "_skew")
     return hints
 

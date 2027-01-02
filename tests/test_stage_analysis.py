@@ -283,6 +283,22 @@ def test_skew_needs_both_size_and_duration_evidence(change):
     assert ("possible_input_skew" in hints) == (change == "input")
 
 
+def test_one_hot_partition_is_reported_when_p95_looks_normal():
+    row = stage()
+    values = row["taskMetricsDistributions"]
+    # Recorded from a Spark 4.3 stage with one hot key among 40 partitions.
+    values["duration"] = [156.0, 200.0, 3439.0]
+    values["shuffleReadMetrics"]["readBytes"] = [3386292.0, 3406119.0, 132161807.0]
+    hints = stage_analysis._stage(row, 2, 0)["hints"]
+    assert hints[-2:] == ["duration_tail", "possible_shuffle_read_skew"]
+    # Just under five times the median on each measure.
+    values["duration"][2] = 779.0
+    values["shuffleReadMetrics"]["readBytes"][2] = 16000000.0
+    assert "duration_tail" not in stage_analysis._stage(row, 2, 0)["hints"]
+    values["duration"][2] = 3439.0
+    assert stage_analysis._stage(row, 2, 0)["hints"][-1] == "duration_tail"
+
+
 @pytest.mark.parametrize(
     "url",
     [

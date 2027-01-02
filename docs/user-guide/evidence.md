@@ -38,6 +38,21 @@ an existing name. CLI stdout reports the capture time on success. Exit 0
 includes failed drivers and incomplete coverage. A failed capture produces
 no usable new observation. Keep stderr and exceptions private.
 
+The error document contains only a code. These local problems exit 1. Fix them
+and capture again while the driver still exists. Other codes match
+[run inspect](run-inspection.md#errors).
+
+| Code | Fix |
+| --- | --- |
+| `destination_exists` | Choose a new file name. |
+| `destination_unavailable` | Use an existing, writable directory on a filesystem with hard links. |
+| `invalid_receipt` | Supply the original run receipt, including its driver UID. |
+| `invalid_output_check` | Correct the assertion file. Its fields or run identity do not match. |
+| `output_check_rejected` | The driver finish time is unknown, or the check falls outside the allowed window. Omit the option to keep the Kubernetes evidence. |
+
+All but the last are found before the cluster is contacted, unless the
+destination changes during the capture.
+
 ## Review and compare
 
 These commands work offline, without a kubeconfig.

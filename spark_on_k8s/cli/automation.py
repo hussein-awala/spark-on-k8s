@@ -140,6 +140,9 @@ def execution(operation: str, namespace: str, output: str):
                 # Do not serialize Kubernetes response bodies, which can contain submitted secrets.
                 "message": f"Kubernetes API {error.status}: {error.reason or 'request failed'}",
             }
+        elif operation == "run_capture" and hasattr(error, "capture_code"):
+            code = 1
+            result["error"] = {"code": error.capture_code}
         else:
             code = 1
             mismatch = operation in _INCIDENT_OPERATIONS and isinstance(error, DriverIdentityMismatch)

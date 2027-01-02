@@ -190,11 +190,13 @@ def inspect_run(receipt, timeout, pod_limit, event_limit, omit_time, output):
 @click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
 def capture(receipt, destination, output_check, timeout, pod_limit, event_limit, output):
     """Save a private driver observation to a NEW file before cleanup (experimental)."""
-    from spark_on_k8s.evidence import capture_run
+    from spark_on_k8s.evidence import _failure, capture_run
 
     with execution("run_capture", "", output) as result:
+        with _failure("invalid_receipt"):
+            run = read_receipt(receipt)
         bundle = capture_run(
-            read_receipt(receipt),
+            run,
             destination,
             output_check=output_check,
             timeout=timeout,

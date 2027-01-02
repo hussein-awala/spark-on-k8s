@@ -9,6 +9,7 @@ import os
 import re
 import stat
 from collections import Counter
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Context, localcontext
@@ -146,6 +147,16 @@ def _require(condition):
         raise ValueError("Invalid or inconsistent Spark evidence")
 
 
+@contextmanager
+def _failure(code):
+    """Attach a fixed code for the CLI. The exception type and message stay unchanged for callers."""
+    try:
+        yield
+    except (OSError, ValueError) as error:
+        error.capture_code = "destination_exists" if isinstance(error, FileExistsError) else code
+        raise
+
+
 def _fields(obj, keys):
     _require(type(obj) is dict and obj.keys() == set(keys))
 
@@ -250,6 +261,20 @@ def _validate_incident(report, provenance):
     _require(("check_coverage" in checks) == bool(gaps) and sorted(checks) == report["next_checks"])
 
 
+def _validate_check(check, run):
+    _fields(check, {"schema_version", "run", "source", "result", "checked_at"})
+    _require(type(check["schema_version"]) is int and check["schema_version"] == 1)
+    _require(check["run"] == run and check["result"] in ("passed", "failed"))
+    _require(check["source"] in ("commit_manifest", "catalog_transaction", "dataset_validation"))
+    _time(check["checked_at"])
+
+
+def _validate_check_time(check, provenance):
+    finished, checked = provenance["driver_finished_at"], _time(check["checked_at"])
+    _require(finished is not None and _time(finished) <= checked <= _time(provenance["started_at"]))
+    _require(_time(provenance["completed_at"]) - checked <= _MAX_AGE)
+
+
 def validate_bundle(document: dict) -> dict:
     """Check the closed v1 format and internal consistency. Files still require trusted custody."""
     _fields(document, {"schema_version", "kind", "run", "provenance", "facts", "incident", "output_check"})
@@ -288,13 +313,8 @@ def validate_bundle(document: dict) -> dict:
         _require(created is not None and _time(created) <= _time(finished) <= captured)
     check = document["output_check"]
     if check is not None:
-        _fields(check, {"schema_version", "run", "source", "result", "checked_at"})
-        _require(type(check["schema_version"]) is int and check["schema_version"] == 1)
-        _require(check["run"] == run and check["result"] in ("passed", "failed"))
-        _require(check["source"] in ("commit_manifest", "catalog_transaction", "dataset_validation"))
-        checked = _time(check["checked_at"])
-        _require(finished is not None and _time(finished) <= checked <= start)
-        _require(end - checked <= _MAX_AGE)
+        _validate_check(check, run)
+        _validate_check_time(check, provenance)
     return document
 
 
@@ -322,11 +342,16 @@ def capture_run(
     """Record a private observation of one verified driver in a new file. Returns the private bundle."""
     from spark_on_k8s.client import SparkOnK8S
 
-    _require(valid_driver_uid(run.driver_uid))
-    if output_check is not None and not isinstance(output_check, dict):
-        output_check = _read(output_check)
-        _require(output_check is not None)
-    with private_json_writer(Path(destination), "Evidence", _MAX_BYTES) as publish:
+    with _failure("invalid_receipt"):
+        _require(valid_driver_uid(run.driver_uid))
+    if output_check is not None:
+        with _failure("invalid_output_check"):
+            if not isinstance(output_check, dict):
+                output_check = _read(output_check)
+            _validate_check(output_check, run.to_dict())
+    with ExitStack() as stack:
+        with _failure("destination_unavailable"):
+            publish = stack.enter_context(private_json_writer(Path(destination), "Evidence", _MAX_BYTES))
         client = client or SparkOnK8S()
         start = datetime.now(UTC)
         driver, diagnosis = client._diagnose_run(
@@ -358,10 +383,15 @@ def capture_run(
                     "pod_limit": pod_limit,
                     "event_limit": event_limit,
                 },
-                "output_check": output_check,
+                "output_check": None,
             }
         )
-        publish(document)
+        if output_check is not None:
+            with _failure("output_check_rejected"):
+                _validate_check_time(output_check, document["provenance"])
+            document["output_check"] = output_check
+        with _failure("destination_unavailable"):
+            publish(document)
         return document
 
 

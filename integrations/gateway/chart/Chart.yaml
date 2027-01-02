@@ -1,0 +1,7 @@
+apiVersion: v2
+name: spark-on-k8s-gateway
+description: Experimental, independently deployed Spark Connect gateway and controller
+type: application
+version: 0.1.0-dev
+appVersion: "0.1.0.dev0"
+kubeVersion: ">=1.25.0-0"

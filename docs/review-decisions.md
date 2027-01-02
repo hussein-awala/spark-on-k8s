@@ -560,6 +560,23 @@ The maintained roadmap is [TODO](https://github.com/hussein-awala/spark-on-k8s/b
 
 **Scope caution accepted: Avoid turning the companion into a full Connect service platform.** Server pools, session routing, admission queues, tenant identity, and autoscaling introduce a new operational product. Keep these with the existing service owner and improve observable integration boundaries first; client profiles and shared tokens cannot establish capacity control or tenant isolation.
 
+### 32.3 · Proposed exception for the experimental gateway
+
+**Pending maintainer decision.** The isolated `integrations/gateway` draft
+proposes taking responsibility for on-demand drivers, session routing and
+bounded admission for a trusted workload. This would change the scope
+described here and in section 50. It leaves the SDK, standalone API, history
+recorder and existing managed dbt mode independently usable. It requires a
+dedicated PostgreSQL deployment, Kubernetes controller, private driver
+network and operating owner. Cross-tenant sharing is outside this proposal.
+
+Before adoption, identify the pilot workload, owner, runner, acceptable
+latency improvement and idle cost. Compare against managed Thrift, Connect
+and batched commands using the same real workload. Include failed dbt runs,
+credential rotation, controller loss and uncertain writes. Verify ingress
+isolation, database failover and cleanup under peak load. Record an explicit
+support decision before treating the service as supported.
+
 ## 33 · CLI automation engineer
 
 ### 33.1 · Persist the submission receipt before entering a long wait

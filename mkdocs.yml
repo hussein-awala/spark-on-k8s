@@ -126,6 +126,7 @@ nav:
           - ML image for Connect: user-guide/connect_ml_image.md
           - Jupyter notebooks: user-guide/jupyter.md
           - Experimental managed dbt: user-guide/dbt.md
+          - dbt through a gateway: user-guide/dbt_gateway.md
           - Airflow: user-guide/airflow.md
           - Upgrade Airflow DAGs from 0.12: user-guide/airflow-upgrade.md
           - Remote submission: user-guide/remote-submission.md

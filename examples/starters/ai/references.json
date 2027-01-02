@@ -1,0 +1,10 @@
+{"tenant":"A","policy":"staff-v1","request_id":"r1","label":"billing"}
+{"tenant":"A","policy":"staff-v1","request_id":"r2","label":"billing"}
+{"tenant":"B","policy":"staff-v1","request_id":"r1","label":"access"}
+{"tenant":"A","policy":"staff-v1","request_id":"t1","label":"billing"}
+{"tenant":"A","policy":"staff-v1","request_id":"t2","label":"billing"}
+{"tenant":"A","policy":"staff-v1","request_id":"t3","label":"billing"}
+{"tenant":"A","policy":"staff-v1","request_id":"t4","label":"access"}
+{"tenant":"A","policy":"staff-v1","request_id":"t5","label":"access"}
+{"tenant":"A","policy":"staff-v1","request_id":"t6","label":"access"}
+{"tenant":"A","policy":"staff-v1","request_id":"t7","label":"access"}

@@ -75,3 +75,11 @@ and unrelated shell, file and network tools disabled. The workspace skill can
 plan checks against a fixed synthetic catalog. Its predictions say nothing
 about a production dataset. Keep execution, notifications, publishing and
 retries under separate operator control.
+
+## Try the skills with a Spark workload
+
+Run the [AI workload templates](ai-workloads.md) on synthetic data. Give
+the retrieval or data-quality skill only the reviewed aggregate counts and
+ask which changes still need approval. Keep the private rows and manifests
+with the operator. To compare assistant workflows on incident decisions,
+follow the [pilot protocol](agents.md#evaluate-a-pilot).

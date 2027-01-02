@@ -1,4 +1,4 @@
-# ETL, Iceberg and retrieval starters
+# Spark starter applications
 
 These small projects include input data, repeatable transformations, application
 images, and portable Kubernetes job definitions. See the
@@ -11,8 +11,11 @@ shared-storage requirements, and submission instructions.
   duplicating orders, and inspect an earlier snapshot.
 - `retrieval/` plans document link changes and missing embeddings from complete
   snapshots and a vector inventory. It makes no model calls or index writes.
+- `ai/` extends retrieval to paragraphs and scoped embedding batches. It also
+  prepares training and evaluation datasets and runs a small classifier. See
+  [AI workloads on Spark](../../docs/user-guide/ai-workloads.md).
 
-The real execution checks are in `tests/integration/starters/check.py`. ETL is
+The real execution checks are in `tests/integration/starters/`. ETL is
 checked with Spark 3.5.9, 4.0.5, and 4.3.0. Iceberg uses its published Spark 4.0
 connector: Spark 4.0.5, Scala 2.13, and Iceberg 1.12.0.
-Retrieval runs on Spark 4.3.0 with synthetic data.
+Retrieval and AI workloads run on Spark 4.3.0 with synthetic data.

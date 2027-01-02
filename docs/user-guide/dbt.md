@@ -337,7 +337,20 @@ project's `flags`) suppresses them. The receipt path is always printed.
 Statements are not automatically replayed (`query_retries` must be 0). Spark SQL
 is not transactional: failure and cancellation can leave successfully written
 tables or rows. Review dbt's normal incremental/idempotency behavior before retrying.
-Connect and ADBC support cancellation. Only Thrift accepts `query_timeout`. Thrift serializes
+
+In the development version, set `query_timeout: 60` on a Connect or ADBC output
+beside `threads` to request cancellation after 60 seconds per statement. Use
+positive whole seconds or omit the field to disable the timer. The timer covers
+statement execution and result collection. Connection setup and application
+startup have separate lifetimes. Thrift keeps its existing polling behavior.
+
+Expiry requests interruption of this connection's session, discards late results
+and prevents further statements on the cancelled connection. The adapter waits
+for the callback and the active client call to return. A blocked transport can
+exceed the deadline. Keep an outer CI deadline. Verify the effect of writes
+before retrying, even when Spark acknowledged the interrupt.
+
+Thrift serializes
 requests on each connection and limits acquisition of the request lock and
 individual blocking socket operations to 15 seconds. These transport limits do not cap the full SQL
 execution time: queries run asynchronously and the adapter polls for completion.

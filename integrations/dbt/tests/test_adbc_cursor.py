@@ -405,3 +405,32 @@ def test_limited_fetch_does_not_pin_discarded_large_values(driver, cursor):
         result_limit.reset(token)
     assert cursor._table.get_total_buffer_size() < 1024
     assert cursor.fetchall() == [("a", b"b", [1])]
+
+
+@pytest.mark.parametrize("stage", ["verify", "execute"])
+def test_adbc_deadline_discards_late_results_and_prevents_reuse(driver, monkeypatch, stage):
+    from dbt.adapters.spark_on_k8s import query_timeout
+
+    timer = Mock()
+    monkeypatch.setattr(query_timeout, "Timer", timer)
+    cursor = AdbcConnectionWrapper(PROFILE, expected_app_id=APP_ID, query_timeout=15)
+    status = driver.stub.GetStatus.side_effect
+
+    def expire(*args, **kwargs):
+        timer.call_args.args[1]()
+        return status(*args, **kwargs) if stage == "verify" else stream()
+
+    if stage == "verify":
+        driver.stub.GetStatus.side_effect = expire
+    else:
+        driver.statement.execute_query.side_effect = expire
+    with pytest.raises(DbtRuntimeError, match="Query exceeded timeout of 15 seconds"):
+        cursor.execute("INSERT INTO t VALUES (1)")
+    assert driver.statement.execute_query.call_count == (0 if stage == "verify" else 1)
+    assert cursor.description is None
+    driver.stub.Interrupt.assert_called_once()
+    with pytest.raises(DbtRuntimeError, match="cancelled"):
+        cursor.execute("SELECT 1")
+    driver.stub.GetStatus.side_effect = status
+    cursor.close()
+    driver.stub.ReleaseSession.assert_called_once()

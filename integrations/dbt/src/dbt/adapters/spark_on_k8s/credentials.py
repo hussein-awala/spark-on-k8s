@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import TIMEOUT_MAX
 from typing import Any, Literal
 
 from dbt.adapters.spark.connections import SparkCredentials
@@ -18,6 +19,15 @@ class SparkOnK8SCredentials(SparkCredentials):
     auth: str = "NONE"
     compute: dict[str, Any] = field(default_factory=dict)
     query_retries: int = 0
+
+    @classmethod
+    def __pre_deserialize__(cls, data):
+        data = super().__pre_deserialize__(data)
+        # dbt calls int() before __post_init__. Do not truncate a deadline or
+        # accept True as a one-second timeout. Preserve templated integer strings.
+        if isinstance(data.get("query_timeout"), (bool, float)):
+            raise DbtRuntimeError("query_timeout must be a whole number of seconds")
+        return data
 
     def __post_init__(self) -> None:
         if self.method not in {"thrift", "connect", "adbc"}:
@@ -65,9 +75,10 @@ class SparkOnK8SCredentials(SparkCredentials):
         if self.query_retries != 0:
             raise DbtRuntimeError("query_retries must be 0: failed statements must not replay writes")
         if self.method != "thrift" and self.query_timeout is not None:
-            raise DbtRuntimeError(
-                "query_timeout is not supported for Connect or ADBC; cancel the dbt invocation instead"
-            )
+            if type(self.query_timeout) is not int or self.query_timeout <= 0:
+                raise DbtRuntimeError("query_timeout must be a positive integer in seconds or omitted")
+            if self.query_timeout > TIMEOUT_MAX:
+                raise DbtRuntimeError("query_timeout exceeds the system timer limit")
         super().__post_init__()
 
     @property

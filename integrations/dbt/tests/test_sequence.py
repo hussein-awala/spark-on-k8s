@@ -447,7 +447,8 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
     class ConnectSession:
         description = None
 
-        def __init__(self, profile, parameters, *, expected_app_id):
+        def __init__(self, profile, parameters, *, expected_app_id, query_timeout):
+            assert query_timeout is None
             assert expected_app_id == "dbt-app"
             self.rows = []
 

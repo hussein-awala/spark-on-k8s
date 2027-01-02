@@ -75,6 +75,7 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
                     endpoint.connect_profile,
                     credentials.server_side_parameters,
                     expected_app_id=endpoint.expected_app_id,
+                    query_timeout=credentials.query_timeout,
                 )
             # Publish atomically with cancel_open's scan: it either cancels this
             # OPEN handle, or this open observes the cancellation and discards it.

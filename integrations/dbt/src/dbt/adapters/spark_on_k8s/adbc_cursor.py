@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
 from dbt.adapters.spark_on_k8s.connect_cursor import bind_sql
+from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 from dbt_common.exceptions import DbtRuntimeError
 
 if TYPE_CHECKING:
@@ -73,7 +74,12 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
     arraysize = 1
 
     def __init__(
-        self, profile: ConnectProfile, parameters: dict[str, str] | None = None, *, expected_app_id: str
+        self,
+        profile: ConnectProfile,
+        parameters: dict[str, str] | None = None,
+        *,
+        expected_app_id: str,
+        query_timeout: int | None = None,
     ):
         import grpc
         from pyspark.sql.connect import proto
@@ -89,6 +95,7 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
         if not url.hostname or not url.port:
             raise DbtRuntimeError("Managed ADBC requires a host and port")
         host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+        self._query_timeout = query_timeout
         self._session_id = str(uuid4())
         self._user = proto.UserContext(user_id="dbt")
         self._server_id = None
@@ -181,9 +188,12 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
 
     def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
         self.cursor()
-        self._status()
+        with statement_timer(self._query_timeout, self.cancel):
+            self._status()
+            self._ensure_active()
+            table = self._execute(sql, bindings)
         self._ensure_active()
-        self._table = self._execute(sql, bindings)
+        self._table = table
 
     def _execute(self, sql, bindings):
         import pyarrow as pa

@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
+from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 
 if TYPE_CHECKING:
     from spark_on_k8s.connect import ConnectProfile
@@ -86,8 +87,14 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
     arraysize = 1
 
     def __init__(
-        self, profile: ConnectProfile, parameters: dict[str, str] | None = None, *, expected_app_id: str
+        self,
+        profile: ConnectProfile,
+        parameters: dict[str, str] | None = None,
+        *,
+        expected_app_id: str,
+        query_timeout: int | None = None,
     ):
+        self._query_timeout = query_timeout
         self._closed = False
         self._cancelled = False
         self._rows: list[tuple] = []
@@ -122,7 +129,15 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
     def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
         self._ensure_can_execute()
         self.cursor()
+        with statement_timer(self._query_timeout, self.cancel):
+            results, description = self._execute(sql, bindings)
+        self._ensure_can_execute()
+        self._description = description
+        self._rows = results
+
+    def _execute(self, sql, bindings):
         if bindings is None:
+            self._ensure_can_execute()
             frame = self._session.sql(sql)
         else:
             sql, values = bind_sql(sql, bindings)
@@ -139,10 +154,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
             (field.name, field.dataType.simpleString(), None, None, None, None, field.nullable)
             for field in frame.schema.fields
         ]
-        results = [tuple(row) for row in rows]
-        self._ensure_can_execute()
-        self._description = description
-        self._rows = results
+        return [tuple(row) for row in rows], description
 
     @property
     def description(self):

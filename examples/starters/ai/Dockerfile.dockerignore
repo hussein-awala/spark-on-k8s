@@ -1,0 +1,16 @@
+**
+!examples/
+!examples/starters/
+!examples/starters/retrieval/
+!examples/starters/retrieval/job.py
+!examples/starters/ai/
+!examples/starters/ai/job.py
+!examples/starters/ai/inventory.json
+!examples/starters/ai/traces.json
+!examples/starters/ai/references.json
+!examples/starters/ai/previous/
+!examples/starters/ai/previous/documents.json
+!examples/starters/ai/previous/manifest.json
+!examples/starters/ai/current/
+!examples/starters/ai/current/documents.json
+!examples/starters/ai/current/manifest.json

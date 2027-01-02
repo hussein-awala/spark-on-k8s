@@ -1,9 +1,12 @@
 # ETL, lakehouse and retrieval starters
 
-The source checkout includes three small projects with data, application images,
+This guide covers three small projects with data, application images,
 and [portable job definitions](jobs.md). Each has real Spark execution checks;
 they are starting points for batch pipelines, not production storage or catalog
 installations. Run the following commands from the repository root.
+
+For paragraph-level retrieval, review checks, training data deduplication
+and batch classification, see [AI workloads on Spark](ai-workloads.md).
 
 ## Order events to Parquet
 

@@ -80,6 +80,29 @@ def wait(receipt, timeout, poll_interval, output):
             click.echo(f"App {run.app_id} has terminated with status {result['status'].value}")
 
 
+@run_cli.command()
+@receipt_argument
+@click.option("--history-url", required=True, help="Trusted Spark History Server base URL.")
+@click.option("--stage", multiple=True, required=True, help="Exact ID:ATTEMPT pair. Repeat up to ten times.")
+@click.option("--application-attempt-id", help="Select one Spark application attempt when multiple exist.")
+@click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+@_timeout(maximum=30)
+def stages(receipt, history_url, stage, application_attempt_id, output, timeout):
+    """Analyze selected Spark stage attempts without reading task lists (experimental)."""
+    from spark_on_k8s.stage_analysis import analyze_stages, parse_stage
+
+    with execution("run_stages", "", output) as result:
+        result.update(
+            analyze_stages(
+                read_receipt(receipt),
+                history_url=history_url,
+                stages=tuple(parse_stage(value) for value in stage),
+                application_attempt_id=application_attempt_id,
+                timeout=timeout,
+            )
+        )
+
+
 @run_cli.command(name="wait-deleted")
 @receipt_argument
 @output_option
@@ -219,3 +242,33 @@ def link(receipt, api_url, output):
         result["url"] = run.console_url(api_url)
         if output == "text":
             click.echo(result["url"])
+
+
+@run_cli.command(name="reproduce")
+@click.argument("evidence_file", type=click.Path(path_type=Path))
+@click.option("--job", type=click.Path(path_type=Path), required=True, help="Trusted original SparkJob file.")
+@click.option("--profile", help="Select the profile used for the recorded run.")
+@click.option("--plan-only", is_flag=True, required=True, help="Required. No execution mode exists.")
+def reproduce(evidence_file, job, profile, plan_only):
+    """Compare a trusted job with private evidence offline. Never submit (experimental)."""
+    from spark_on_k8s.evidence import load_bundle
+    from spark_on_k8s.jobs import JobSpec
+    from spark_on_k8s.reproduction import plan_reproduction
+
+    with execution("run_reproduce", "", "json") as result:
+        result.update(plan_reproduction(load_bundle(evidence_file), JobSpec.from_file(job, profile=profile)))
+
+
+@run_cli.command(name="notification")
+@click.argument("evidence_file", type=click.Path(path_type=Path))
+@click.option(
+    "--format", type=click.Choice(["webhook", "slack", "teams"]), default="webhook", show_default=True
+)
+def notification(evidence_file, format):
+    """Render a bounded notification preview offline. Never send (experimental)."""
+    from spark_on_k8s.evidence import load_bundle
+    from spark_on_k8s.notifications import render_notification
+
+    with execution("run_notification", "", "json") as result:
+        event = load_bundle(evidence_file)["incident"]
+        result.update(format=format, payload=render_notification(event, format=format))

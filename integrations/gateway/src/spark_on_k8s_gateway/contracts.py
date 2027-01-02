@@ -18,6 +18,8 @@ class Principal:
     name: str
     profile: str
     operator: bool = False
+    # Monotonic expiry of this specific credential, independent of grant equality.
+    valid_until: float = field(default=float("inf"), repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -51,3 +53,4 @@ class Task:
     revision: str
     receipt: dict | None = field(repr=False)
     claim: str = ""
+    namespace_uid: str | None = None

@@ -4,6 +4,7 @@ import {
   AccessDenied,
   drain,
   overview,
+  retryCleanup,
   type Driver,
   type Overview,
 } from "./client";
@@ -149,23 +150,51 @@ function records(data: Overview, view: View): Row[] {
   }
 }
 
-function canDrain(driver: Driver) {
-  return (
+const drainAction = {
+  label: "Drain driver",
+  title: "Drain this driver?",
+  description:
+    "New runs will no longer use this driver. Its current run can finish before the gateway retires it.",
+  confirm: "Confirm drain",
+  pending: "Draining…",
+  requested: "Drain requested",
+  uncertain: "Drain unconfirmed",
+  submit: drain,
+};
+
+const cleanupAction = {
+  label: "Retry cleanup",
+  title: "Retry cleanup for this driver?",
+  description:
+    "The controller will check the recorded Kubernetes identities before retrying deletion. The driver still counts against capacity until its state is gone.",
+  confirm: "Confirm retry",
+  pending: "Requesting cleanup…",
+  requested: "Cleanup retry requested",
+  uncertain: "Cleanup retry unconfirmed",
+  submit: retryCleanup,
+};
+
+function driverAction(driver?: Driver) {
+  if (!driver) return;
+  if (driver.state === "quarantined" && driver.recovery === "retry_delete")
+    return cleanupAction;
+  if (
     !driver.draining &&
     ["pending", "creating", "active", "verifying", "idle"].includes(
       driver.state,
     )
-  );
+  )
+    return drainAction;
 }
 
 function Fleet({
   data,
   stale,
-  onDrain,
+  onSelectDriver,
 }: {
   data: Overview;
   stale: boolean;
-  onDrain: (driver: Driver) => void;
+  onSelectDriver: (driver: Driver) => void;
 }) {
   const [view, setView] = useState<View>("drivers");
   const [filter, setFilter] = useState("");
@@ -190,6 +219,27 @@ function Fleet({
     setFilter("");
     setQuery(term);
     if (term) search.current?.focus();
+  }
+  function driverControl(driver: Driver) {
+    const action = driverAction(driver);
+    if (action)
+      return (
+        <button
+          className="button button-danger-outline"
+          disabled={stale}
+          onClick={() => onSelectDriver(driver)}
+        >
+          {action.label}
+        </button>
+      );
+    if (driver.state !== "quarantined") return null;
+    return (
+      <span className="status-failed">
+        {driver.recovery === "verify_absence"
+          ? "No ownership receipt. Follow the operator runbook to stop outstanding submissions and verify absence through the API."
+          : "Operator review required before cleanup."}
+      </span>
+    );
   }
   return (
     <>
@@ -324,20 +374,7 @@ function Fleet({
                         <Icon name="arrow" />
                       </button>
                     ))}
-                    {item.driver && canDrain(item.driver) && (
-                      <button
-                        className="button button-danger-outline"
-                        disabled={stale}
-                        onClick={() => item.driver && onDrain(item.driver)}
-                      >
-                        Drain driver
-                      </button>
-                    )}
-                    {item.state === "quarantined" && (
-                      <span className="status-failed">
-                        Operator review required before cleanup.
-                      </span>
-                    )}
+                    {item.driver && driverControl(item.driver)}
                   </div>
                 </div>
               </details>
@@ -357,7 +394,8 @@ export function GatewayConsole() {
   const [loading, setLoading] = useState(false);
   const [interval, setRefreshSeconds] = useState(15);
   const [target, setTarget] = useState<Driver>();
-  const [draining, setDraining] = useState(false);
+  const action = driverAction(target);
+  const [submitting, setSubmitting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const disconnect = useCallback((message = "") => {
     request.current?.abort();
@@ -367,7 +405,7 @@ export function GatewayConsole() {
     setError(message);
     setTarget(undefined);
     setLoading(false);
-    setDraining(false);
+    setSubmitting(false);
     setFeedback("");
   }, []);
   const refresh = useCallback(
@@ -423,28 +461,26 @@ export function GatewayConsole() {
     };
   }, [token, interval, refresh, target]);
 
-  async function confirmDrain() {
-    if (!target || !canDrain(target) || error || request.current) return;
+  async function confirmAction() {
+    if (!target || !action || error || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setDraining(true);
+    setSubmitting(true);
     try {
-      await drain(token, target.id, controller.signal);
+      await action.submit(token, target.id, controller.signal);
       if (!controller.signal.aborted)
-        setFeedback("Drain requested for driver " + target.id + ".");
+        setFeedback(action.requested + " for driver " + target.id + ".");
     } catch (reason) {
       if (controller.signal.aborted) return;
       if (reason instanceof AccessDenied)
         return disconnect("Access denied. Enter a valid operator token.");
       setFeedback(
-        "Drain unconfirmed for " +
-          target.id +
-          ". Check its state before retrying.",
+        `${action.uncertain} for ${target.id}. Check its state before retrying.`,
       );
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
-        setDraining(false);
+        setSubmitting(false);
         setTarget(undefined);
         void refresh(token);
       }
@@ -560,7 +596,7 @@ export function GatewayConsole() {
           </div>
           {error && (
             <div role="alert" className="notice notice-error">
-              {error} Showing the last snapshot. Drain is disabled.
+              {error} Showing the last snapshot. Driver actions are disabled.
             </div>
           )}
           {feedback && (
@@ -578,20 +614,17 @@ export function GatewayConsole() {
           <Fleet
             data={snapshot.data}
             stale={!!error || loading}
-            onDrain={setTarget}
+            onSelectDriver={setTarget}
           />
-          {target && (
+          {target && action && (
             <Dialog
-              title="Drain this driver?"
+              title={action.title}
               className="confirmation-dialog"
               onClose={() => {
-                if (!draining) setTarget(undefined);
+                if (!submitting) setTarget(undefined);
               }}
             >
-              <p>
-                New runs will no longer use this driver. Its current run can
-                finish before the gateway retires it.
-              </p>
+              <p>{action.description}</p>
               <p>
                 <strong>{target.app_id ?? "Awaiting application ID"}</strong>
                 <br />
@@ -604,7 +637,7 @@ export function GatewayConsole() {
                 <button
                   type="button"
                   className="button button-secondary"
-                  disabled={draining}
+                  disabled={submitting}
                   onClick={() => setTarget(undefined)}
                 >
                   Cancel
@@ -612,10 +645,10 @@ export function GatewayConsole() {
                 <button
                   type="button"
                   className="button button-danger"
-                  disabled={draining}
-                  onClick={confirmDrain}
+                  disabled={submitting}
+                  onClick={confirmAction}
                 >
-                  {draining ? "Draining…" : "Confirm drain"}
+                  {submitting ? action.pending : action.confirm}
                 </button>
               </div>
             </Dialog>

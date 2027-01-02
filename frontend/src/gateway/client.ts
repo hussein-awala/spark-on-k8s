@@ -6,6 +6,7 @@ export interface Driver {
   app_id: string | null;
   driver_uid?: string | null;
   draining: boolean;
+  recovery?: "retry_delete" | "verify_absence" | null;
   created_at: string;
   updated_at: string;
 }
@@ -48,10 +49,15 @@ async function request(
   token: string,
   signal: AbortSignal,
   method: "GET" | "POST",
+  body?: { action: "retry_delete" },
 ) {
   const response = await fetch(path, {
     method,
-    headers: { Authorization: "Bearer " + token },
+    headers: {
+      Authorization: "Bearer " + token,
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    body: body && JSON.stringify(body),
     mode: "same-origin",
     redirect: "error",
     credentials: "omit",
@@ -88,6 +94,9 @@ export async function overview(
     !data.drivers.every(
       (driver) =>
         typeof driver.draining === "boolean" &&
+        (driver.recovery == null ||
+          driver.recovery === "retry_delete" ||
+          driver.recovery === "verify_absence") &&
         (driver.driver_uid == null || typeof driver.driver_uid === "string") &&
         typeof driver.principal === "string" &&
         typeof driver.profile === "string" &&
@@ -119,4 +128,19 @@ export async function drain(token: string, id: string, signal: AbortSignal) {
     "POST",
   );
   if (result.status !== 204) throw new Error("Drain unconfirmed.");
+}
+
+export async function retryCleanup(
+  token: string,
+  id: string,
+  signal: AbortSignal,
+) {
+  const result = await request(
+    "/v1/drivers/" + encodeURIComponent(id) + "/reconcile",
+    token,
+    signal,
+    "POST",
+    { action: "retry_delete" },
+  );
+  if (result.status !== 202) throw new Error("Cleanup retry unconfirmed.");
 }

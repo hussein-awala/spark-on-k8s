@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS gateway_drivers (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Keep the namespace used for submission even if the SDK never returned a
+-- driver UID. A quarantine resolution authorizes verification, never reuse.
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS namespace_uid text;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS delete_attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS reconciled_by text;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS reconciled_at timestamptz;
 CREATE INDEX IF NOT EXISTS gateway_capacity ON gateway_drivers (profile, principal, revision, state)
     WHERE state <> 'gone';
 CREATE INDEX IF NOT EXISTS gateway_driver_order ON gateway_drivers (updated_at DESC);

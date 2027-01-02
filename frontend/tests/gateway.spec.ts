@@ -267,3 +267,112 @@ test("a stale snapshot blocks drain, an uncertain response is never retried", as
   expect(reads).toBe(4);
   expect(drains).toBe(1);
 });
+
+const quarantined = {
+  ...driver,
+  state: "quarantined",
+  draining: true,
+  recovery: "retry_delete",
+};
+
+test("a confirmed cleanup retry queues a UID check and awaits deletion", async ({
+  page,
+}) => {
+  let retries = 0;
+  await page.route(api, (route) =>
+    route.fulfill({
+      json: {
+        ...snapshot,
+        drivers: [
+          retries
+            ? { ...quarantined, state: "deleting", recovery: null }
+            : quarantined,
+        ],
+      },
+    }),
+  );
+  await page.route("**/reconcile", (route) => {
+    const request = route.request();
+    expect(new URL(request.url()).pathname).toBe(
+      "/v1/drivers/" + driver.id + "/reconcile",
+    );
+    expect(request.method()).toBe("POST");
+    expect(request.headers().authorization).toBe("Bearer " + token);
+    expect(request.headers()["content-type"]).toBe("application/json");
+    expect(request.postDataJSON()).toEqual({ action: "retry_delete" });
+    retries++;
+    return route.fulfill({ status: 202 });
+  });
+  await open(page);
+  await page.locator("summary").click();
+  await expect(page.getByRole("button", { name: "Drain driver" })).toHaveCount(
+    0,
+  );
+  const retry = page.getByRole("button", { name: "Retry cleanup" });
+  await retry.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(driver.id)).toBeVisible();
+  await expect(dialog).toContainText("still counts against capacity");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(retries).toBe(0);
+  await retry.click();
+  await dialog.getByRole("button", { name: "Confirm retry" }).click();
+  await expect(page.getByText(/Cleanup retry requested/)).toBeVisible();
+  await expect(page.locator("summary").getByText("deleting")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(retries).toBe(1);
+});
+
+test("quarantine without a receipt directs operators to the runbook and offers no mutation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.route(api, (route) =>
+    route.fulfill({
+      json: {
+        ...snapshot,
+        drivers: [{ ...quarantined, recovery: "verify_absence", app_id: null }],
+      },
+    }),
+  );
+  await open(page);
+  await page.locator("summary").click();
+  await expect(page.getByText(/verify absence through the API/)).toBeVisible();
+  await expect(page.locator("details").getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "View leases" })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+});
+
+test("a failed refresh disables cleanup and an unexpected response never triggers automatic retries", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let reads = 0;
+  let retries = 0;
+  await page.route(api, (route) =>
+    ++reads === 2
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: { ...snapshot, drivers: [quarantined] } }),
+  );
+  await page.route("**/reconcile", (route) => {
+    retries++;
+    return route.fulfill({ status: 200, body: "private backend detail" });
+  });
+  await open(page);
+  await page.locator("summary").click();
+  const retry = page.getByRole("button", { name: "Retry cleanup" });
+  await page.clock.fastForward(16000);
+  await expect(page.getByRole("alert")).toContainText(
+    "Driver actions are disabled",
+  );
+  await expect(retry).toBeDisabled();
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await retry.click();
+  await page.getByRole("button", { name: "Confirm retry" }).click();
+  await expect(page.getByText(/Cleanup retry unconfirmed/)).toBeVisible();
+  await page.clock.fastForward(31000);
+  expect(await page.content()).not.toContain("private backend detail");
+  expect(retries).toBe(1);
+});

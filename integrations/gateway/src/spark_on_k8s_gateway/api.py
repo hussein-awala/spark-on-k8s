@@ -72,6 +72,13 @@ class _Release(BaseModel):
     success: StrictBool
 
 
+class _Reconcile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["retry_delete", "verify_absence"]
+    namespace_uid: UUID | None = None
+    fenced: StrictBool = False
+
+
 def _unique_fields(pairs):
     # A release with conflicting success flags must never authorize reuse.
     values = dict(pairs)
@@ -131,6 +138,7 @@ class _Driver(BaseModel):
     created_at: str
     updated_at: str
     draining: bool
+    recovery: Literal["retry_delete", "verify_absence"] | None = None
 
 
 class _Session(BaseModel):
@@ -228,6 +236,22 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
         authorize(request, operator=True)
         store.drain(str(driver_id))
         return Response(status_code=204)
+
+    @router.post("/v1/drivers/{driver_id}/reconcile", status_code=202)
+    def reconcile(request: Request, driver_id: UUID, body: Annotated[dict, Depends(_body)]):
+        operator = authorize(request, operator=True)
+        try:
+            intent = _Reconcile.model_validate(body)
+        except ValidationError:
+            raise GatewayError("invalid", "Invalid quarantine recovery request.") from None
+        store.reconcile(
+            operator,
+            str(driver_id),
+            intent.action,
+            namespace_uid=str(intent.namespace_uid) if intent.namespace_uid else None,
+            fenced=intent.fenced,
+        )
+        return Response(status_code=202)
 
     @router.get("/metrics")
     def metrics(request: Request):

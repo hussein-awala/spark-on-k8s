@@ -151,7 +151,7 @@ def policy(args, namespace):
 
 
 @contextmanager
-def gateway(store, policies, backend):
+def gateway(store, policies, backend, *, interceptors=()):
     client_token, operator_token = secrets.token_hex(24), secrets.token_hex(24)
 
     controller = Controller(store, policies, backend)
@@ -196,7 +196,7 @@ def gateway(store, policies, backend):
         ]
         directory_file.write_text(json.dumps({"identities": identities}))
         authenticate = Identities(str(directory_file), policies)
-        server = grpc.server(pool)
+        server = grpc.server(pool, interceptors=interceptors)
         add_proxy(server, store, policies, authenticate)
         credentials = grpc.ssl_server_credentials([(key.read_bytes(), cert.read_bytes())])
         port = server.add_secure_port("127.0.0.1:0", credentials)
@@ -233,7 +233,7 @@ def gateway(store, policies, backend):
             task.result(timeout=180)
 
 
-def run_dbt(wrapper, api_url, endpoint, token, method):
+def run_dbt(wrapper, api_url, endpoint, token, method, *, command="run-operation"):
     """Run the separately installed wrapper without exposing cluster or registry configuration."""
     with TemporaryDirectory() as directory:
         root = Path(directory)
@@ -243,8 +243,8 @@ def run_dbt(wrapper, api_url, endpoint, token, method):
         profile = {
             "type": "spark_on_k8s",
             "method": method,
-            "threads": 2,
-            "schema": "default",
+            "threads": 1 if command == "build" else 2,
+            "schema": f"missing_{uuid4().hex}" if command == "compile" else "default",
             "gateway": {
                 "api_url": api_url,
                 "endpoint": endpoint,
@@ -280,10 +280,21 @@ def run_dbt(wrapper, api_url, endpoint, token, method):
                 GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=cert,
                 VIRTUAL_ENV=str(wrapper.parent.parent),
             )
-        step = ["--", "run-operation", "check_gateway", "--profiles-dir", directory]
+        if command == "run-operation":
+            step = ["--", command, "check_gateway", "--profiles-dir", directory]
+            steps = [*step, *step]
+        else:
+            models = root / "models"
+            models.mkdir()
+            (models / "z_good.sql").write_text("select 42 as answer")
+            if command == "build":
+                # One thread and deterministic order ensure this failure precedes
+                # the independent model rather than racing an already-open cursor.
+                (models / "a_bad.sql").write_text("select anser from (select 42 as answer) as src")
+            steps = ["--", command, "--profiles-dir", directory]
         receipt = root / "receipt"
         run = subprocess.run(
-            [str(wrapper), "run", "--receipt-dir", str(receipt), *step, *step],
+            [str(wrapper), "run", "--receipt-dir", str(receipt), *steps],
             cwd=root,
             env=env,
             capture_output=True,
@@ -292,13 +303,85 @@ def run_dbt(wrapper, api_url, endpoint, token, method):
         )
         output = run.stdout + run.stderr
         assert token not in output
-        if run.returncode or output.count("GATEWAY_QUERY_VERIFIED") != 2:
-            raise RuntimeError(f"dbt {method} gateway smoke failed with exit {run.returncode}")
+        expected = 1 if command == "build" else 0
+        if run.returncode != expected:
+            raise RuntimeError(f"dbt {method} {command} exited {run.returncode}, expected {expected}")
+        if command == "run-operation":
+            assert output.count("GATEWAY_QUERY_VERIFIED") == 2
+        else:
+            results = json.loads((root / "target" / "run_results.json").read_text())["results"]
+            outcomes = [(item["unique_id"], item["status"]) for item in results]
+            if command == "compile":
+                assert outcomes == [("model.smoke.z_good", "success")]
+            else:
+                assert outcomes == [("model.smoke.a_bad", "error"), ("model.smoke.z_good", "success")]
+                message = results[0]["message"]
+                assert "UNRESOLVED_COLUMN.WITH_SUGGESTION" in message
+                assert "`anser`" in message and "`answer`" in message
         text = (receipt / "receipt.json").read_text()
         assert token not in text
         data = json.loads(text)
-        assert data["stage"] == data["cleanup"]["status"] == "released"
+        assert data["stage"] == "released" and data["dbt_exit_code"] == expected
+        assert data["cleanup"]["status"] == ("failed" if expected else "released")
         return data
+
+
+class ErrorDetails(grpc.ServerInterceptor):
+    """Observe successful FetchErrorDetails replies without retaining SQL or metadata."""
+
+    def __init__(self):
+        self.conditions = set()
+
+    def intercept_service(self, continuation, call):
+        handler = continuation(call)
+        if not call.method.endswith("/FetchErrorDetails"):
+            return handler
+
+        def capture(request, context):
+            reply = handler.unary_unary(request, context)
+            self.conditions.update(error.spark_throwable.error_class for error in reply.errors)
+            return reply
+
+        return grpc.unary_unary_rpc_method_handler(
+            capture,
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
+
+
+def exercise_errors(api, client_token, operator_token, port, args, details):
+    operator = {"Authorization": f"Bearer {operator_token}"}
+    methods = ["connect", "adbc"] if args.adbc_python else ["connect"]
+    cases = [(method, command) for method in methods for command in ("compile", "build")]
+    evidence = {}
+    for method, command in cases:
+        details.conditions.clear()
+        receipt = run_dbt(
+            args.dbt_wrapper,
+            str(api.base_url).rstrip("/"),
+            f"sc://127.0.0.1:{port}",
+            client_token,
+            method,
+            command=command,
+        )
+        if method == "connect":
+            condition = "SCHEMA_NOT_FOUND" if command == "compile" else "UNRESOLVED_COLUMN.WITH_SUGGESTION"
+            assert condition in details.conditions, f"No successful FetchErrorDetails for {condition}"
+        run = api.get(f"/v1/runs/{receipt['lease_id']}", headers=operator).raise_for_status().json()
+        assert run["lease"]["state"] == receipt["cleanup"]["status"]
+        assert run["sessions"] and all(s["state"] == "closed" for s in run["sessions"])
+        deadline = time.monotonic() + 90
+        while api.get("/v1/overview", headers=operator).raise_for_status().json()["counts"]["drivers"]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Driver was not retired after SQL failure")
+            time.sleep(0.25)
+        evidence[f"{method}_{command}"] = {
+            "driver_uid": run["lease"]["driver_uid"],
+            "dbt_exit_code": receipt["dbt_exit_code"],
+            "sessions_closed": len(run["sessions"]),
+        }
+        print(f"dbt {method} {command} error handling and retirement passed", flush=True)
+    return {"dbt_errors": evidence}
 
 
 def run_adbc(python, port, token, reservation):
@@ -470,6 +553,25 @@ def exercise(api, client_token, operator_token, port, dbt_wrapper, adbc_python):
     }
 
 
+class LostDeleteReply(KubernetesBackend):
+    """Complete an actual deletion, then simulate losing the acknowledgement."""
+
+    first_receipt = None
+    failed_at = None
+    retried = False
+
+    def delete(self, receipt):
+        if self.first_receipt is None:
+            super().delete(receipt)
+            self.first_receipt = receipt
+            self.failed_at = time.monotonic()
+            raise TimeoutError("Simulated lost deletion response")
+        assert self.first_receipt == receipt
+        assert time.monotonic() - self.failed_at >= 1.9
+        super().delete(receipt)
+        self.retried = True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", required=True)
@@ -478,12 +580,26 @@ def main():
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--dbt-wrapper", type=Path, help="Also test an installed spark-on-k8s-dbt executable")
     parser.add_argument(
+        "--drop-delete-reply",
+        action="store_true",
+        help="Simulate an unconfirmed deletion after the ordinary reuse and drain scenario",
+    )
+    parser.add_argument(
+        "--dbt-errors",
+        action="store_true",
+        help="Exercise dbt compile and independent model failure instead of the warm reuse scenario",
+    )
+    parser.add_argument(
         "--adbc-python",
         type=Path,
         help="Test a venv with adbc-driver-manager and Spark driver 0.5.0. With --dbt-wrapper, its venv "
         "must also contain the native driver to test both dbt methods.",
     )
     args = parser.parse_args()
+    if args.dbt_errors and args.drop_delete_reply:
+        parser.error("--drop-delete-reply is for the single-driver reuse scenario")
+    if args.dbt_errors and not args.dbt_wrapper:
+        parser.error("--dbt-errors requires --dbt-wrapper")
     if args.dbt_wrapper:
         args.dbt_wrapper = args.dbt_wrapper.resolve(strict=True)
     if args.adbc_python:
@@ -507,18 +623,35 @@ def main():
             executors.update(p.metadata.uid for p in owned_executors(kube, handle))
             return routes[uid][1]
 
-        backend = KubernetesBackend(
+        backend_type = LostDeleteReply if args.drop_delete_reply else KubernetesBackend
+        backend = backend_type(
             client_factory=lambda: SparkOnK8S(k8s_client_manager=manager(args)), resolve=resolve
         )
-        with gateway(store, {"smoke": policy(args, namespace)}, backend) as services:
-            result = exercise(*services, args.dbt_wrapper, args.adbc_python)
-        assert len(routes) == 1 and executors
-        ((handle, _),) = routes.values()
-        assert result["recorded_driver_uid"] == handle.run.driver_uid
-        wait_for_cleanup(kube, handle, executors)
-        result.update(driver_uid=handle.run.driver_uid, executors=len(executors), namespace=namespace)
-    result.update(namespace_deleted=True, driver_deleted=True, warm_reuse=True)
-    (args.artifacts / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        details = ErrorDetails()
+        interceptors = [details] if args.dbt_errors else []
+        with gateway(
+            store, {"smoke": policy(args, namespace)}, backend, interceptors=interceptors
+        ) as services:
+            if args.dbt_errors:
+                result = exercise_errors(*services, args, details)
+            else:
+                result = exercise(*services, args.dbt_wrapper, args.adbc_python)
+        if args.dbt_errors:
+            assert len(routes) == len(result["dbt_errors"])
+            assert set(routes) == {case["driver_uid"] for case in result["dbt_errors"].values()}
+        else:
+            assert len(routes) == 1 and executors
+            ((handle, _),) = routes.values()
+            assert result["recorded_driver_uid"] == handle.run.driver_uid
+            result.update(driver_uid=handle.run.driver_uid, executors=len(executors), warm_reuse=True)
+        if args.drop_delete_reply:
+            assert backend.retried
+            result["lost_delete_reply_recovered"] = True
+        for handle, _ in routes.values():
+            wait_for_cleanup(kube, handle, executors)
+    result.update(namespace=namespace, namespace_deleted=True, driver_deleted=True)
+    filename = "dbt-errors.json" if args.dbt_errors else "result.json"
+    (args.artifacts / filename).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)
 
 

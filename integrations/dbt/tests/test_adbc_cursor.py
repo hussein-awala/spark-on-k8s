@@ -17,10 +17,19 @@ PARAMETERS = {"spark.sql.ansi.enabled": "false"}
 APP_ID = "dbt-app"
 
 
+class NativeError(Exception):
+    """Foundry can use the same exception class for SQL and network failures."""
+
+    sqlstate = None
+    details = None
+
+
 @pytest.fixture
 def driver(monkeypatch):
     # Exercise real Arrow streams and Spark protobufs even in the base environment.
-    manager = SimpleNamespace(AdbcStatement=MagicMock(), dbapi=Mock(), AdbcDatabase=MagicMock())
+    manager = SimpleNamespace(
+        AdbcStatement=MagicMock(), dbapi=Mock(), AdbcDatabase=MagicMock(), Error=NativeError
+    )
     monkeypatch.setitem(sys.modules, "adbc_driver_manager", manager)
     manager.statement = manager.AdbcStatement.return_value.__enter__.return_value
     manager.native = MagicMock()
@@ -549,3 +558,75 @@ def test_gateway_failure_disables_reuse_without_exposing_credentials(driver, gat
     gateway.invalidate.assert_called_once_with()
     if phase == "query":
         driver.statement.execute_query.assert_called_once()
+
+
+def spark_error(state, condition, *, domain="org.apache.spark"):
+    from google.rpc import code_pb2, error_details_pb2, status_pb2
+
+    status = status_pb2.Status(code=code_pb2.INTERNAL, message=f"[{condition}] Spark SQL failed")
+    info = error_details_pb2.ErrorInfo(domain=domain, metadata={"sqlState": state, "errorClass": condition})
+    status.details.add().Pack(info)
+    error = NativeError("IO: [spark] synthetic-credential")
+    error.sqlstate = state
+    error.details = [(b"spark.connect.grpc_status", status.SerializeToString())]
+    return error
+
+
+@pytest.mark.parametrize(
+    ("state", "condition"),
+    [
+        ("42704", "SCHEMA_NOT_FOUND"),
+        ("42703", "UNRESOLVED_COLUMN.WITH_SUGGESTION"),
+        ("22012", "DIVIDE_BY_ZERO"),
+    ],
+)
+def test_gateway_sql_error_allows_independent_models(driver, gateway, state, condition):
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    driver.statement.execute_query.side_effect = [stream(), spark_error(state, condition), stream(), stream()]
+    cursor.execute("SELECT 1")
+    with pytest.raises(DbtRuntimeError) as caught:
+        cursor.execute("SELECT typo FROM broken")
+    assert f"[{condition}]" in caught.value.msg
+    assert "synthetic-credential" not in str(caught.value)
+    assert cursor.description is None and not cursor.fetchall()
+    cursor.execute("SELECT 2")
+    assert len(cursor.fetchall()) == 4
+    cursor.close()
+    # Open a new session on the same invocation reservation.
+    driver.events.clear()
+    second = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    second.execute("SELECT 3")
+    assert len(second.fetchall()) == 4
+    second.close()
+    assert driver.statement.execute_query.call_count == 4
+    assert driver.stub.ReleaseSession.call_count == 2
+    gateway.invalidate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "defect", ["session", "cancelled", "unavailable", "untrusted", "corrupt", "missing", "mismatch"]
+)
+def test_gateway_ambiguous_sql_result_still_invalidates(driver, gateway, defect):
+    error = spark_error("42703", "UNRESOLVED_COLUMN.WITH_SUGGESTION")
+    if defect == "session":
+        error = spark_error("56K00", "CONNECT")
+    elif defect == "cancelled":
+        error = spark_error("HY008", "OPERATION_CANCELED")
+    elif defect == "unavailable":
+        error = NativeError("IO: [spark] synthetic-credential SQLSTATE: 42703")
+    elif defect == "untrusted":
+        error = spark_error("42703", "UNRESOLVED_COLUMN", domain="other")
+    elif defect == "corrupt":
+        error.details = [(b"spark.connect.grpc_status", b"malformed")]
+    elif defect == "missing":
+        error.details = None
+    else:
+        error.sqlstate = "22012"
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    driver.statement.execute_query.side_effect = error
+    with pytest.raises(DbtRuntimeError, match="Verify the outcome") as caught:
+        cursor.execute("INSERT INTO t VALUES (1)")
+    assert "synthetic-credential" not in str(caught.value)
+    gateway.invalidate.assert_called_once_with()
+    driver.statement.execute_query.assert_called_once_with()
+    cursor.close()

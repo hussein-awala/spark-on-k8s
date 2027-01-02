@@ -140,10 +140,17 @@ jobs:
           docker tag "$SPARK_IMAGE" spark-gateway-test:4.3.0
           docker image save --platform linux/amd64 --output "$RUNNER_TEMP/spark.tar" spark-gateway-test:4.3.0
           kind load image-archive --name gateway-ci "$RUNNER_TEMP/spark.tar"
-          .venv-gateway/bin/python -I integrations/gateway/tests/kind_smoke.py \
-            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
-            --artifacts "$RUNNER_TEMP/gateway-results" --adbc-python .venv-dbt/bin/python \
+          smoke=(
+            .venv-gateway/bin/python -I integrations/gateway/tests/kind_smoke.py
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0
+            --artifacts "$RUNNER_TEMP/gateway-results" --adbc-python .venv-dbt/bin/python
             --dbt-wrapper .venv-dbt/bin/spark-on-k8s-dbt
+          )
+          "${smoke[@]}" --drop-delete-reply
+          "${smoke[@]}" --dbt-errors
+          .venv-gateway/bin/python -I integrations/gateway/tests/kind_recovery.py \
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
+            --artifacts "$RUNNER_TEMP/gateway-results"
       - name: Remove the disposable cluster
         if: always()
         run: |

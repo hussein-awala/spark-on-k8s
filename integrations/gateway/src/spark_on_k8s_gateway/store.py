@@ -7,6 +7,7 @@ transaction spans a Spark or Kubernetes call. The database clock owns expiry.
 
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 from datetime import UTC
 from importlib.resources import files
@@ -18,6 +19,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolClosed
 
 from spark_on_k8s_gateway.contracts import GatewayError, Policy, Principal, Route, Task
+
+_DELETE_ATTEMPTS = 5
 
 
 def _uuid(value):
@@ -153,6 +156,20 @@ def _extend(db, lease):
         raise _lost()
 
 
+def _confirmed_until(db, lease_id: str) -> float:
+    # Measure remaining time on PostgreSQL's clock. Starting the monotonic
+    # interval before the read also consumes network and commit latency.
+    started = time.monotonic()
+    remaining = db.execute(
+        """SELECT extract(epoch FROM expires_at - clock_timestamp())::float8 AS remaining
+           FROM gateway_leases WHERE id=%s""",
+        (lease_id,),
+    ).fetchone()["remaining"]
+    if remaining <= 0:
+        raise _lost()
+    return started + remaining
+
+
 def _authorize(principal, policy):
     if principal.operator or principal.profile != policy.name:
         raise GatewayError("forbidden", "This profile is not available.")
@@ -206,7 +223,7 @@ class Store:
     def ping(self):
         with self._db() as db:
             db.execute(
-                """SELECT driver_uid,ended_at
+                """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,reconciled_by,reconciled_at
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -319,6 +336,8 @@ class Store:
     def drain(self, driver_id: str):
         with self._db() as db:
             driver = _driver(db, _uuid(driver_id))
+            if driver["state"] == "quarantined":
+                raise GatewayError("conflict", "Quarantine requires operator reconciliation.")
             if driver["state"] in ("idle", "verifying"):
                 _transition(db, driver, "deleting")
             elif driver["lease_id"]:
@@ -326,6 +345,34 @@ class Store:
                     "UPDATE gateway_drivers SET draining=true, updated_at=clock_timestamp() WHERE id=%s",
                     (driver["id"],),
                 )
+
+    def reconcile(
+        self, operator: Principal, driver_id: str, action: str, *, namespace_uid=None, fenced=False
+    ):
+        """Request verified retirement only. Never release quota directly from an operator request."""
+        if not operator.operator:
+            raise GatewayError("forbidden", "Operator access required.")
+        with self._db() as db:
+            driver = _driver(db, _uuid(driver_id))
+            if driver["state"] != "quarantined" or driver["lease_id"]:
+                raise GatewayError("conflict", "Only quarantined generations can be reconciled.")
+            if driver["receipt"] is not None:
+                if action != "retry_delete" or namespace_uid is not None or fenced:
+                    raise GatewayError("conflict", "Retry cleanup using the stored ownership receipt.")
+            elif (
+                action != "verify_absence"
+                or fenced is not True
+                or not namespace_uid
+                or driver["namespace_uid"] not in (None, namespace_uid)
+            ):
+                raise GatewayError("conflict", "Fence the original submitter and verify the namespace UID.")
+            _transition(db, driver, "deleting")
+            db.execute(
+                """UPDATE gateway_drivers SET delete_attempts=0,reconciled_by=%s,
+                       reconciled_at=clock_timestamp(),namespace_uid=COALESCE(namespace_uid,%s)
+                   WHERE id=%s""",
+                (operator.name, namespace_uid, driver["id"]),
+            )
 
     def bind(self, principal, policy, session_id, lease_id, *, create, observed=None):
         _authorize(principal, policy)
@@ -402,19 +449,23 @@ class Store:
                 (server_id, route.lease_id, route.session_id),
             )
 
-    def touch(self, route: Route):
+    def touch(self, route: Route) -> float:
         with self._db() as db:
             _, lease = _session(db, route)
             if lease["implicit"]:
                 _extend(db, lease)
 
-    def begin(self, route: Route, operation_id: str):
+            return _confirmed_until(db, route.lease_id)
+
+    def begin(self, route: Route, operation_id: str) -> float:
         with self._db() as db:
             _session(db, route)
             db.execute(
                 "INSERT INTO gateway_operations(lease_id,session_id,id) VALUES (%s,%s,%s)",
                 (route.lease_id, route.session_id, _uuid(operation_id)),
             )
+
+            return _confirmed_until(db, route.lease_id)
 
     def finish(self, route: Route, operation_id: str, *, success: bool):
         with self._db() as db:
@@ -469,7 +520,7 @@ class Store:
                    WHERE state NOT IN ('gone','quarantined') AND (
                         state='pending'
                      OR (state IN ('verifying','deleting') AND
-                         (claim IS NULL OR claim_until <= clock_timestamp()))
+                         (claim_until IS NULL OR claim_until <= clock_timestamp()))
                      OR (state='idle' AND idle_until <= clock_timestamp())
                      OR (state IN ('creating','active') AND lease_id IN (
                          SELECT id FROM gateway_leases WHERE state IN ('starting','ready')
@@ -491,20 +542,38 @@ class Store:
             action = {"pending": "create", "verifying": "verify", "deleting": "delete", "idle": "delete"}[
                 state
             ]
+            if action == "delete" and driver["delete_attempts"] >= _DELETE_ATTEMPTS:
+                # A claimed worker may have disappeared without reporting failure.
+                _transition(db, driver, "quarantined")
+                return None
             claim = str(uuid4())
             db.execute(
-                """UPDATE gateway_drivers SET state=%s, claim=%s,
+                """UPDATE gateway_drivers SET state=%s, claim=%s,delete_attempts=delete_attempts+%s,
                        claim_until=COALESCE(%s,clock_timestamp()+interval '90 seconds'),
                        updated_at=clock_timestamp(), draining=draining OR %s WHERE id=%s""",
                 (
                     {"create": "creating", "verify": "verifying", "delete": "deleting"}[action],
                     claim,
+                    int(action == "delete"),
                     lease["expires_at"] if action == "create" else None,
                     action == "delete",
                     driver["id"],
                 ),
             )
-            return Task(driver["id"], action, driver["profile"], driver["revision"], driver["receipt"], claim)
+            if action == "delete" and driver["receipt"] is None:
+                if not driver["reconciled_by"] or not driver["namespace_uid"]:
+                    _transition(db, driver, "quarantined")
+                    return None
+                action = "verify_absent"
+            return Task(
+                driver["id"],
+                action,
+                driver["profile"],
+                driver["revision"],
+                driver["receipt"],
+                claim,
+                driver["namespace_uid"],
+            )
 
     @staticmethod
     def _claimed(db, task):
@@ -512,6 +581,23 @@ class Store:
         if not task.claim or driver["claim"] != task.claim:
             raise _lost()
         return driver
+
+    def submitting(self, task: Task, namespace_uid: str):
+        """Fence the first mutation against expiry and persist the original namespace."""
+        with self._db() as db:
+            driver = self._claimed(db, task)
+            if (
+                task.action != "create"
+                or driver["state"] != "creating"
+                or driver["stale"]
+                or not namespace_uid
+                or driver["namespace_uid"]
+                or driver["receipt"]
+            ):
+                raise _lost()
+            db.execute(
+                "UPDATE gateway_drivers SET namespace_uid=%s WHERE id=%s", (namespace_uid, task.driver_id)
+            )
 
     def created(self, task: Task, receipt: dict):
         if task.action != "create" or not receipt:
@@ -568,7 +654,8 @@ class Store:
     def deleted(self, task: Task):
         with self._db() as db:
             driver = self._claimed(db, task)
-            if task.action != "delete" or driver["state"] != "deleting":
+            action = "delete" if driver["receipt"] is not None else "verify_absent"
+            if task.action != action or driver["state"] != "deleting" or driver["stale"]:
                 raise _lost()
             _transition(db, driver, "gone")
             db.execute(
@@ -578,7 +665,16 @@ class Store:
     def failed(self, task: Task, *, uncertain: bool = True):
         with self._db() as db:
             driver = self._claimed(db, task)
-            if task.action == "delete":
+            if task.action == "delete" and driver["delete_attempts"] < _DELETE_ATTEMPTS:
+                # Release this claim and persist the next eligible time. A stale
+                # worker cannot complete another worker's UID-checked deletion.
+                delay = 2 ** driver["delete_attempts"]
+                db.execute(
+                    """UPDATE gateway_drivers SET claim=NULL,updated_at=clock_timestamp(),
+                           claim_until=clock_timestamp()+%s*interval '1 second' WHERE id=%s""",
+                    (delay, task.driver_id),
+                )
+            elif task.action in ("delete", "verify_absent"):
                 _transition(db, driver, "quarantined")
             else:
                 _retire(db, driver, absent=not uncertain)
@@ -619,7 +715,10 @@ class Store:
                            WHERE state IN ('opening','active','closing')) AS sessions"""
             ).fetchone()
             drivers = db.execute(
-                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,driver_uid
+                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,driver_uid,
+                          CASE WHEN state='quarantined' THEN
+                            CASE WHEN receipt IS NULL THEN 'verify_absence' ELSE 'retry_delete' END
+                          END AS recovery
                    FROM gateway_drivers ORDER BY updated_at DESC LIMIT %s""",
                 (limit,),
             ).fetchall()

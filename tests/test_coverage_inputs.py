@@ -17,7 +17,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize(
     "problem",
-    [None, "missing", "corrupt", "empty", "unexecuted", "unrelated", "lookalike", "stale", "excluded"],
+    [
+        None,
+        "missing",
+        "missing-postgres",
+        "corrupt",
+        "empty",
+        "unexecuted",
+        "unrelated",
+        "lookalike",
+        "stale",
+        "excluded",
+    ],
 )
 def test_combined_coverage_requires_execution_in_every_profile(tmp_path, problem):
     steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["coverage"]["steps"]
@@ -27,9 +38,12 @@ def test_combined_coverage_requires_execution_in_every_profile(tmp_path, problem
     profiles.mkdir()
     modules = {
         "core-api": "client.py",
+        "remote-postgres": "api/submission_ledger.py",
         "airflow-3.4.1": "airflow/operators.py",
         "airflow-2.11.2": "airflow/triggers.py",
     }
+    if problem == "missing-postgres":
+        del modules["remote-postgres"]
     for profile, module in modules.items():
         path = profiles / f".coverage.{profile}"
         source = tmp_path / "spark_on_k8s" / module
@@ -54,7 +68,7 @@ def test_combined_coverage_requires_execution_in_every_profile(tmp_path, problem
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(code)
         # Exercise the installed-wheel alias in the repository's coverage settings.
-        if profile == "airflow-3.4.1":
+        if profile in {"airflow-3.4.1", "remote-postgres"}:
             source = tmp_path / ".venv/lib/python3.14/site-packages/spark_on_k8s" / module
         data = CoverageData(basename=str(path))
         data.add_lines({str(source): lines})
@@ -88,5 +102,5 @@ uv() {
         assert observed == {f"spark_on_k8s/{module}": 1.0 for module in modules.values()}
     else:
         assert result.returncode != 0, result.stdout
-        assert "airflow-2.11.2" in result.stderr
+        assert ("remote-postgres" if problem == "missing-postgres" else "airflow-2.11.2") in result.stderr
         assert not (tmp_path / "coverage.xml").exists()

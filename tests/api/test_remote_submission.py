@@ -8,6 +8,7 @@ import os
 import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, WebSocket
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 from kubernetes.client.exceptions import ApiException
 from spark_on_k8s.api import remote_auth, submission
 from spark_on_k8s.api.remote_auth import RemoteAccessMiddleware
+from spark_on_k8s.api.submission_ledger import submission_ledger
 from spark_on_k8s.api.submission_policy import (
     AdmissionError,
     SettingsSource,
@@ -1088,3 +1090,119 @@ def test_invalid_reload_interval_fails_closed(remote_files, monkeypatch, value):
     monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_RELOAD_INTERVAL", value)
     with pytest.raises(ValueError, match="SPARK_ON_K8S_SUBMISSION_RELOAD_INTERVAL"):
         SubmissionSettings.from_env()
+
+
+def test_keys_fail_closed_before_launch(server, monkeypatch):
+    client, api, _, factory = server
+    monkeypatch.setattr(submission, "submission_ledger", lambda: None)
+    key = {"Idempotency-Key": str(uuid4())}
+    for endpoint in ("/jobs/v1/submit-keyed", "/jobs/v1/lookup"):
+        for invalid in ({}, {"Idempotency-Key": "x"}, [*key.items(), *key.items()]):
+            assert client.post(endpoint, json=job_document(), headers=invalid).status_code == 400
+        assert client.post(endpoint, json=job_document(), headers=key).status_code == 404
+        unauthorized = {"Authorization": "Bearer wrong", **key}
+        assert client.post(endpoint, json=job_document(), headers=unauthorized).status_code == 401
+    factory.assert_not_called()
+    api.create_namespaced_pod.assert_not_called()
+
+
+def test_database_configuration_requires_both_settings(monkeypatch):
+    monkeypatch.delenv("SPARK_ON_K8S_SUBMISSION_DATABASE_FILE", raising=False)
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_OPERATOR", "one")
+    submission_ledger.cache_clear()
+    with pytest.raises(ValueError, match="both"):
+        submission_ledger()
+
+
+@pytest.mark.parametrize("suspended", [False, True])
+def test_receipt_outage_has_a_fixed_retry_budget(monkeypatch, suspended):
+    from spark_on_k8s.api import submission_ledger as module
+    from spark_on_k8s.utils.run import RunHandle
+
+    now = 100.0
+    attempts = []
+
+    def advance(delay):
+        nonlocal now
+        # A descheduled worker can wake well after the retry window ends.
+        now += 10.0 if suspended else delay
+
+    def unavailable(store, **kwargs):
+        attempts.append((now, kwargs["deadline"]))
+        raise module.LedgerError(503, "ledger_unavailable", "Unavailable")
+
+    monkeypatch.setattr(module, "monotonic", lambda: now)
+    monkeypatch.setattr(module, "sleep", advance)
+    monkeypatch.setattr(module.SubmissionLedger, "record", unavailable)
+    run = RunHandle(namespace="analytics", app_id="app", driver_pod="app-driver", driver_uid="uid")
+    with pytest.raises(module.LedgerError):
+        module.SubmissionLedger("", "operator").persist(str(uuid4()), "document", run, accepted=True)
+    assert all(start < deadline == 105.0 for start, deadline in attempts)
+    if suspended:
+        assert len(attempts) == 1
+    else:
+        assert 1 < len(attempts) < 12
+        assert 104.0 <= now < 105.0
+
+
+def test_keyed_routes_require_authenticated_middleware(server):
+    # Even a router mounted without RemoteAccessMiddleware must fail closed.
+    _, _, _, factory = server
+    app = FastAPI()
+    app.include_router(submission.router)
+    with TestClient(app) as client:
+        for route in ("submit-keyed", "lookup"):
+            response = client.post(
+                "/jobs/v1/" + route, headers={"Idempotency-Key": str(uuid4())}, json=job_document()
+            )
+            assert response.status_code == 401
+    factory.assert_not_called()
+
+
+def test_ledger_migration_refuses_unconfigured_operator(monkeypatch):
+    import runpy
+
+    from spark_on_k8s.api import submission_ledger as module
+
+    monkeypatch.delenv("SPARK_ON_K8S_SUBMISSION_DATABASE_FILE", raising=False)
+    monkeypatch.delenv("SPARK_ON_K8S_SUBMISSION_OPERATOR", raising=False)
+    with pytest.raises(SystemExit, match="Configure"):
+        runpy.run_path(module.__file__, run_name="__main__")
+
+
+@pytest.mark.parametrize("contents", [None, b"private-credentials\xff", b"   \n"])
+def test_invalid_ledger_file_is_rejected_without_exposing_credentials(monkeypatch, tmp_path, contents):
+    path = tmp_path / "secret-connection"
+    if contents is not None:
+        path.write_bytes(contents)
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_DATABASE_FILE", str(path))
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_OPERATOR", "analytics")
+    submission_ledger.cache_clear()
+    with pytest.raises(ValueError, match="empty|unreadable") as error:
+        submission_ledger()
+    assert "private-credentials" not in str(error.value)
+    assert str(path) not in str(error.value)
+
+
+def test_configured_ledger_requires_driver_before_starting_kubernetes(monkeypatch, tmp_path):
+    import asyncio
+    import sys
+
+    from spark_on_k8s.api import main
+
+    path = tmp_path / "database"
+    path.write_text("dbname=unused")
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_DATABASE_FILE", str(path))
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_OPERATOR", "analytics")
+    settings = SubmissionSettings(True, TOKEN.encode(), SubmissionPolicy.from_mapping(policy_document()))
+    monkeypatch.setattr(main, "get_submission_settings", lambda: settings)
+    monkeypatch.setitem(sys.modules, "psycopg", None)
+    kube = Mock()
+    monkeypatch.setattr(main.KubernetesClientSingleton, "client", kube)
+    submission_ledger.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="requires psycopg"):
+            asyncio.run(main.on_start_up())
+        kube.assert_not_called()
+    finally:
+        submission_ledger.cache_clear()

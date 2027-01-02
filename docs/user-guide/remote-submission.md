@@ -302,7 +302,7 @@ or the submitted driver pod name. A successful submission returns HTTP 201 and t
 ```
 
 The readable name prefix is shortened when necessary to leave room for the random run identity
-and Kubernetes driver suffix. Each request creates a distinct run; a plan does not reserve its
+and Kubernetes driver suffix. Each unkeyed request creates a distinct run; a plan does not reserve its
 preview identity. Submission returns after resource creation and does not wait for Spark to finish.
 
 The CLI uses the [automation exit codes](automation.md): 0 for an accepted operation, 1 for a
@@ -386,8 +386,8 @@ duplicates; partial resources may require operator cleanup. The CLI also reports
 body is not a valid result. This includes duplicate JSON keys or a receipt whose
 namespace differs from the requested namespace (default `default`). The server or
 a gateway may have accepted the job.
-`Idempotency-Key` is explicitly rejected until a durable, shared idempotency implementation is
-available. In-memory deduplication would not be reliable across API workers or replicas.
+The original plan and submit routes reject `Idempotency-Key`. Use the separate
+[optional keyed endpoints](#recover-a-submission-after-a-lost-response) for durable request lookup.
 
 Authentication failures return 401, admission denials 403, disabled routes 404, unsupported
 idempotency or invalid JSON 400, a client that disconnects before its body arrives 400
@@ -407,6 +407,98 @@ Namespace allowlists constrain the shared operator deployment. Every bearer
 holder retains management access within that deployment's exposed surface; the
 allowlist does not establish individual user or tenant identity. Use separate
 trust boundaries where independent authorization is required.
+
+## Recover a submission after a lost response
+
+**Experimental and disabled by default.** Choose a UUIDv4 and persist it with the original
+SparkJob **before** sending a request. One key identifies one intended launch. After losing
+a response, look it up with the same job. Lookup cannot launch a driver. The existing
+unkeyed commands still create independent runs.
+
+```bash
+# Save this value in durable job state first. Reuse it across runner restarts.
+key=$(python -c 'from uuid import uuid4; print(uuid4())')
+spark-on-k8s remote submit report.yaml --request-id "$key" --receipt-file run.json
+
+# After losing the reply, recover to a new path.
+spark-on-k8s remote lookup report.yaml --request-id "$key" --receipt-file recovered.json
+```
+
+With the Python client, pass the saved key as `client.submit_run(job, request_id=key)`.
+Recover with `client.lookup_run(job, request_id=key)`. Neither method automatically retries.
+A receipt identifies the original driver even after deletion. Verify live status and
+data outcomes separately. A new key permits another launch, including a duplicate write.
+
+Both `POST /jobs/v1/submit-keyed` and `POST /jobs/v1/lookup` require one
+`Idempotency-Key` header containing a lowercase, hyphenated UUIDv4 and the original JSON
+document as the body. The separate routes prevent a missing header from silently creating
+an unkeyed submission. Both check bearer authentication, namespace scope and current
+admission policy. JSON object order and whitespace may vary. All fields, including metadata
+and argument order, participate in the fingerprint. Pin immutable images and keep policy
+and application inputs consistent across replicas.
+
+| Response | Meaning |
+| --- | --- |
+| 201 on keyed submission, 200 on lookup | The original UID-bearing receipt, plus `request_id` and a SHA-256 `fingerprint` of the document. Operation is `submit` or `lookup`. |
+| 404 `request_unknown` | No matching record was found. The original request might still be arriving. A miss cannot establish driver absence. |
+| 404 `ledger_disabled` | This deployment does not offer keyed submission. Never fall back to unkeyed submission for an uncertain run. |
+| 409 `request_conflict` | The key belongs to a different document or operator. No receipt is returned. |
+| 503 `submission_unconfirmed` | A request is pending, interrupted or partial. The `attempt` contains planned identifiers and a UID only if one was recorded. Use it to investigate. The client exposes `RemoteError.attempt` and never saves it as a receipt. |
+| 503 `ledger_unavailable` | The database operation could not be confirmed. Restore ledger access and use lookup. |
+
+The server validates a plan, then commits the unique key and planned identity in PostgreSQL
+before calling Kubernetes. Only the successful inserter may launch. The server records
+acceptance only after submission returns with a matching UID-bearing handle. For transient
+database errors the worker retries only the receipt write, with exponential backoff and
+a five-second retry window. A blocked connection may take longer to return. A lost commit
+reply counts as confirmed only if PostgreSQL already holds the same key, operator,
+document fingerprint, run identity including the UID, and acceptance state. A partial
+submission can never be promoted to accepted by this retry. It never repeats the
+Kubernetes launch.
+
+If the worker exits between reservation and receipt storage, or exhausts the retry window,
+use lookup. A committed receipt may still be available. Without one, the reservation
+remains uncertain indefinitely. No worker takes
+it over, even if the driver seems absent. Inspect the original target, audit log and output
+state before authorizing a new attempt. A driver created before a later Service failure
+can have a known UID and still be an incomplete submission.
+
+### Deploy the submission ledger
+
+Use a custom API image with the `api` extra and the tested PostgreSQL driver. Give every
+replica the same private database, schema, stable operator name and cluster target.
+Mount a PostgreSQL connection string with a fixed, restricted search path as a secret.
+Run the migration once with schema creation privileges before starting workers.
+
+```bash
+python -m pip install 'psycopg[binary]==3.3.11'
+export SPARK_ON_K8S_SUBMISSION_DATABASE_FILE=/run/secrets/submission-dsn
+export SPARK_ON_K8S_SUBMISSION_OPERATOR=analytics
+python -m spark_on_k8s.api.submission_ledger
+```
+
+Set both variables on the API alongside the existing remote configuration. Use a runtime
+role with schema usage and SELECT, INSERT and UPDATE rights on `remote_submission_v1`.
+Configuration and database credentials load at startup. Restart workers after changing
+them. The operator name is deployment configuration. Both rotation tokens represent the
+same operator. Separate unrelated trust domains. Client headers cannot select an owner.
+The ledger stores a document digest and run metadata. Keep it private and separate from
+the history recorder.
+
+Records have no automatic expiry. Budget database capacity for retained keys and short
+connections per active request. Restrict ingress concurrency. Never point workers at
+independent primaries, lagging snapshots or an empty replacement schema. Use durable
+commits and synchronous replication with a fenced primary for failover. If committed
+records might be missing, stop submissions and reconcile outstanding work before resuming.
+Deleting a record removes duplicate protection for that key. The server has no automatic
+reconciliation after data loss.
+
+The standalone `remote-postgres` CI job tests this profile using PostgreSQL 17 and
+the installed API wheel. To run it locally, install the same driver in the
+[Core/API test environment](../development.md#python-profiles), point `REMOTE_TEST_DSN`
+at a disposable database with schema creation rights, then run
+`.venv-core/bin/python -m pytest tests/api/postgres_submission.py`.
+Each test owns and removes a new schema. The ordinary Core/API suite runs offline.
 
 ## Rotate the token
 

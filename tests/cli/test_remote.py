@@ -705,3 +705,63 @@ def test_timeout_after_submission_on_an_already_closed_socket_requires_investiga
     connection.sock.shutdown.assert_called_once()
     connection.close.assert_called_once()
     timer.return_value.cancel.assert_called_once()
+
+
+def test_keyed_client_and_lookup_command(http_server, tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    from spark_on_k8s.remote import _fingerprint
+
+    url, state, requests = http_server
+    key = str(uuid4())
+    run = {**RECEIPT["run"], "driver_uid": "uid"}
+    state["body"] = {**RECEIPT, "run": run, "request_id": key, "fingerprint": _fingerprint(DOCUMENT)}
+    client = RemoteClient(url, TOKEN)
+    assert client.submit_run(DOCUMENT, request_id=key).to_dict() == run
+    state.update(status=200, body={**state["body"], "operation": "lookup"})
+    assert client.lookup_run(DOCUMENT, request_id=key).to_dict() == run
+    job, receipt = tmp_path / "job.json", tmp_path / "receipt.json"
+    job.write_text(json.dumps(DOCUMENT))
+    monkeypatch.setenv("SPARK_ON_K8S_API_TOKEN", TOKEN)
+    args = ["lookup", str(job), "--api-url", url, "--request-id", key, "--receipt-file", str(receipt)]
+    result = CliRunner().invoke(remote_cli, args)
+    assert result.exit_code == 0 and json.loads(receipt.read_text())["run"] == run
+    assert [r[0] for r in requests] == ["/spark/jobs/v1/submit-keyed", *["/spark/jobs/v1/lookup"] * 2]
+    assert all(r[1]["Idempotency-Key"] == key for r in requests)
+    with pytest.raises(ValueError):
+        client.lookup_run(DOCUMENT, request_id=None)
+    for invalid in (
+        "invalid",
+        "x" * 36,
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".upper(),
+        "00000000-0000-0000-0000-000000000000",
+    ):
+        with pytest.raises(ValueError):
+            client.submit_run(DOCUMENT, request_id=invalid)
+    assert len(requests) == 3
+    for change in ({"request_id": str(uuid4())}, {"fingerprint": "other"}, {"run": RECEIPT["run"]}):
+        body = state["body"]
+        state["body"] = {**body, **change}
+        with pytest.raises(RemoteError) as error:
+            client.lookup_run(DOCUMENT, request_id=key)
+        assert error.value.code == "invalid_response"
+        state["body"] = body
+
+    state.update(
+        status=503,
+        body={
+            "schema_version": 1,
+            "request_id": key,
+            "fingerprint": _fingerprint(DOCUMENT),
+            "error": {"code": "submission_unconfirmed", "message": "Uncertain"},
+            "attempt": run,
+        },
+    )
+    receipt.unlink()
+    result = CliRunner().invoke(remote_cli, args)
+    assert result.exit_code == 1 and json.loads(result.output)["attempt"] == run
+    assert not receipt.exists()
+    state["body"]["request_id"] = str(uuid4())
+    with pytest.raises(RemoteError) as error:
+        client.lookup_run(DOCUMENT, request_id=key)
+    assert error.value.code == "invalid_response" and error.value.attempt is None

@@ -167,6 +167,59 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  remote-postgres:
+    name: Remote submission recovery / Python 3.12 / PostgreSQL 17
+    needs: changed-files
+    if: github.event_name == 'workflow_dispatch' || needs.changed-files.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COVERAGE_FILE: .coverage.remote-postgres
+    services:
+      postgres:
+        image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        env:
+          POSTGRES_USER: remote
+          POSTGRES_PASSWORD: remote-ci
+          POSTGRES_DB: remote
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U remote -d remote"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+      - name: Install the API wheel and optional PostgreSQL driver
+        run: |
+          uv sync --locked --python 3.12 --no-default-groups --group test --extra api --no-install-project
+          uv build --wheel --out-dir "$RUNNER_TEMP/remote-wheels"
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/remote-wheels/*.whl
+          uv pip install --python .venv/bin/python 'psycopg[binary]==3.3.11'
+          uv pip check --python .venv/bin/python
+      - name: Require real PostgreSQL recovery tests against the installed API
+        env:
+          REMOTE_TEST_DSN: postgresql://remote:remote-ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/remote
+        run: |
+          installed_package="$(.venv/bin/python -I -c 'from pathlib import Path; import spark_on_k8s; print(Path(spark_on_k8s.__file__).parent)')"
+          .venv/bin/python -I tests/run_installed_tests.py tests/api/postgres_submission.py --cov="$installed_package" --cov-report=term-missing --junitxml=postgres.xml
+          .venv/bin/python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = list(ET.parse("postgres.xml").iter("testcase"))
+          assert cases and all(case.find("skipped") is None for case in cases)
+          PY
+      - name: Save remote PostgreSQL coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-remote-postgres
+          path: .coverage.remote-postgres
+          include-hidden-files: true
+          if-no-files-found: error
+
   airflow:
     name: Airflow ${{ matrix.airflow-version }} (Python ${{ matrix.python-version }})
     needs: changed-files
@@ -412,7 +465,7 @@ jobs:
 
   coverage:
     name: Combined coverage
-    needs: [changed-files, core-api, airflow]
+    needs: [changed-files, core-api, remote-postgres, airflow]
     if: github.event_name == 'workflow_dispatch' || needs.changed-files.outputs.tests == 'true'
     runs-on: ubuntu-26.04
     steps:
@@ -434,7 +487,7 @@ jobs:
           # Apply the checkout and wheel path mappings before verifying each profile.
           package = Path("spark_on_k8s").resolve()
           combined = Coverage()
-          for profile in ("core-api", "airflow-3.4.1", "airflow-2.11.2"):
+          for profile in ("core-api", "remote-postgres", "airflow-3.4.1", "airflow-2.11.2"):
               path = f"coverage-data/.coverage.{profile}"
               current = Coverage(data_file=None)
               current.combine(data_paths=[path], strict=True, keep=True)

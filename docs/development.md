@@ -82,6 +82,26 @@ Pass a test path or `-k` expression for the initial focused run. Install Helm fo
 chart tests. The CI profile requires collected tests and rejects skips; unavailable
 tools are not a passing result.
 
+For the remote submission ledger, run the installed API wheel against
+a disposable PostgreSQL database. The test user must be able to create and drop
+schemas. Set `REMOTE_TEST_DSN` to that database before running these commands.
+CI runs this profile separately and requires its coverage alongside Core/API
+and both Airflow profiles.
+
+```bash
+(
+  set -e
+  export UV_PROJECT_ENVIRONMENT=.venv-remote
+  uv sync --locked --python 3.12 --no-default-groups --group test --extra api --no-install-project
+  wheels="$(mktemp -d)"
+  uv build --wheel --out-dir "$wheels"
+  uv pip install --python .venv-remote/bin/python --no-deps "$wheels"/*.whl
+  uv pip install --python .venv-remote/bin/python 'psycopg[binary]==3.3.11'
+  uv pip check --python .venv-remote/bin/python
+  .venv-remote/bin/python -I tests/run_installed_tests.py tests/api/postgres_submission.py
+)
+```
+
 A virtual environment isolates Python packages, but not Airflow's default home,
 configuration or metadata database. Each profile below uses its own fresh scratch
 `AIRFLOW_HOME` and `AIRFLOW_CONFIG` inside a subshell, before importing Airflow.

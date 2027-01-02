@@ -10,6 +10,8 @@ dependencies = [
     "spark-on-k8s[connect]==0.14.0",
     "pyspark-client==4.3.0",
     "grpcio>=1.78,<2",
+    "pyarrow>=27,<28",
+    "protobuf>=5,<8",
     "fastapi>=0.162.0,<0.163",
     "uvicorn>=0.35,<1",
     "pydantic>=2.12,<3",
@@ -17,7 +19,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-test = ["pytest>=9.2,<10", "httpx>=0.28.1,<0.29"]
+test = ["pytest>=9.2,<10", "httpx>=0.28.1,<0.29", "adbc-driver-flightsql==1.13.0"]
 
 [build-system]
 requires = ["uv_build==0.13.7"]

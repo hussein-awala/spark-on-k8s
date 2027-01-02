@@ -34,3 +34,17 @@ profiles:
       image: apache/spark:4.3.0-scala2.13-java21-python3-ubuntu@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63
       server_jar: local:///opt/spark/jars/spark-connect_2.13-4.3.0.jar
       max_runtime: 3600
+
+# Optional Flight SQL frontend. Tickets live on their issuing listener.
+# See ../FLIGHT_SQL.md for provisioning, client labels and rollout limitations.
+flight:
+  enabled: false
+  identitySecret: ""   # Workload-only identities.json
+  tlsSecret: ""        # Dedicated listener tls.crt and tls.key
+  gatewayCAConfigMap: ""  # ca.crt for the upstream gateway
+  clientNamespace: ""
+  capacity: 8
+  ticketSeconds: 30
+  querySeconds: 600
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}

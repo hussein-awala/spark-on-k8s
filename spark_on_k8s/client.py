@@ -303,6 +303,13 @@ class SparkOnK8S(LoggingMixin):
         Uses the same limits and incomplete-report semantics as diagnose_app.
         An unverified or unavailable driver raises before evidence collection.
         """
+        _, report = self._diagnose_run(run, pod_limit=pod_limit, event_limit=event_limit, timeout=timeout)
+        return report
+
+    def _diagnose_run(
+        self, run: RunHandle, *, pod_limit: int, event_limit: int, timeout: float
+    ) -> tuple[k8s.V1Pod, Diagnosis]:
+        """Retain the verified Pod for callers deriving facts from the same observation."""
         from spark_on_k8s.diagnostics import _collect_diagnosis, _limits
 
         _validate_run(run, timeout)
@@ -310,7 +317,7 @@ class SparkOnK8S(LoggingMixin):
         with self.k8s_client_manager.client() as client:
             api = single_attempt_api(client)
             driver = _read_run_driver(api, run, deadline.remaining())
-            return _collect_diagnosis(
+            return driver, _collect_diagnosis(
                 api,
                 driver,
                 namespace=run.namespace,

@@ -11,7 +11,22 @@ import tempfile
 import time
 from pathlib import Path
 
+from spark_on_k8s._workspace_query import evaluate
 from spark_on_k8s.connect import ConnectError, ConnectProfile
+from spark_on_k8s.workspace import _expected
+
+
+def workspace_results(spark):
+    """Check all six synthetic aggregates on a real Spark 4.3 session."""
+    results = {}
+    for check in ("embedding_coverage", "duplicate_ids", "null_fields"):
+        results[check] = {}
+        for snapshot in ("last_closed", "reconciled"):
+            request = {"check": check, "dataset_ref": "support_docs", "snapshot_ref": snapshot}
+            counts = evaluate(spark, request)
+            assert counts == _expected(request), request
+            results[check][snapshot] = counts
+    return results
 
 
 def main():
@@ -84,6 +99,8 @@ def main():
                     for snapshot, counts in expected.items():
                         assert query["aggregate"](query["fixture"](first, snapshot)) == counts
                     result["coverage_snapshots"] = sorted(expected)
+                    if first.version == "4.3.0":
+                        result["workspace_checks"] = workspace_results(first)
                 try:
                     with profile.session(expected_app_id="different-application"):
                         raise AssertionError("Mismatched application yielded a session")

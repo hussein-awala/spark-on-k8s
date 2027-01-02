@@ -1,90 +1,12 @@
-"""Private workload launched by check.py in a new operator-owned attempt directory."""
+"""Compatibility entrypoint for the original embedding coverage example."""
 
 from __future__ import annotations
 
-import json
-import sys
-from pathlib import Path
-
-from spark_on_k8s.connect import ConnectProfile
-from spark_on_k8s.connect_server import ConnectServerHandle
-
-
-def fixture(spark, snapshot):
-    """Two immutable examples of the retrieval starter's staged coverage relation."""
-    if snapshot not in ("last_closed", "reconciled"):
-        raise ValueError("Unknown snapshot")
-    # Same digest across tenants or access policies denotes different vector keys.
-    rows = [
-        ("A", "a", "staff-v1", "1", "keep", False),
-        ("A", "b", "staff-v1", "2", "add", True),
-        ("A", "e", "private-v1", "3", "add", True),
-        ("A", "f", "staff-v1", "1", "add", False),
-        ("A", "g", "staff-v1", "2", "add", True),
-        ("B", "a", "staff-v1", "1", "add", True),
-    ]
-    if snapshot == "last_closed":
-        rows += [
-            ("A", "b", "staff-v1", "4", "remove", False),
-            ("A", "c", "staff-v1", "5", "remove", False),
-            ("A", "d", "staff-v1", "6", "remove", False),
-            ("A", "e", "staff-v1", "3", "remove", False),
-        ]
-    else:
-        rows = [(*row[:4], "keep", False) for row in rows]
-    data = [
-        (tenant, doc, policy, "m1", "c1", digest * 64, action, missing)
-        for tenant, doc, policy, digest, action, missing in rows
-    ]
-    data.append((None, None, None, None, None, None, "exclude", False))
-    return spark.createDataFrame(
-        data,
-        "tenant STRING, doc STRING, policy STRING, model STRING, chunker STRING, "
-        "digest STRING, action STRING, missing BOOLEAN",
-    )
-
-
-def aggregate(coverage):
-    from pyspark.sql import functions as F
-
-    key = F.struct("tenant", "policy", "model", "chunker", "digest")
-    action = F.col("action")
-    eligible = action.isin("add", "keep")
-    return (
-        coverage.agg(
-            F.count_if(action != "remove").alias("source_records"),
-            F.count_if(eligible).alias("eligible_links"),
-            F.countDistinct(F.when(eligible, key)).alias("eligible_keys"),
-            F.count_if(action == "exclude").alias("excluded_records"),
-            F.countDistinct(F.when(eligible & F.col("missing"), key)).alias("missing_keys"),
-            F.count_if(action == "add").alias("links_to_add"),
-            F.count_if(action == "remove").alias("links_to_remove"),
-        )
-        .first()
-        .asDict()
-    )
+from spark_on_k8s._workspace_query import _run_workload, aggregate, fixture
 
 
 def main():
-    task = json.load(sys.stdin)
-    server = ConnectServerHandle.from_dict(task["server"])
-    profile = ConnectProfile(endpoint=server.endpoint, tls=False, allow_insecure=True)
-    with profile.session(expected_app_id=server.run.app_id) as spark:
-        counts = aggregate(fixture(spark, task["request"]["snapshot_ref"]))
-        if spark.conf.get("spark.app.id") != server.run.app_id:
-            raise ValueError("Application changed")
-    manifest = {
-        "schema_version": 1,
-        "request": task["request"],
-        "manifest_ref": task["manifest_ref"],
-        "run": server.run.to_dict(),
-        "counts": counts,
-        "committed": True,
-    }
-    staged = Path("manifest.tmp")
-    with staged.open("x") as stream:
-        json.dump(manifest, stream)
-    staged.rename("manifest.json")
+    _run_workload(lambda spark, request: aggregate(fixture(spark, request["snapshot_ref"])))
 
 
 if __name__ == "__main__":

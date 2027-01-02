@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Operator Migration"
+  short_description: "Plan lifecycle ownership for a Spark Operator migration"
+  default_prompt: "Use $spark-operator-migration to turn this assessment into a cutover decision with owners and rollback checks."

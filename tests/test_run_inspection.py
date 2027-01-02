@@ -351,8 +351,9 @@ def test_forged_fields_cannot_introduce_workload_text():
     assert report["findings"][0]["code"] == report["findings"][0]["severity"] == "unknown"
 
 
-@pytest.mark.parametrize("native", [False, True])
-def test_transport_does_not_restart_the_driver_read_budget(monkeypatch, native):
+@pytest.mark.parametrize("method", ["native", "receipt", "capture"])
+def test_transport_does_not_restart_the_driver_read_budget(monkeypatch, method, tmp_path):
+    from spark_on_k8s.evidence import capture_run
     from urllib3.connectionpool import HTTPSConnectionPool
     from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
@@ -364,7 +365,9 @@ def test_transport_does_not_restart_the_driver_read_budget(monkeypatch, native):
     monkeypatch.setattr(HTTPSConnectionPool, "_make_request", request)
     client = SparkOnK8S()
     with pytest.raises(MaxRetryError):
-        if native:
+        if method == "capture":
+            capture_run(RUN, tmp_path / "bundle", client=client)
+        elif method == "native":
             client.inspect_driver(
                 namespace=RUN.namespace, pod_name=RUN.driver_pod, expected_uid=RUN.driver_uid
             )

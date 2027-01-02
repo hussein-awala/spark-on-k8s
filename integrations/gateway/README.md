@@ -3,6 +3,10 @@
 A separately installed service for trusted Spark SQL clients with PostgreSQL-backed reservations.
 It has its own lifecycle and does not change the default dbt adapter, SDK or standalone API.
 
+Use the [dbt setup guide](../../docs/user-guide/dbt_gateway.md) for a
+client-only installation. Operators can [build the container](CONTAINER.md)
+and [deploy the separate Helm chart](chart/README.md).
+
 ## Ownership and persistence
 
 PostgreSQL is the single writable authority for one Kubernetes cluster. Use a
@@ -274,3 +278,47 @@ This service assumes trusted client code. It does not sandbox arbitrary Spark
 SQL or provide row-level authorization. Only gateway and controller Pods should
 reach the private driver port. Require enforced network policy and restrict
 port forwarding and direct access to driver Services.
+
+
+## Exercise a disposable kind cluster
+
+Run from the repository root with the gateway test environment above, a
+private `GATEWAY_TEST_DSN`, `kubectl`, `openssl`, a disposable kind kubeconfig
+and a Spark 4.3 image already loaded into the cluster. Point `SPARK_IMAGE` at
+that exact image. The test creates a dedicated PostgreSQL schema, namespace
+and namespaced RBAC. It starts the gateway locally with temporary TLS
+credentials and tunnels to a real private driver. Do not select a shared
+cluster. The test needs permission to create and remove its namespace.
+
+```bash
+.venv-gateway/bin/python integrations/gateway/tests/kind_smoke.py \
+  --context kind-gateway-test --kubeconfig "$KUBECONFIG" \
+  --image "$SPARK_IMAGE" --artifacts ./gateway-test-results
+```
+
+By default the harness checks PySpark startup, a second session with no
+leaked local view, concurrent workers on an explicit reservation, continued
+SQL during drain and cleanup. Add `--dbt-wrapper .venv-dbt/bin/spark-on-k8s-dbt`
+to exercise independent dbt invocations without kubeconfig. Add
+`--adbc-python .venv-dbt/bin/python` for native ADBC cold startup and reuse.
+With both switches the dbt environment also needs the ADBC extra and Spark
+driver 0.5.0. The test writes `result.json` after driver and namespace
+cleanup. To simulate a missing acknowledgement after Kubernetes removes
+the driver, add `--drop-delete-reply`. The test requires the controller to
+wait for backoff and repeat the UID-checked cleanup with the original receipt.
+
+Repeat the command with `--dbt-errors` and the wrapper to check that dbt
+compiles against a missing schema, reports Spark's suggested column name
+and continues an independent model after a failed statement. With both
+transports, this creates four separate drivers in sequence. These cases
+intentionally retire the driver after each run, including handled schema
+errors. This second invocation writes `dbt-errors.json`.
+
+Run `integrations/gateway/tests/kind_recovery.py` with the same four required
+arguments for the admission and quarantine checks. This test needs permission
+to create a ResourceQuota in its own namespace. It rejects Pod admission,
+checks that capacity returns, and simulates a missing receipt with a live
+ConfigMap that must block recovery until the test removes it.
+
+Repeat against the actual in-cluster deployment to check ingress policy,
+Pod proxy access, readiness and network routes.

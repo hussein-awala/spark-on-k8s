@@ -1,0 +1,159 @@
+name: Experimental Spark Connect gateway
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "integrations/gateway/**"
+      - "integrations/dbt/**"
+      - "tests/integration/connect/run_kubernetes.py"
+      - "scripts/install-spark-adbc.sh"
+      - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
+      - "frontend/**"
+      - "tests/run_installed_tests.py"
+      - ".github/workflows/gateway.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/gateway/**"
+      - "integrations/dbt/**"
+      - "tests/integration/connect/run_kubernetes.py"
+      - "scripts/install-spark-adbc.sh"
+      - "scripts/install-kind.sh"
+      - ".github/actions/install-kind/**"
+      - "frontend/**"
+      - "tests/run_installed_tests.py"
+      - ".github/workflows/gateway.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    name: Installed gateway / Python 3.12 / PostgreSQL 17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: gateway-ci
+          POSTGRES_DB: gateway
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U gateway -d gateway"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv-gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Rebuild and verify the checked-in gateway UI
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          assets=integrations/gateway/src/spark_on_k8s_gateway/static
+          test -s "$assets/index.html"
+          changes="$(git status --porcelain --untracked-files=all -- "$assets")"
+          if [[ -n "$changes" ]]; then
+            echo "Rebuild and commit the gateway UI with npm run build in frontend."
+            printf '%s\n' "$changes"
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: integrations/gateway/uv.lock
+      - name: Install the gateway wheel and locked dependencies
+        run: |
+          uv sync --project integrations/gateway --python 3.12 --locked --group test --no-install-project
+          uv build --project integrations/gateway --wheel --out-dir "$RUNNER_TEMP/gateway-wheels"
+          uv pip install --python .venv-gateway/bin/python --no-deps --reinstall "$RUNNER_TEMP"/gateway-wheels/*.whl
+          uv pip check --python .venv-gateway/bin/python
+          .venv-gateway/bin/python -I - <<'PY'
+          import sysconfig
+          from pathlib import Path
+          import spark_on_k8s_gateway
+          installed = Path(spark_on_k8s_gateway.__file__).resolve().parent
+          assert installed.is_relative_to(Path(sysconfig.get_path("purelib")).resolve()), installed
+          source = Path("integrations/gateway/src/spark_on_k8s_gateway")
+          assert (installed / "registry.sql").read_bytes() == (source / "registry.sql").read_bytes()
+          for asset in (source / "static").rglob("*"):
+              if asset.is_file():
+                  assert (installed / asset.relative_to(source)).read_bytes() == asset.read_bytes(), asset
+          PY
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.1
+      - name: Lint and render the gateway chart
+        run: |
+          helm lint --strict integrations/gateway/chart
+          helm template analytics integrations/gateway/chart --namespace spark-gateway > "$RUNNER_TEMP/gateway.yaml"
+      - name: Test the installed gateway and chart against a disposable PostgreSQL service
+        env:
+          GATEWAY_TEST_DSN: postgresql://gateway:gateway-ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/gateway
+        run: |
+          .venv-gateway/bin/python -I tests/run_installed_tests.py \
+            integrations/gateway/tests integrations/gateway/chart/tests \
+            --junitxml="$RUNNER_TEMP/gateway-tests.xml"
+          .venv-gateway/bin/python -I - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          cases = list(ET.parse(Path(os.environ["RUNNER_TEMP"]) / "gateway-tests.xml").iter("testcase"))
+          assert cases, "No gateway tests were collected"
+          skipped = [case.attrib["name"] for case in cases if case.find("skipped") is not None]
+          assert not skipped, f"Gateway tests were skipped: {skipped}"
+          PY
+      - name: Install the dbt wheel and native Spark driver in a separate environment
+        run: |
+          export UV_PROJECT_ENVIRONMENT="$GITHUB_WORKSPACE/.venv-dbt"
+          uv sync --project integrations/dbt --python 3.12 --locked --extra adbc --no-install-project --no-default-groups
+          uv build --project integrations/dbt --wheel --out-dir "$RUNNER_TEMP/dbt-wheels"
+          uv pip install --python .venv-dbt/bin/python --no-deps "$RUNNER_TEMP"/dbt-wheels/*.whl
+          uv pip check --python .venv-dbt/bin/python
+          VIRTUAL_ENV="$UV_PROJECT_ENVIRONMENT" bash scripts/install-spark-adbc.sh
+      - uses: ./.github/actions/install-kind
+      - name: Verify cold creation, session isolation, dbt reuse, drain and deletion on kind
+        env:
+          GATEWAY_TEST_DSN: postgresql://gateway:gateway-ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/gateway
+          SPARK_IMAGE: apache/spark:4.3.0-scala2.13-java21-python3-ubuntu@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63
+          KIND_NODE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/gateway-kubeconfig"
+          kind create cluster --name gateway-ci --image "$KIND_NODE" --kubeconfig "$KUBECONFIG" --wait 120s
+          docker pull --platform linux/amd64 "$SPARK_IMAGE"
+          docker tag "$SPARK_IMAGE" spark-gateway-test:4.3.0
+          docker image save --platform linux/amd64 --output "$RUNNER_TEMP/spark.tar" spark-gateway-test:4.3.0
+          kind load image-archive --name gateway-ci "$RUNNER_TEMP/spark.tar"
+          smoke=(
+            .venv-gateway/bin/python -I integrations/gateway/tests/kind_smoke.py
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0
+            --artifacts "$RUNNER_TEMP/gateway-results" --adbc-python .venv-dbt/bin/python
+            --dbt-wrapper .venv-dbt/bin/spark-on-k8s-dbt
+          )
+          "${smoke[@]}" --drop-delete-reply
+          "${smoke[@]}" --dbt-errors
+          .venv-gateway/bin/python -I integrations/gateway/tests/kind_recovery.py \
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
+            --artifacts "$RUNNER_TEMP/gateway-results"
+      - name: Remove the disposable cluster
+        if: always()
+        run: |
+          if command -v kind >/dev/null 2>&1; then
+            kind delete cluster --name gateway-ci --kubeconfig "$RUNNER_TEMP/gateway-kubeconfig"
+          fi

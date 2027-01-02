@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Upgrade Review"
+  short_description: "Check Spark runtime and dependency compatibility"
+  default_prompt: "Use $spark-upgrade to identify upgrade blockers and the smallest useful compatibility test."

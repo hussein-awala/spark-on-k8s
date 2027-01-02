@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Incident Postmortem"
+  short_description: "Build a run timeline and identify unresolved impact"
+  default_prompt: "Use $spark-incident-postmortem to draft a private incident timeline from the supplied evidence and flag unresolved impact."

@@ -5,7 +5,7 @@ to publish a new search index. The task submitted Spark asynchronously. A saved
 driver report and a separate output check can resolve questions the task state
 alone cannot answer.
 
-Two **experimental** [skills](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills)
+Twelve **experimental** [skills](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills)
 give an assistant instructions for reviewing evidence. The optional Model Context
 Protocol (MCP) server can read operator-selected files or
 [inspect approved live runs](live-investigation.md).
@@ -46,6 +46,7 @@ that the report may be shared with the chosen assistant.
 - [Review Spark resource changes](tuning.md) — Compare plans with incident evidence and explicit cost assumptions.
 - [Review a SparkJob in CI](review-action.md) — Review SparkJob profiles and budgets in GitHub Actions.
 - [Approved workspace checks](workspace-checks.md) — Plan named synthetic checks for separate operator execution.
+- [Specialist skills and evaluation](investigation-skills.md) — Choose an investigation skill and measure decisions on a fixed set of cases.
 
 ### Preserve evidence on a CI failure
 
@@ -86,6 +87,10 @@ Review and copy the complete skill folder from a trusted checkout into your
 host's skills directory, or give the assistant its `SKILL.md` as instructions.
 These are user-facing skills. The separate `.agents/skills` directory supports
 repository contributors.
+
+Start with one of the two general skills below or choose a
+[specialist skill](investigation-skills.md) for a specific question. The ten
+specialists include Airflow retries, SQL, cost, migration and retrieval checks.
 
 - [spark-run-triage](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills/spark-run-triage)
   interprets one approved report. Supply it directly or through `inspect_spark_run()`.
@@ -199,10 +204,10 @@ it. Keep untrusted job files and receipts outside the assistant's workspace.
 
 ## Evaluate a pilot
 
-1. Start with the [recorded inputs](https://github.com/hussein-awala/spark-on-k8s/tree/main/integrations/mcp/examples).
-   Keep the [reviewer's answer key](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/mcp/examples/ANSWERS.md)
-   out of the model's context. Extend to 20 independently reviewed incidents,
-   including stale records, partial submissions, sidecars and denied reads.
+1. Follow the [blind benchmark protocol](https://github.com/hussein-awala/spark-on-k8s/tree/main/integrations/mcp/benchmark)
+   to export 20 synthetic incidents in a fresh order for each workflow.
+   Share one numbered case and its question at a time. Keep worked examples,
+   keys, seeds and score sheets out of every participant's context.
 2. Randomize order across the current CLI and docs, existing tools where
    applicable, the skill with saved JSON, and MCP with the same evidence.
    Hold the model, questions and permissions constant. Use fresh sessions.

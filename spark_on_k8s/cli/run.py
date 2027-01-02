@@ -242,3 +242,33 @@ def link(receipt, api_url, output):
         result["url"] = run.console_url(api_url)
         if output == "text":
             click.echo(result["url"])
+
+
+@run_cli.command(name="reproduce")
+@click.argument("evidence_file", type=click.Path(path_type=Path))
+@click.option("--job", type=click.Path(path_type=Path), required=True, help="Trusted original SparkJob file.")
+@click.option("--profile", help="Select the profile used for the recorded run.")
+@click.option("--plan-only", is_flag=True, required=True, help="Required. No execution mode exists.")
+def reproduce(evidence_file, job, profile, plan_only):
+    """Compare a trusted job with private evidence offline. Never submit (experimental)."""
+    from spark_on_k8s.evidence import load_bundle
+    from spark_on_k8s.jobs import JobSpec
+    from spark_on_k8s.reproduction import plan_reproduction
+
+    with execution("run_reproduce", "", "json") as result:
+        result.update(plan_reproduction(load_bundle(evidence_file), JobSpec.from_file(job, profile=profile)))
+
+
+@run_cli.command(name="notification")
+@click.argument("evidence_file", type=click.Path(path_type=Path))
+@click.option(
+    "--format", type=click.Choice(["webhook", "slack", "teams"]), default="webhook", show_default=True
+)
+def notification(evidence_file, format):
+    """Render a bounded notification preview offline. Never send (experimental)."""
+    from spark_on_k8s.evidence import load_bundle
+    from spark_on_k8s.notifications import render_notification
+
+    with execution("run_notification", "", "json") as result:
+        event = load_bundle(evidence_file)["incident"]
+        result.update(format=format, payload=render_notification(event, format=format))

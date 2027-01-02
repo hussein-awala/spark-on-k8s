@@ -94,6 +94,7 @@ release that knows it.
 | [Capture and compare run evidence](evidence.md) | Experimental | Save private evidence and compare two attempts after the drivers have gone away. |
 | [Analyze stage attempts](stage-analysis.md) | Experimental | Read selected stage metrics from a trusted Spark History Server. |
 | [Review Spark resource changes](tuning.md) | Experimental | Compare plans with incident evidence and explicit cost assumptions. |
+| [Review a SparkJob in CI](review-action.md) | Experimental | Review SparkJob profiles and budgets in GitHub Actions. |
 | [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter with operator-selected [live inspection](live-investigation.md). Tool names, accepted inputs and projections may change. |
 | `dbt-spark-on-k8s` adapter: profile fields, commands and Python modules | Experimental | Separate distribution with its own versions from 0.1.0; any release may change it; [managed dbt](dbt.md) |
 | Examples, starters and test fixtures | Internal | Copy and adapt them; their assertions describe what was tested |

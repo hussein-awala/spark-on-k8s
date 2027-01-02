@@ -44,6 +44,7 @@ that the report may be shared with the chosen assistant.
 - [Capture and compare run evidence](evidence.md) — Save private evidence and compare two attempts after the drivers have gone away.
 - [Analyze stage attempts](stage-analysis.md) — Read selected stage metrics from a trusted Spark History Server.
 - [Review Spark resource changes](tuning.md) — Compare plans with incident evidence and explicit cost assumptions.
+- [Review a SparkJob in CI](review-action.md) — Review SparkJob profiles and budgets in GitHub Actions.
 
 ### Preserve evidence on a CI failure
 

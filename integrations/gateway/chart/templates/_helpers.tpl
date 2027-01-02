@@ -87,6 +87,8 @@ spec:
         - {name: grpcs, containerPort: 15002}
       readinessProbe:
         httpGet: {scheme: HTTPS, port: https, path: /readyz}
+        periodSeconds: 2
+        failureThreshold: 1
         timeoutSeconds: 5
       livenessProbe:
         httpGet: {scheme: HTTPS, port: https, path: /healthz}

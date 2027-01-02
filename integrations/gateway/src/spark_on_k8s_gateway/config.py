@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
 from spark_on_k8s_gateway.contracts import GatewayError, Isolation, Policy, Principal
 from spark_on_k8s_gateway.controller import server_config
+from spark_on_k8s_gateway.dispatch import SchedulerConfig  # noqa: TC001 - Pydantic
 
 _Name = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")]
 
@@ -37,6 +38,7 @@ class _Profile(_Config):
 
 
 class Settings(_Config):
+    scheduler: SchedulerConfig | None = None
     database_file: str
     cert_file: str
     key_file: str
@@ -130,6 +132,16 @@ class Identities:
             tokens.add(token)
             entries.append((token, record.expires_at, principal))
         return entries
+
+    def grant_active(self, name: str, profile: str) -> bool:
+        """A queued batch job may outlive token rotation, but not removal of the named grant."""
+        return any(
+            principal.name == name
+            and principal.profile == profile
+            and not principal.operator
+            and expires_at > datetime.now(UTC)
+            for _, expires_at, principal in self._load()
+        )
 
     def __call__(self, header: str) -> Principal:
         try:

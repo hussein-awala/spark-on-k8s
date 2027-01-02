@@ -71,7 +71,7 @@ def test_shutdown_stops_admission_before_closing_listeners(monkeypatch):
             assert client.get("/readyz").status_code == 503
             store.ping.assert_not_called()
             named = "/v1/named/00000000-0000-0000-0000-000000000001"
-            for path in ("/v1/leases", "/v1/named", f"{named}/attach"):
+            for path in ("/v1/leases", "/v1/named", f"{named}/attach", "/v1/jobs", "/v1/jobs/series"):
                 rejected = client.post(path)
                 assert rejected.status_code == 503 and rejected.headers["Retry-After"] == "1"
             for action in ("renew", "detach", "end"):

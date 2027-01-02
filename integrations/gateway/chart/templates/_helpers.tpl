@@ -38,8 +38,9 @@ metadata:
   annotations:
     checksum/config: {{ include (print .root.Template.BasePath "/config.yaml") .root | sha256sum }}
 spec:
-  serviceAccountName: gw-{{ .root.Release.Name }}{{ if eq .command "controller" }}-controller{{ end }}
-  automountServiceAccountToken: {{ eq .command "controller" }}
+  {{- $compute := or (eq .command "controller") (eq .command "scheduler") }}
+  serviceAccountName: gw-{{ .root.Release.Name }}{{ if $compute }}-{{ .command }}{{ end }}
+  automountServiceAccountToken: {{ $compute }}
   {{- with .root.Values.imagePullSecrets }}
   imagePullSecrets: {{ . | toJson }}
   {{- end }}
@@ -52,6 +53,10 @@ spec:
       type: RuntimeDefault
   {{- if eq .command "migrate" }}
   restartPolicy: Never
+  {{- if .root.Values.scheduler.enabled }}
+  initContainers:
+    - {{- include "gateway.container" . | nindent 6 }}
+  {{- end }}
   {{- else }}
   {{- if eq .command "controller" }}
   {{- $grace := 75 }}
@@ -61,7 +66,7 @@ spec:
   # Allow an already claimed create or delete to finish on SIGTERM.
   terminationGracePeriodSeconds: {{ $grace }}
   {{- else }}
-  terminationGracePeriodSeconds: 45
+  terminationGracePeriodSeconds: {{ if eq .command "scheduler" }}75{{ else }}45{{ end }}
   {{- end }}
   topologySpreadConstraints:
     {{- $context := . }}
@@ -77,6 +82,9 @@ spec:
     - {{- include "gateway.container" (dict "command" "check" "root" .root) | nindent 6 }}
   {{- end }}
   containers:
+    {{- if and (eq .command "migrate") .root.Values.scheduler.enabled }}
+    - {{- include "gateway.container" (dict "command" "scheduler-configure" "root" .root) | nindent 6 }}
+    {{- else }}
     - {{- include "gateway.container" . | nindent 6 }}
       {{- if ne .command "migrate" }}
       resources: {{ (index .root.Values .command).resources | toJson }}
@@ -95,6 +103,7 @@ spec:
         timeoutSeconds: 5
         failureThreshold: 6
       {{- end }}
+  {{- end }}
   volumes:
     - name: tmp
       emptyDir: {}
@@ -107,7 +116,7 @@ spec:
         defaultMode: 0440
         items:
           - {key: database, path: database}
-          {{- if eq .command "serve" }}
+          {{- if or (eq .command "serve") (eq .command "scheduler") }}
           - {key: identities.json, path: identities.json}
           {{- end }}
     {{- if eq .command "serve" }}

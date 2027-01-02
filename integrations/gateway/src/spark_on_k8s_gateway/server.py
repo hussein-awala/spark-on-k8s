@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 from spark_on_k8s_gateway.api import make_app
 from spark_on_k8s_gateway.config import Identities, load_settings
 from spark_on_k8s_gateway.controller import Controller, KubernetesBackend
+from spark_on_k8s_gateway.dispatch import Scheduler, work
 from spark_on_k8s_gateway.proxy import add_proxy
 from spark_on_k8s_gateway.store import Store
 
@@ -25,8 +26,10 @@ _LOG = logging.getLogger(__name__)
 _MAX_MESSAGE = 128 * 1024 * 1024
 
 
-def _app(store, policies, identities):
-    app = make_app(store, policies, identities)
+def _app(store, policies, identities, *, scheduler=None):
+    if scheduler:
+        scheduler.check()
+    app = make_app(store, policies, identities, scheduler=scheduler)
     app.state.draining = False
     static = Path(__file__).parent / "static"
     if (static / "index.html").is_file():
@@ -40,7 +43,7 @@ def _app(store, policies, identities):
     async def headers(request, call_next):
         path = request.scope["path"].rstrip("/")
         admitting = request.method == "POST" and (
-            path in {"/v1/leases", "/v1/named"}
+            path in {"/v1/leases", "/v1/named", "/v1/jobs", "/v1/jobs/series"}
             or (path.startswith("/v1/named/") and path.endswith("/attach"))
         )
         if app.state.draining and (path == "/readyz" or admitting):
@@ -77,7 +80,8 @@ class _ManagementServer(uvicorn.Server):
 
 def _serve(store, policies, settings):
     identities = Identities(settings.identity_file, policies)
-    app = _app(store, policies, identities)
+    scheduler = Scheduler(store, settings.scheduler) if settings.scheduler else None
+    app = _app(store, policies, identities, scheduler=scheduler)
     cert = Path(settings.cert_file).read_bytes()
     key = Path(settings.key_file).read_bytes()
     with ThreadPoolExecutor(max_workers=32, thread_name_prefix="spark-rpc") as executor:
@@ -131,7 +135,9 @@ def _reconcile(store, policies):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("role", choices=("migrate", "check", "serve", "controller"))
+    parser.add_argument(
+        "role", choices=("migrate", "check", "serve", "controller", "scheduler", "scheduler-configure")
+    )
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
@@ -146,7 +152,17 @@ def main():
                 store.migrate()
                 return
             store.ping()
-            if args.role == "serve":
+            if args.role in ("scheduler", "scheduler-configure"):
+                if not settings.scheduler:
+                    raise ValueError("Missing scheduler configuration")
+                queue = Scheduler(store, settings.scheduler)
+                if args.role == "scheduler-configure":
+                    queue.configure()
+                else:
+                    queue.check()
+                    identities = Identities(settings.identity_file, settings.policies())
+                    work(queue, identities.grant_active)
+            elif args.role == "serve":
                 _serve(store, settings.policies(), settings)
             elif args.role == "controller":
                 _reconcile(store, settings.policies())

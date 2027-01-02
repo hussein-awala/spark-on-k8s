@@ -14,6 +14,24 @@ controller:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
 
+# Batch scheduling uses another pre-provisioned compute namespace and driver identity.
+# Only approved SparkJob templates are selectable. See ../SCHEDULER.md.
+scheduler:
+  enabled: false
+  replicas: 2
+  namespace: spark-batch
+  serviceAccount: spark-batch-driver
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+  policy:
+    max_running: 4
+    max_per_principal: 2
+    max_queued: 128
+    max_queued_per_principal: 32
+    cpu_millis: 12000
+    memory_mib: 24576
+    templates: {}
+
 # Both the isolated compute namespace and driver service account must already exist.
 spark:
   namespace: spark

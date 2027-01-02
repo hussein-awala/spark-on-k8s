@@ -1,0 +1,43 @@
+name: Review SparkJob
+description: Validate every SparkJob profile and compare offline resource requests in the job summary.
+inputs:
+  file:
+    description: Workspace-relative candidate SparkJob YAML or JSON file.
+    required: true
+  baseline:
+    description: Optional workspace-relative SparkJob for same-profile peak comparisons.
+    default: ""
+  max-cpu:
+    description: Maximum total peak CPU requests in cores per candidate profile.
+    default: ""
+  max-memory-mib:
+    description: Maximum total peak memory requests in MiB per candidate profile.
+    default: ""
+  enforce:
+    description: Fail on invalid jobs or failed budgets. Set to false for an advisory review.
+    default: "true"
+outputs:
+  status:
+    description: passed, invalid or budget_failed for a completed review.
+    value: ${{ steps.review.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - name: Review offline Spark requests
+      id: review
+      shell: bash
+      env:
+        REVIEW_FILE: ${{ inputs.file }}
+        REVIEW_BASELINE: ${{ inputs.baseline }}
+        REVIEW_CPU: ${{ inputs.max-cpu }}
+        REVIEW_MEMORY: ${{ inputs.max-memory-mib }}
+        REVIEW_ENFORCE: ${{ inputs.enforce }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        tool="$(mktemp -d "$RUNNER_TEMP/spark-review.XXXXXXXX")"
+        trap 'rm -rf -- "$tool"' EXIT
+        python3 -I -m venv "$tool"
+        "$tool/bin/python" -I -m pip --isolated --disable-pip-version-check install \
+          --quiet --no-cache-dir --only-binary=:all: --no-input 'spark-on-k8s==0.14.0'
+        timeout 90 "$tool/bin/python" -I "$GITHUB_ACTION_PATH/review.py"

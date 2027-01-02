@@ -176,6 +176,7 @@ def main() -> None:
     history.add_argument("--history-url", help="Trusted Spark History Server base URL")
     history.add_argument("--stage", action="append", help="Stage ID:attempt ID, repeat up to 10 times")
     history.add_argument("--application-attempt-id", help="Exact Spark application attempt, if present")
+    parser.add_argument("--plan-checks", action="store_true", help="Plan named synthetic checks offline")
     args = parser.parse_args()
     live_args = (args.kubeconfig, args.context, args.namespace, args.receipt)
     saved = any(
@@ -189,7 +190,19 @@ def main() -> None:
             args.costs,
         )
     )
-    if any(v is not None for v in (args.history_url, args.stage, args.application_attempt_id)):
+    history_selected = any(v is not None for v in (args.history_url, args.stage, args.application_attempt_id))
+    if args.plan_checks:
+        if saved or args.live or args.preview or history_selected or any(v is not None for v in live_args):
+            parser.error("Workspace planning requires its own session.")
+        from spark_on_k8s_mcp.checks import planning_tools
+
+        try:
+            tools = planning_tools()
+        except ImportError:
+            parser.exit(2, "Workspace planning requires a matching SDK.\n")
+        asyncio.run(serve(tools))
+        return
+    if history_selected:
         if (
             saved
             or args.preview

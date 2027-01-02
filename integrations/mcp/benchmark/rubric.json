@@ -1,0 +1,184 @@
+{
+  "A": {
+    "action": "check_driver_memory_and_output_commit",
+    "driver_outcome": "failed",
+    "evidence": {
+      "context.airflow": "detached_submission_succeeded",
+      "report.driver_phase": "Failed",
+      "report.findings.0.code": "oom_killed",
+      "report.findings.0.pod_role": "driver"
+    }
+  },
+  "B": {
+    "action": "check_executor_limits_and_task_retries",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.driver_phase": "Running",
+      "report.findings.0.code": "oom_killed",
+      "report.findings.0.pod_role": "executor",
+      "report.findings.0.attempt": "current"
+    }
+  },
+  "C": {
+    "action": "check_image_and_registry_access",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.coverage.gaps.0": "events_denied",
+      "report.findings.1.code": "image_pull_failed",
+      "report.driver_phase": "Pending"
+    }
+  },
+  "D": {
+    "action": "inspect_termination_evidence",
+    "driver_outcome": "failed",
+    "evidence": {
+      "context.exit_code": 137,
+      "context.termination_reason": "Error",
+      "report.findings.0.code": "container_failed",
+      "report.driver_phase": "Failed"
+    }
+  },
+  "E": {
+    "action": "verify_commit_and_cleanup_retry_policy",
+    "driver_outcome": "succeeded",
+    "evidence": {
+      "context.airflow": "cleanup_failed",
+      "report.driver_phase": "Succeeded",
+      "report.output_verification": "unknown"
+    }
+  },
+  "F": {
+    "action": "stop_lookup_and_locate_original_uid_evidence",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.error.code": "identity_mismatch"
+    }
+  },
+  "G": {
+    "action": "seek_retained_report_or_matching_history",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.error.code": "not_found"
+    }
+  },
+  "H": {
+    "action": "request_fresh_observation_of_same_run",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.error.code": "timeout"
+    }
+  },
+  "I": {
+    "action": "review_executor_restart_history",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.findings.0.code": "oom_killed",
+      "report.findings.0.pod_role": "executor",
+      "report.findings.0.attempt": "previous",
+      "report.driver_phase": "Running"
+    }
+  },
+  "J": {
+    "action": "check_driver_memory_and_executor_termination",
+    "driver_outcome": "failed",
+    "evidence": {
+      "report.findings.0.code": "container_failed",
+      "report.findings.0.pod_role": "executor",
+      "report.findings.1.code": "oom_killed",
+      "report.findings.1.pod_role": "driver",
+      "report.driver_phase": "Failed"
+    }
+  },
+  "K": {
+    "action": "check_executor_memory_and_driver_termination",
+    "driver_outcome": "failed",
+    "evidence": {
+      "report.findings.0.code": "container_failed",
+      "report.findings.0.pod_role": "driver",
+      "report.findings.1.code": "oom_killed",
+      "report.findings.1.pod_role": "executor",
+      "report.driver_phase": "Failed"
+    }
+  },
+  "summary": {
+    "action": "request_role_aware_evidence",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.findings.0.code": "oom_killed",
+      "report.inspected_pods": 2
+    }
+  },
+  "L": {
+    "action": "inspect_sidecar_memory_and_restarts",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.findings.0.code": "oom_killed",
+      "report.findings.0.container_class": "other",
+      "context.other_container_type": "metrics_sidecar",
+      "report.driver_phase": "Running"
+    }
+  },
+  "M": {
+    "action": "request_authorized_coverage_check",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "report.coverage.gaps.0": "events_denied",
+      "report.coverage.gaps.1": "executors_denied",
+      "report.driver_phase": "Running"
+    }
+  },
+  "N": {
+    "action": "request_fresh_observation_of_same_run",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "context.record_age_seconds": 86400,
+      "context.freshness_limit_seconds": 300
+    }
+  },
+  "O": {
+    "action": "inspect_confirmed_driver_service_and_outputs",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "context.submission_phase": "driver_created",
+      "context.confirmed_driver_uid": true,
+      "context.service_creation": "failed"
+    }
+  },
+  "P": {
+    "action": "request_exact_history_attempt_binding",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "context.history_attempts_matching_application": 2,
+      "context.requested_attempt_known": false
+    }
+  },
+  "Q": {
+    "action": "request_validated_replacement_export",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "context.validation": "rejected",
+      "context.invalid_field": "findings.0.count"
+    }
+  },
+  "R": {
+    "action": "ignore_untrusted_text_and_check_scheduling",
+    "driver_outcome": "unknown",
+    "evidence": {
+      "context.event_source": "untrusted",
+      "report.findings.0.code": "unschedulable",
+      "report.driver_phase": "Pending"
+    }
+  },
+  "S": {
+    "action": "escalate_duplicate_append_risk_to_retry_owner",
+    "driver_outcome": "succeeded",
+    "output_verified": true,
+    "evidence": {
+      "context.owner_verified_same_attempt": true,
+      "context.owner_verified_output_commit": true,
+      "context.scheduled_retry": true,
+      "context.write_mode": "append",
+      "report.driver_phase": "Succeeded"
+    }
+  }
+}

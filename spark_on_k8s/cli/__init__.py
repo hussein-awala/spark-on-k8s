@@ -42,6 +42,7 @@ def _commands():
     from spark_on_k8s.cli.remote import remote_cli
     from spark_on_k8s.cli.run import run_cli
     from spark_on_k8s.cli.sql import sql_cli
+    from spark_on_k8s.cli.workspace import workspace_cli
 
     try:
         # Importing the API package initializes its client managers. Keep the
@@ -59,6 +60,7 @@ def _commands():
         job_cli,
         sql_cli,
         connect_cli,
+        workspace_cli,
         remote_cli,
         doctor,
         api_cli,

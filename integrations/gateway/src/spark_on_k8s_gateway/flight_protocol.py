@@ -21,6 +21,14 @@ def _messages():
         statement.field.add(name="query", number=1, type=_FIELD.TYPE_STRING)
         statement.field.add(name="transaction_id", number=2, type=_FIELD.TYPE_BYTES)
     file.message_type.add(name="CommandGetCatalogs")
+    schemas = file.message_type.add(name="CommandGetDbSchemas")
+    tables = file.message_type.add(name="CommandGetTables")
+    for request in (schemas, tables):
+        request.field.add(name="catalog", number=1, type=_FIELD.TYPE_STRING)
+        request.field.add(name="db_schema_filter_pattern", number=2, type=_FIELD.TYPE_STRING)
+    tables.field.add(name="table_name_filter_pattern", number=3, type=_FIELD.TYPE_STRING)
+    tables.field.add(name="table_types", number=4, type=_FIELD.TYPE_STRING, label=_FIELD.LABEL_REPEATED)
+    tables.field.add(name="include_schema", number=5, type=_FIELD.TYPE_BOOL)
     file.message_type.add(name="CommandGetTableTypes")
     info = file.message_type.add(name="CommandGetSqlInfo")
     info.field.add(
@@ -36,6 +44,20 @@ def _messages():
 
 MESSAGES = _messages()
 CATALOGS = pa.schema([pa.field("catalog_name", pa.string(), nullable=False)])
+BROWSE = {
+    "CommandGetCatalogs": CATALOGS,
+    "CommandGetDbSchemas": pa.schema(
+        [pa.field("catalog_name", pa.string()), pa.field("db_schema_name", pa.string(), nullable=False)]
+    ),
+    "CommandGetTables": pa.schema(
+        [
+            pa.field("catalog_name", pa.string()),
+            pa.field("db_schema_name", pa.string()),
+            pa.field("table_name", pa.string(), nullable=False),
+            pa.field("table_type", pa.string(), nullable=False),
+        ]
+    ),
+}
 _TABLE_TYPES = pa.schema([pa.field("table_type", pa.string(), nullable=False)])
 
 
@@ -57,6 +79,16 @@ def parse(descriptor):
             raise NotImplementedError("Only autocommit is supported.")
         if not isinstance(message.query, str) or not message.query.strip():
             raise pa.ArrowInvalid("Expected SQL text.")
+    if name in ("CommandGetDbSchemas", "CommandGetTables"):
+        filters = [message.catalog, message.db_schema_filter_pattern]
+        if name == "CommandGetTables":
+            if message.include_schema:
+                raise NotImplementedError("Table column schemas are unsupported.")
+            if len(message.table_types) > 16:
+                raise pa.ArrowInvalid("Too many table types.")
+            filters.extend([message.table_name_filter_pattern, *message.table_types])
+        if any(not isinstance(value, str) or len(value) > 256 for value in filters):
+            raise pa.ArrowInvalid("Invalid metadata filter.")
     return name, message
 
 

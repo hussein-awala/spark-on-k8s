@@ -90,6 +90,28 @@ of unfinished tickets on replacement. Identity files reload on calls.
 After rotating the listener's key pair or upstream trust roots, restart
 the Deployment to load the new files.
 
+### Scale across independent endpoints
+
+First measure concurrent calls, ticket age and memory on one listener.
+To add capacity, partition clients across independent endpoints. For
+example, give reporting clients the `analytics` release above and batch
+clients a second Helm release `batch` with its own gateway and compute
+namespaces, registry database, workload grants and certificates. For that
+release, use the label `spark-on-k8s.io/flight-client: batch` and the
+endpoint `grpc+tls://gw-batch-flight.batch-gateway.svc:31337` in namespace
+`batch-gateway`. Budget driver quotas and database connections per release.
+Use a shared external Spark catalog and warehouse if both groups need the
+same durable tables.
+
+Alternatively, run independent listener processes as described above, each
+with its own DNS name and one serving Pod, against one existing gateway.
+In this arrangement all listeners draw from the same gateway quotas.
+Assign an endpoint when opening a client and keep all calls there until
+the client closes. A round-robin Service or DNS record spanning listeners
+can strand tickets on reconnect. Move new clients to a healthy endpoint
+before draining another listener. Outstanding streams, tickets and writes
+cannot fail over.
+
 ## Query with the Apache ADBC Flight SQL driver
 
 This example uses `adbc-driver-flightsql==1.13.0` and PyArrow 27. Use an
@@ -116,6 +138,28 @@ first acquire and renew an explicit gateway reservation. Set
 before connecting. Consume all results, close the client and release the
 reservation as described in the [gateway guide](README.md).
 
+## Browse Spark catalogs
+
+Use `db.adbc_get_objects(depth="tables").read_all()` on the connection
+above for persistent tables and views. Use `depth="db_schemas"` to stop
+before table discovery. Clients requesting column schemas, including the
+default ADBC depth of `all`, are unsupported.
+
+`GetDbSchemas` and `GetTables` with `include_schema=false` discover live
+objects using the caller's gateway identity. Catalog filters match exact
+names. Schema and table patterns support `%` for any substring and `_` for
+one character. Filters are case-sensitive and run in the listener. Only
+Spark-returned catalog and single-level namespace names of up to 256 ASCII
+letters, digits, hyphens or underscores can be traversed. Table types are
+`TABLE` and `VIEW`. Temporary objects are excluded.
+
+Each discovery command has one Spark session and one query timeout across
+at most 64 Spark operations, 10,000 rows and 8 MiB of Arrow data before
+filtering. Each filter string can contain 256 characters and a request can
+specify up to 16 types. Exceeding a limit fails the command. No partial
+listing is returned. Narrow catalog and schema filters reduce the number
+of namespaces visited. A table name filter still scans its whole namespace.
+
 ## Supported wire operations
 
 - A [Flight SQL](https://arrow.apache.org/docs/format/FlightSql.html)
@@ -128,7 +172,7 @@ reservation as described in the [gateway guide](README.md).
   and checks release before returning the protocol's unknown row count of
   `-1`. Autocommit only. Query text is arbitrary Spark SQL and requires
   trusted clients.
-- SQL server information, table types and available catalogs support
+- SQL server information, table types and catalog browsing support
   `GetSchema` and `GetFlightInfo`. SQL planning through `GetSchema` is
   disabled to avoid executing statements during introspection. Other
   metadata, prepared statements, parameter uploads, transactions, bulk

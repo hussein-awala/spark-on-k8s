@@ -57,9 +57,12 @@ class Gateway(rpc.SparkConnectServiceServicer):
         self.queries = []
         self.releases = []
         self.can_continue = Event()
+        self.namespaces = ["sales", "default"]
 
     def ExecutePlan(self, request, context):
         sql = request.plan.root.sql.query
+        if request.plan.root.HasField("catalog"):
+            sql = "ListTables " + request.plan.root.catalog.list_tables.db_name
         metadata = dict(context.invocation_metadata())
         self.queries.append((sql, request.session_id, request.operation_id, metadata))
         assert not request.user_context.user_id
@@ -71,6 +74,19 @@ class Gateway(rpc.SparkConnectServiceServicer):
             batch = pa.record_batch([pa.array([row])], names=["n"])
             if sql == "SHOW CATALOGS":
                 batch = pa.record_batch([pa.array(["spark_catalog"])], names=["catalog"])
+            if sql == "SHOW NAMESPACES IN `spark_catalog`":
+                batch = pa.record_batch([pa.array(self.namespaces)], names=["namespace"])
+            if sql.startswith("ListTables "):
+                batch = pa.record_batch(
+                    {
+                        "name": ["view1", "orders", "local"],
+                        "catalog": ["spark_catalog"] * 3,
+                        "namespace": [["default"]] * 3,
+                        "description": [None] * 3,
+                        "tableType": ["VIEW", "EXTERNAL", "TEMPORARY"],
+                        "isTemporary": [False, False, True],
+                    }
+                )
             sink = pa.BufferOutputStream()
             with pa.ipc.new_stream(sink, batch.schema) as writer:
                 writer.write_batch(batch)
@@ -80,9 +96,9 @@ class Gateway(rpc.SparkConnectServiceServicer):
                 server_side_session_id="pinned" if sql != "MISMATCH" else str(uuid4()),
             )
             response.arrow_batch.data = sink.getvalue().to_pybytes()
-            response.arrow_batch.row_count = 1
+            response.arrow_batch.row_count = batch.num_rows
             yield response
-            if sql == "SHOW CATALOGS":
+            if sql.startswith(("SHOW ", "ListTables ")):
                 return
 
     def ReleaseSession(self, request, context):
@@ -262,3 +278,67 @@ def test_readiness_checks_tls_name_and_http2_without_running_sql(tls, tmp_path):
         with pytest.raises(ssl.SSLCertVerificationError):
             check("127.0.0.1", port, "wrong.invalid", cert)
         assert not backend.queries
+
+
+def test_native_adbc_browsing(tls):
+    params = {
+        "adbc.flight.sql.authorization_header": "Bearer alice",
+        "adbc.flight.sql.client_option.tls_root_certs": tls[0].decode(),
+    }
+    with service(tls) as (uri, _, backend), dbapi.connect(uri, db_kwargs=params, autocommit=True) as db:
+        data = db.adbc_get_objects(depth="tables").read_all().to_pylist()
+        assert len(data) == 1 and data[0]["catalog_name"] == "spark_catalog"
+        schemas = data[0]["catalog_db_schemas"]
+        assert {item["db_schema_name"] for item in schemas} == {"default", "sales"}
+        for item in schemas:
+            assert [(t["table_name"], t["table_type"]) for t in item["db_schema_tables"]] == [
+                ("orders", "TABLE"),
+                ("view1", "VIEW"),
+            ]
+        assert len(backend.releases) == 3
+        assert all(q[1] in backend.releases for q in backend.queries)
+        assert len({q[2] for q in backend.queries}) == len(backend.queries)
+
+
+def test_discovery_patterns_do_not_become_sql(tls):
+    with service(tls) as (_, client, backend):
+
+        def read(**kwargs):
+            descriptor = cmd("CommandGetTables", **kwargs)
+            schema = client.get_schema(descriptor, options()).schema
+            info = client.get_flight_info(descriptor, options())
+            assert info.schema == schema
+            return client.do_get(info.endpoints[0].ticket, options()).read_all().to_pylist()
+
+        assert read(
+            db_schema_filter_pattern="s_les", table_name_filter_pattern="v%", table_types=["VIEW"]
+        ) == [
+            {
+                "catalog_name": "spark_catalog",
+                "db_schema_name": "sales",
+                "table_name": "view1",
+                "table_type": "VIEW",
+            }
+        ]
+        assert [q[0] for q in backend.queries] == [
+            "SHOW CATALOGS",
+            "SHOW NAMESPACES IN `spark_catalog`",
+            "ListTables `spark_catalog`.`sales`",
+        ]
+        attack = "a`; DROP TABLE t; --"
+        assert not read(catalog=attack)
+        assert not read(catalog="")
+        assert not read(db_schema_filter_pattern=attack)
+        assert not read(table_name_filter_pattern=attack)
+        assert not any(attack in q[0] for q in backend.queries)
+        with pytest.raises(pa.ArrowInvalid):
+            read(table_name_filter_pattern="%" * 257)
+        with pytest.raises(NotImplementedError):
+            read(include_schema=True)
+        for names in [[attack], ["db"] * 10001]:
+            backend.namespaces = names
+            before = len(backend.releases)
+            with pytest.raises(flight.FlightError):
+                read()
+            assert len(backend.releases) == before + 1
+            assert backend.queries[-1][0] == "SHOW NAMESPACES IN `spark_catalog`"

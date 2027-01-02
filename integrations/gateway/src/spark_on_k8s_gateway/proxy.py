@@ -402,7 +402,10 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                     and terminal is None
                     and any(option.reattach_options.reattachable for option in request.request_options)
                 )
-                success = not policy.strict_handoff or (context.is_active() and not incomplete)
+                # Named detach can transfer control before a driver is returned
+                # to the pool, even when strict pool verification is disabled.
+                handoff = policy.strict_handoff or route.holder_id is not None
+                success = not handoff or (context.is_active() and not incomplete)
             except grpc.RpcError as error:
                 if route.holder_id and (
                     error.code() == grpc.StatusCode.UNAVAILABLE

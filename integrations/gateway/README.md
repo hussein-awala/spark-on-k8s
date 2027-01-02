@@ -7,6 +7,22 @@ Use the [dbt setup guide](../../docs/user-guide/dbt_gateway.md) for a
 client-only installation. Operators can [build the container](CONTAINER.md)
 and [deploy the separate Helm chart](chart/README.md).
 
+## Choose a workload boundary
+
+Start with exclusive placement and one identity per workload. Keep the optional
+features below disabled until the operators and data owners agree on the
+trust group, load limits and failure procedure.
+
+| Need | Operator guide | Key decision |
+|---|---|---|
+| A fresh driver per reservation or concurrent sessions on one driver | [Placement and lifetime](ISOLATION.md) | Choose which callers may share the JVM, service account, global state and failure domain. |
+| Resume from a second process | [Named sessions](NAMED.md) | Only one holder may attach. Preserve state on the original driver for a bounded detach window. |
+| Evidence before lending a driver again | [Strict handoff](HANDOFF.md) | Check complete Spark activity before the next warm run. Keep data verification independent. |
+| Inspect overload and idle resources | [Monitoring](MONITORING.md) | Track refusals, admission latency, reserved slots and idle driver estimates separately. |
+| Exercise a rolling upgrade | [Replicated Helm test](HA.md) | Verify credential rotation, replica drain and resource cleanup. |
+| Run a batch job later or after a dependency | [Distributed scheduler](SCHEDULER.md) | Limit workloads to approved job templates in a dedicated namespace. |
+| Let an agent run one approved check | [Verification runner](../mcp/agent.md) | Bind the decision to one incident, snapshot and template. Require independent evidence of the result. |
+
 ## Ownership and persistence
 
 PostgreSQL is the single writable authority for one Kubernetes cluster. Use a
@@ -16,13 +32,18 @@ The controller saves the returned ownership receipt before waiting for a real
 Spark query, verifies the namespace, Pod, Services and EndpointSlice targets,
 and publishes the driver only if the claim and lease still match.
 
-A driver is exclusive to one run at a time. Parallel workers get separate SQL
-sessions. A return requires a successful run, verified closure of all sessions,
-no unresolved dispatches, stable idle observations and matching ownership.
-Set the idle window to zero to retire on every return. Reuse preserves caches,
-global temporary views, credentials and JVM state. Use it only within one
-trusted workload identity. A profile caps all drivers across principals,
-including pending, deleting and quarantined generations.
+By default one reservation owns a driver at a time. Parallel workers get
+separate SQL sessions. The user and team policies also allow simultaneous
+reservations. Each reservation consumes its full slot budget. A failed
+member drains the driver and existing peers can finish before retirement.
+A warm return requires the last reservation to end, successful session
+closure, no unresolved dispatches, stable idle observations and matching
+ownership. Zero idle seconds disables sequential reuse. Select dedicated
+placement to also prohibit simultaneous use.
+
+All sessions on one driver share caches, global temporary views, credentials
+and JVM state. Restrict sharing to one trust group. A profile caps all drivers
+across principals, including pending, deleting and quarantined generations.
 
 If creation is ambiguous, the controller never resubmits that generation.
 Only a proven rejection before creation releases the slot immediately.
@@ -56,10 +77,20 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv-gateway" uv sync \
 
 Build the gateway wheel separately. Install it in the runtime image. The
 `serve` process hosts two TLS listeners, gRPC on 15002 and HTTPS on 8443.
-Only `controller` needs Kubernetes API credentials. Run `migrate` once before
-starting workers, including on upgrade. The migration adds a nullable
-`attempt_id` to existing operations. Older operations still block duplicates.
-`check` verifies that the required registry columns are readable.
+The controller uses Kubernetes credentials. The optional scheduler workers
+use their own service account. Run `migrate` once before starting workers,
+including on upgrade. The migration changes the live lease index and adds
+membership, attachment and observation data. Use PostgreSQL 14 or newer
+with permission to install PL/pgSQL triggers. The `check` command verifies
+that required registry columns are readable.
+
+For the first upgrade from single-owner drivers, freeze new admissions,
+let active runs finish, drain the fleet, stop all old replicas and back up
+the registry. Migrate before deploying the new binaries. Start with
+exclusive placement. Verify a fresh run, cleanup and stable credentials
+before enabling new policies. Change the profile revision together on all
+replicas. Read the [placement upgrade procedure](ISOLATION.md#upgrade)
+before rolling back. An older gateway cannot enforce a named holder.
 
 ```bash
 spark-on-k8s-gateway migrate --config /etc/gateway/config.json
@@ -161,7 +192,8 @@ and auto-commit. Prepared statements and transactions are unsupported.
 HiveServer2 JDBC and PyHive require a separate service such as Kyuubi.
 
 Every business API call requires `Authorization: Bearer <token>`. The
-management API returns no backend addresses or credentials.
+management API returns no backend addresses. A named attachment issues a
+private holder ID to its owner. Keep it out of logs and receipts.
 
 | Request | Contract |
 |---|---|
@@ -169,9 +201,11 @@ management API returns no backend addresses or credentials.
 | `GET /v1/leases/{id}` | Poll under the original identity up to the startup deadline. Wait for `ready` and verify the returned `app_id` through each physical session. |
 | `POST /v1/leases/{id}/renew` | Renew before expiry. Send the lease UUID as `x-spark-reservation` alongside authorization on all Spark RPCs, including interruption and release. |
 | `POST /v1/leases/{id}/release` | Close every physical session first. Send `{"success":true}` only after a fully clean run. Send false after failure. Verify the returned state. |
+| `POST /v1/named`, `GET /v1/named` | Create or list the caller's names. Use [the attachment protocol](NAMED.md) for all subsequent actions. |
+| `GET /v1/drivers/{id}/placement` | Operator view of isolation, remaining lifetime, live leases and attachment state. |
 | `GET /v1/overview` | Operator view of active totals and at most 100 recent records per resource, including history. |
 | `GET /v1/runs/{lease_id}` | Operator lookup of a reservation, its time window, Spark app ID, driver Pod UID and up to 100 sessions. Follow `?after=<next_after>` until null. |
-| `POST /v1/drivers/{id}/drain` | Operator request to retire the generation after the current run. The controller confirms deletion separately. |
+| `POST /v1/drivers/{id}/drain` | Operator request to retire the generation after all current leases end. The controller confirms deletion separately. |
 | `POST /v1/drivers/{id}/reconcile` | Operator request to recheck a quarantined generation. HTTP 202 queues the check and keeps capacity reserved. |
 | `GET /metrics` | Operator-only aggregate driver, lease and session gauges. |
 | `GET /healthz`, `GET /readyz` | Public process liveness and registry availability. Neither proves Spark or Kubernetes readiness. |
@@ -241,13 +275,15 @@ process plus migration and operational headroom.
 
 When capacity is full, admission waits only within the configured gRPC
 budget or returns an HTTP overload response. There is no durable waiting
-queue or prewarmed floor. Scale Spark executors separately from driver count.
-A driver is reusable only by its previous principal and compatible profile.
+queue for interactive reservations or prewarmed floor. The optional batch
+scheduler has an independent queue. Scale Spark executors separately from
+driver count. Reuse requires a compatible isolation policy, identity or
+team, profile revision, free slots and sufficient remaining lifetime.
 Track cold-start time, failed admissions, idle cost and quarantine count.
 Test the slowest jobs and burst arrivals against your own targets.
 
 All replicas resolve the same durable session binding. On an edge loss,
-a compatible client may reattach to retained results on the original Spark
+a compatible client with a valid binding may reattach to retained results on the original Spark
 application. On driver loss, end the session. A new driver cannot recover
 its temporary objects. Control calls cannot provision replacement compute.
 The gateway never resends an execution to recover a missing result. A new

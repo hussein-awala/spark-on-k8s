@@ -103,11 +103,22 @@ An ordinary Spark `ReleaseSession` ends the reservation. Closing only the
 local channel and explicitly detaching permits a handoff. HTTP 409 can
 indicate an active holder, outstanding calls or a draining driver. A
 previously detached peer can still reconnect to finish while draining,
-but cannot detach again. Check
-status before taking another action. Never detach after a failed or
+but cannot detach again.
+
+A long result can span several response streams. The holder can renew and
+use `ReattachExecute` through any gateway replica. Detach returns HTTP 409
+until Spark reports completion for **each** pending operation and all calls
+have finished. Ending the session with a result still pending retires the
+driver after its last reservation. These checks also apply when
+`strict_handoff` is disabled. Drain previous gateway versions before the
+migration. Older servers cannot enforce the pending-result check.
+
+Check status before taking another action. Never detach after a failed or
 ambiguous write. If a client crashes with an outstanding call, or the
 attach reply is lost and the holder UUID is unknown, the lease expires.
 There is no forced takeover. A lost session returns HTTP 410 on attach.
-Investigate any uncertain writes before acknowledging loss. The gateway
+Investigate any uncertain writes before acknowledging loss. After a change
+of isolation mode, the same principal, profile and team can still list and
+acknowledge old names once the leases fail or expire. The gateway
 does not rerun SQL, recreate a lost session or move its state to a fresh
 driver.

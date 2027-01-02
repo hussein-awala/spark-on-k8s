@@ -45,7 +45,11 @@ gateway and cannot reach a driver directly. These safeguards assume trusted SQL 
 
 ## Supply credentials and an image
 
-Prepare a dedicated database and owner with permission to create tables and indexes.
+Use PostgreSQL 14 or later and a dedicated schema. The migration owner needs
+permission to create tables, indexes, functions and triggers. For the first
+migration from exclusive drivers, follow the [upgrade procedure](../ISOLATION.md#upgrade)
+before starting the Helm upgrade. A mixed deployment cannot enforce shared
+membership or named holders.
 Store its single-line PostgreSQL connection string in a protected file named `database`.
 Use a verified TLS connection to PostgreSQL. Prepare `identities.json` as described in
 the [gateway guide](../README.md). Each identity needs a unique token and a future
@@ -107,7 +111,7 @@ Review [values.yaml](values.yaml) for capacity and expiry settings. The example 
 Spark 4.3.0. Configure a durable catalog and warehouse before running jobs that need to
 share tables across drivers. Pass public Spark settings under
 `profiles.analytics.compute.spark_conf`. Bump the profile revision when changing
-compute and keep `max_runtime` above the sum of startup, lease and idle windows.
+compute and keep `max_runtime` above startup plus idle time plus the larger of the lease and minimum remaining lifetime.
 The chart assigns a common `spark.namespace`, `spark.serviceAccount` and fixed ports.
 Changes to the generated configuration roll both Deployments. The server rereads
 identities after Kubernetes updates the mounted Secret. Roll the server after changing

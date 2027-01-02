@@ -93,6 +93,7 @@ def test_exclusive_handoff_after_gateway_restart(ready, dsn):
     assert api.post(path + "/renew", json=holder(first)).json()["state"] == "attached"
     session = first["session_id"]
     plan = pb.ExecutePlanRequest(session_id=session, operation_id=uid())
+    plan.request_options.add().reattach_options.reattachable = True
     plan.plan.root.sql.query = "INSERT INTO events VALUES (1)"
     with (
         listener(lambda server: add_proxy(server, store, POLICIES, identity)) as edge,
@@ -153,6 +154,130 @@ def test_exclusive_handoff_after_gateway_restart(ready, dsn):
     assert all(r.client_observed_server_side_session_id == spark.server_id for r, _ in spark.calls[1:-1])
     assert all("x-spark-holder" not in m for _, m in spark.calls)
     assert store.next_task().action == "verify"
+
+
+def test_early_eof_blocks_named_handoff_without_strict_reuse(ready):
+    store, api, _, path = ready
+    attached = api.post(path + "/attach").json()
+    plan = pb.ExecutePlanRequest(session_id=attached["session_id"], operation_id=uid())
+    plan.request_options.add().reattach_options.reattachable = True
+    with (
+        listener(lambda server: add_proxy(server, store, POLICIES, identity)) as edge,
+        grpc.insecure_channel(edge) as channel,
+    ):
+        proxy = rpc.SparkConnectServiceStub(channel)
+        replies = list(proxy.ExecutePlan(plan, metadata=metadata(attached), timeout=5))
+        assert replies and not any(reply.HasField("result_complete") for reply in replies)
+
+    assert api.post(path + "/detach", json=holder(attached)).status_code == 409
+    assert api.post(path + "/attach").status_code == 409
+    assert api.post(path + "/end", json=holder(attached)).json()["state"] == "ended"
+    assert store.next_task().action == "delete"
+
+
+def test_only_matching_completion_on_another_edge_reopens_handoff(ready, dsn):
+    store, api, spark, path = ready
+    attached = api.post(path + "/attach").json()
+    session = attached["session_id"]
+    op = uid()
+    plan = pb.ExecutePlanRequest(session_id=session, operation_id=op)
+    plan.request_options.add().reattach_options.reattachable = True
+    headers = metadata(attached)
+
+    def detach():
+        return api.post(path + "/detach", json=holder(attached)).status_code
+
+    with (
+        listener(lambda server: add_proxy(server, store, POLICIES, identity)) as edge,
+        grpc.insecure_channel(edge) as channel,
+    ):
+        proxy = rpc.SparkConnectServiceStub(channel)
+        list(proxy.ExecutePlan(plan, metadata=headers, timeout=5))
+    assert detach() == 409
+
+    with (
+        closing(Store(dsn)) as replica,
+        listener(lambda server: add_proxy(server, replica, POLICIES, identity)) as edge,
+        grpc.insecure_channel(edge) as channel,
+    ):
+        proxy = rpc.SparkConnectServiceStub(channel)
+
+        def resume(operation):
+            req = pb.ReattachExecuteRequest(session_id=session, operation_id=operation)
+            return list(proxy.ReattachExecute(req, metadata=headers, timeout=5))[-1]
+
+        assert not resume(op).HasField("result_complete")
+        assert detach() == 409
+        spark.failure = "complete"
+        assert resume(uid()).HasField("result_complete")
+        assert detach() == 409
+        assert resume(op).HasField("result_complete")
+        with pytest.raises(grpc.RpcError) as duplicate:
+            list(proxy.ExecutePlan(plan, metadata=headers, timeout=5))
+        assert duplicate.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        assert detach() == 200
+        resumed = api.post(path + "/attach").json()
+        with pytest.raises(grpc.RpcError):
+            resume(op)
+        assert api.post(path + "/end", json=holder(resumed)).json()["state"] == "ended"
+
+    assert sum(isinstance(req, pb.ExecutePlanRequest) for req, _ in spark.calls) == 1
+    assert store.next_task().action == "verify"
+
+
+@pytest.mark.parametrize("drain", [False, True])
+def test_overlapping_results_cannot_clear_other_plans_or_a_driver_drain(ready, drain):
+    store, api, _, path = ready
+    attached = api.post(path + "/attach").json()
+    route = store.bind(
+        USER, NAMED, attached["session_id"], attached["id"], create=False, holder_id=attached["holder_id"]
+    )
+
+    def detach():
+        return api.post(path + "/detach", json=holder(attached)).status_code
+
+    first, second, resume = uid(), uid(), uid()
+    store.begin(route, first, await_result=True)
+    store.begin(route, second, await_result=True)
+    # A reattachment can win the race with its initial stream's EOF.
+    store.begin(route, resume)
+    store.finish(route, resume, success=True, completed_plan=first)
+    assert detach() == 409
+    store.finish(route, first, success=True)
+    store.finish(route, second, success=True)
+    # A repeated receipt for the first RPC cannot finish a different plan.
+    store.finish(route, resume, success=True, completed_plan=second)
+    assert detach() == 409
+    last = uid()
+    store.begin(route, last)
+    if drain:
+        store.drain(route.driver_id)
+    store.finish(route, last, success=True, completed_plan=second)
+    assert detach() == (409 if drain else 200)
+    if not drain:
+        attached = api.post(path + "/attach").json()
+    assert api.post(path + "/end", json=holder(attached)).json()["state"] == "ended"
+    assert store.next_task().action == ("delete" if drain else "verify")
+
+
+def test_isolation_change_allows_acknowledgment_only_after_expiry(ready):
+    store, api, _, path = ready
+    attached = api.post(path + "/attach").json()
+    assert api.post(path + "/detach", json=holder(attached)).status_code == 200
+    policies = {"batch": replace(NAMED, revision="v2", isolation="user")}
+    with TestClient(make_app(store, policies, identity), headers=dict(AUTH)) as changed:
+        ack = {"acknowledge_lost": True}
+        assert changed.post(path + "/attach").status_code == 410
+        assert changed.post(path + "/end", json=ack).status_code == 410
+        with store._db() as db:
+            db.execute("UPDATE gateway_leases SET expires_at=clock_timestamp()")
+        assert changed.get(PATH).json()["sessions"][0]["state"] == "lost"
+        assert changed.post(path + "/end", headers=OTHER, json=ack).status_code == 410
+        assert changed.post(path + "/end", json=ack).json()["state"] == "ended"
+        assert changed.get(PATH).json()["sessions"] == []
+        store.deleted(store.next_task())
+        new = changed.post(PATH, json={"name": "month-end", "request_id": uid()}).json()
+        assert new["id"] != attached["id"] and new["state"] == "starting"
 
 
 @pytest.mark.parametrize("reason", ["unreachable", "replaced", "expired"])

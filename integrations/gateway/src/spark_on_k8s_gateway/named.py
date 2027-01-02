@@ -61,7 +61,9 @@ def _lookup(store, user, policy, *, lease_id=None, after=""):
                FROM gateway_leases l JOIN gateway_drivers d ON d.id=l.driver_id
                JOIN gateway_sessions s ON s.lease_id=l.id
                WHERE l.principal=%s AND l.profile=%s AND l.named_name IS NOT NULL
-                AND d.team IS NOT DISTINCT FROM %s AND d.isolation=%s AND
+                AND d.team IS NOT DISTINCT FROM %s
+                AND (d.isolation=%s OR l.state IN ('failed','expired')
+                     OR (l.state IN ('starting','ready') AND l.expires_at <= clock_timestamp())) AND
                 (l.id=%s OR (%s::text IS NULL AND l.named_name>%s
                  AND l.state<>'released' AND NOT l.named_ended))
                ORDER BY l.named_name LIMIT 101""",
@@ -81,11 +83,13 @@ def _change(store, user, policy, lease_id, action, holder=None):
     """Serialize handoff with bind, begin, finish and expiry on the driver row."""
     with store._db() as db:
         driver, lease = _owned(db, user, lease_id, named=True)
-        if driver["isolation"] != policy.isolation:
-            raise _lost()
+        # Names are unique per principal, profile and team across isolation
+        # changes. The same owner can still free a terminal name after rollout.
         if action == "acknowledge" and lease["state"] in ("failed", "expired"):
             db.execute("UPDATE gateway_leases SET named_ended=true WHERE id=%s", (lease_id,))
             return None
+        if driver["isolation"] != policy.isolation:
+            raise _lost()
         if driver["revision"] != policy.revision or lease["state"] not in ("starting", "ready"):
             raise _lost()
         if action == "acknowledge":
@@ -109,10 +113,12 @@ def _change(store, user, policy, lease_id, action, holder=None):
         if (
             action != "renew"
             and db.execute(
-                "SELECT 1 FROM gateway_operations WHERE lease_id=%s AND NOT finished LIMIT 1", (lease_id,)
+                """SELECT 1 FROM gateway_operations WHERE lease_id=%s
+                   AND (NOT finished OR (%s AND awaiting_result)) LIMIT 1""",
+                (lease_id, action != "end"),
             ).fetchone()
         ):
-            raise GatewayError("conflict", "A Spark call is still outstanding.")
+            raise GatewayError("conflict", "A Spark call or result is still outstanding.")
         if action == "detach":
             if not db.execute(
                 """UPDATE gateway_leases SET holder_hash=NULL,

@@ -193,10 +193,18 @@ class Store:
         )
 
     @contextmanager
-    def _db(self):
+    def _db(self, deadline: float | None = None):
         try:
-            with self._pool.connection() as db:
-                db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '3s'")
+            timeout = None if deadline is None else max(0, deadline - time.monotonic())
+            with self._pool.connection(timeout=timeout) as db:
+                if deadline is None:
+                    db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '3s'")
+                else:
+                    # A blocked checkout or driver lock must consume the retry budget.
+                    ms = int((deadline - time.monotonic()) * 1000)
+                    if ms < 1:
+                        raise GatewayError("unavailable", "Registry write timed out.")
+                    db.execute("SELECT set_config('statement_timeout', %s, true)", (str(ms),))
                 yield db
         except psycopg.errors.UniqueViolation:
             raise GatewayError("conflict", "This identity is already in use.") from None
@@ -209,7 +217,7 @@ class Store:
     def ping(self):
         with self._db() as db:
             db.execute(
-                """SELECT namespace_uid,delete_attempts,reconciled_by,reconciled_at
+                """SELECT namespace_uid,delete_attempts,reconciled_by,reconciled_at,attempt_id
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -422,6 +430,7 @@ class Store:
                 session_id,
                 session["server_id"] if session else None,
                 session is None,
+                _confirmed_until(db, lease_id),
             )
 
     def activate(self, route: Route, server_id: str):
@@ -443,18 +452,24 @@ class Store:
 
             return _confirmed_until(db, route.lease_id)
 
-    def begin(self, route: Route, operation_id: str) -> float:
-        with self._db() as db:
+    def begin(self, route: Route, operation_id: str, *, attempt_id=None, deadline=None) -> float:
+        with self._db(deadline) as db:
             _session(db, route)
-            db.execute(
-                "INSERT INTO gateway_operations(lease_id,session_id,id) VALUES (%s,%s,%s)",
-                (route.lease_id, route.session_id, _uuid(operation_id)),
-            )
-
+            # Only the original handler can resolve a lost commit reply before
+            # dispatch. A different RPC (or an old row with NULL) cannot match.
+            if not db.execute(
+                """INSERT INTO gateway_operations(lease_id,session_id,id,attempt_id)
+                   VALUES (%s,%s,%s,%s)
+                   ON CONFLICT (lease_id,session_id,id) DO UPDATE SET attempt_id=EXCLUDED.attempt_id
+                   WHERE gateway_operations.attempt_id=EXCLUDED.attempt_id
+                     AND NOT gateway_operations.finished""",
+                (route.lease_id, route.session_id, _uuid(operation_id), attempt_id),
+            ).rowcount:
+                raise GatewayError("conflict", "This operation is already registered.")
             return _confirmed_until(db, route.lease_id)
 
-    def finish(self, route: Route, operation_id: str, *, success: bool):
-        with self._db() as db:
+    def finish(self, route: Route, operation_id: str, *, success: bool, deadline=None):
+        with self._db(deadline) as db:
             _session(db, route, ("active", "closing"))
             first = db.execute(
                 """UPDATE gateway_operations SET finished=true

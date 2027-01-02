@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 _CREATE = {"Config", "AnalyzePlan", "ArtifactStatus", "ExecutePlan"}
 _STREAM = {"ExecutePlan", "ReattachExecute"}
+_WRITE_SECONDS = 3.0
 # Spark can also send a plain application error without a google.rpc.Status.
 # Do not relay transport diagnostics such as connection targets on UNAVAILABLE.
 _APPLICATION_ERRORS = {
@@ -89,6 +90,34 @@ def _remaining(context, limit):
     if not context.is_active() or (left is not None and left <= 0):
         raise GatewayError("deadline", "Client disconnected or deadline expired.")
     return limit if left is None else min(left, limit)
+
+
+def _registry_write(context, confirmed_until, write, *, finishing=False):
+    """Retry one fenced registry transaction. Never wrap a Spark call here."""
+    now = time.monotonic()
+    deadline = min(now + _WRITE_SECONDS, confirmed_until)
+    if not finishing and now >= confirmed_until:
+        raise GatewayError("lost", "Lease or credential expired before dispatch.")
+    # Finish an interrupted RPC once for cleanup, even after a disconnect.
+    if not finishing or context.is_active():
+        deadline = min(deadline, now + _remaining(context, _WRITE_SECONDS))
+    delay = 0.05
+    while True:
+        try:
+            return write(deadline)
+        except GatewayError as error:
+            if error.code != "unavailable":
+                raise
+            if context.is_active() and time.monotonic() + delay < deadline:
+                time.sleep(delay)
+                delay = min(delay * 2, 0.4)
+                if context.is_active() and time.monotonic() < deadline:
+                    continue
+            if finishing:
+                raise GatewayError(
+                    "unavailable", "Completion unconfirmed. Verify write outcomes before retrying."
+                ) from None
+            raise
 
 
 def _verify(route: Route, reply, operation_id: str | None = None):
@@ -229,6 +258,8 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                     expire()
                     return
                 # A late response cannot resurrect an expired call.
+                if stopped.is_set():
+                    return
                 if time.monotonic() >= min(deadline, current.valid_until, renewed):
                     expire()
                     return
@@ -241,7 +272,8 @@ class _Proxy(rpc.SparkConnectServiceServicer):
         guard.start()
         worker.start()
         try:
-            yield
+            # Completion may follow several successful renewals.
+            yield lambda: deadline
         finally:
             stopped.set()
             changed.set()
@@ -288,10 +320,9 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 route = self._bootstrap(stub, route, request, context)
             if not route.server_id:
                 raise GatewayError("lost", "Missing Spark session identity.")
-            current = self.authenticate(credential)
-            if current != user:
-                raise GatewayError("unauthenticated", "Grant changed during startup.")
             if method == "ReleaseSession":
+                if self.authenticate(credential) != user:
+                    raise GatewayError("unauthenticated", "Grant changed during startup.")
                 yield self._release(route, request, context, stub)
                 return
 
@@ -299,11 +330,24 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             # A second ExecutePlan with this key is rejected even on a different
             # replica. Reattachment is a new transport call to the original plan.
             call_id = request.operation_id if method == "ExecutePlan" else str(uuid4())
-            confirmed_until = self.store.begin(route, call_id)
+            attempt_id = str(uuid4())
+            bound_until = min(route.confirmed_until, user.valid_until)
+            confirmed_until = _registry_write(
+                context,
+                bound_until,
+                lambda deadline: self.store.begin(route, call_id, attempt_id=attempt_id, deadline=deadline),
+            )
             success = False
+            lost = False
             terminal = None
+            latest = None
             try:
-                with self._watch(channel, route, credential, current, policy, confirmed_until):
+                current = self.authenticate(credential)
+                if current != user:
+                    raise GatewayError("unauthenticated", "Grant changed before dispatch.")
+                if time.monotonic() >= bound_until:
+                    raise GatewayError("lost", "Lease or credential expired during admission.")
+                with self._watch(channel, route, credential, current, policy, confirmed_until) as latest:
                     result = getattr(stub, method)(request, timeout=_remaining(context, 3600))
                     if method in _STREAM:
                         # Stream batches directly. Hold only the terminal marker:
@@ -346,10 +390,20 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 raise
             except GatewayError as error:
                 if error.code == "lost":
+                    lost = True
                     self.store.poison(route)
                 raise
             finally:
-                self.store.finish(route, call_id, success=success)
+                # Retirement already fences the lease and removes its operations.
+                if not lost:
+                    _registry_write(
+                        context,
+                        latest() if latest else bound_until,
+                        lambda deadline: self.store.finish(
+                            route, call_id, success=success, deadline=deadline
+                        ),
+                        finishing=True,
+                    )
             if terminal is not None:
                 yield terminal
             elif method not in _STREAM:

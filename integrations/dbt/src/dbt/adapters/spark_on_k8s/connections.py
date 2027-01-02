@@ -8,6 +8,7 @@ from threading import Event
 from dbt.adapters.contracts.connection import ConnectionState
 from dbt.adapters.events.logging import AdapterLogger
 from dbt.adapters.spark.connections import SparkConnectionManager
+from dbt.adapters.spark_on_k8s.adbc_cursor import AdbcConnectionWrapper, result_limit
 from dbt.adapters.spark_on_k8s.connect_cursor import ConnectConnectionWrapper
 from dbt.adapters.spark_on_k8s.thrift_connection import (
     ManagedPyhiveConnectionWrapper as ManagedPyhiveConnectionWrapper,
@@ -34,6 +35,17 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
                 "spark-on-k8s-dbt run -- build"
             )
 
+    def execute(self, sql, auto_begin=False, fetch=False, limit=None):
+        if self.profile.credentials.method != "adbc":
+            return super().execute(sql, auto_begin=auto_begin, fetch=fetch, limit=limit)
+        # dbt only passes SQL and bindings to the cursor. Drain every batch for
+        # late failures, but retain only rows that dbt will ask for (0 means all).
+        token = result_limit.set((limit or None) if fetch else 0)
+        try:
+            return super().execute(sql, auto_begin=auto_begin, fetch=fetch, limit=limit)
+        finally:
+            result_limit.reset(token)
+
     def open(self, connection):
         if connection.state == ConnectionState.OPEN:
             return connection
@@ -44,7 +56,10 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
             self._opening.add(pending)
         try:
             self._ensure_not_cancelled(pending)
-            endpoint = self.owner.ensure_endpoint(credentials.method, credentials.compute)
+            if credentials.gateway is not None:
+                endpoint = self.owner.ensure_gateway(credentials.method, credentials.gateway)
+            else:
+                endpoint = self.owner.ensure_endpoint(credentials.method, credentials.compute)
             self._ensure_not_cancelled(pending)
             if credentials.method == "thrift":
                 # dbt initially shares profile.credentials across worker threads.
@@ -58,10 +73,12 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
                     raise DbtRuntimeError("The invocation did not provide a Spark Connect profile")
                 if not endpoint.expected_app_id:
                     raise DbtRuntimeError("The invocation did not provide a Spark application ID")
-                handle = ConnectConnectionWrapper(
+                wrapper = AdbcConnectionWrapper if credentials.method == "adbc" else ConnectConnectionWrapper
+                handle = wrapper(
                     endpoint.connect_profile,
                     credentials.server_side_parameters,
                     expected_app_id=endpoint.expected_app_id,
+                    query_timeout=credentials.query_timeout,
                 )
             # Publish atomically with cancel_open's scan: it either cancels this
             # OPEN handle, or this open observes the cancellation and discards it.

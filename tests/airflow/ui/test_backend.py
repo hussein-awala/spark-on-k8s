@@ -1285,3 +1285,90 @@ def test_rejects_stale_or_invalid_log_identity_before_connecting(
                 pytest.fail("A changed driver must not open a log connection")
         assert failure.value.code == 1008
         connect.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "case,status",
+    [
+        ("verified", 200),
+        ("adopted-owner", 200),
+        ("future-owner", 409),
+        ("legacy-binding", 200),
+        ("legacy-service", 200),
+        ("no-selection", 200),
+        ("duplicate", 400),
+        ("wrong-selection", 409),
+        ("replacement", 409),
+        ("foreign-task", 409),
+        ("retry", 409),
+        ("private-field", 502),
+        ("private-check", 502),
+        ("private-time", 502),
+        ("wrong-snapshot", 502),
+        ("wrong-phase", 502),
+    ],
+)
+def test_incident_requires_a_verified_selection_and_current_binding(harness, case, status):
+    import httpx
+    from spark_on_k8s.diagnostics import Diagnosis
+
+    report = Diagnosis(namespace="spark", app_id=APP_ID, driver_pod=POD, inspected_pods=1)
+    incident = {**report.incident_report(), "driver_phase": "Running"}
+    payload = {
+        "application": {**APPLICATION, "driver_uid": "original"},
+        "diagnosis": report.to_dict(),
+        "incident": incident,
+    }
+    header = "X-Spark-Driver-Uid"
+    headers = [(header, "original")]
+    if case == "no-selection":
+        headers = []
+    elif case == "duplicate":
+        headers *= 2
+    elif case == "wrong-selection":
+        headers = [(header, "other")]
+    elif case == "legacy-service":
+        del payload["incident"]
+    elif case == "replacement":
+        payload["application"]["driver_uid"] = "changed"
+    elif case == "foreign-task":
+        payload["application"]["task_context"] = {**QUERY, "map_index": 9}
+    elif case in {"adopted-owner", "future-owner"}:
+        payload["application"]["task_context"] = {**QUERY, "try_number": 1 if case == "adopted-owner" else 3}
+    elif case == "private-field":
+        incident["coverage"]["private"] = "private content"
+    elif case == "private-check":
+        incident["next_checks"] = ["private content"]
+    elif case == "private-time":
+        incident["captured_at"] = payload["diagnosis"]["collected_at"] = "private content"
+    elif case == "wrong-snapshot":
+        incident["coverage"]["pods"] = 2
+    elif case == "wrong-phase":
+        incident["driver_phase"] = "Failed"
+
+    with harness() as h:
+        if case != "legacy-binding":
+            h.binding.driver_uid = "original"
+        if case == "retry":
+            h.loaded.side_effect = [h.binding, h.binding.model_copy(update={"driver_uid": "changed"})]
+        h.responses[f"/service/webserver/api/apps/spark/pods/{POD}/diagnostics"] = httpx.Response(
+            200, json=payload
+        )
+        response = h.client.get("/api/diagnostics", params=QUERY, headers=headers)
+        h.authorized.assert_awaited_once()
+        assert response.status_code == status
+        assert "private content" not in response.text
+        if case in {"duplicate", "wrong-selection"}:
+            assert not h.requests
+            return
+        assert len(h.requests) == 1
+        if case in {"legacy-binding", "no-selection"}:
+            assert header not in h.requests[0].headers
+        else:
+            assert h.requests[0].headers[header] == "original"
+        if case in {"verified", "adopted-owner"}:
+            assert response.headers["cache-control"] == "no-store"
+            assert response.json()["incident"] == incident
+            assert h.loaded.call_count == 2
+        else:
+            assert "incident" not in response.json()

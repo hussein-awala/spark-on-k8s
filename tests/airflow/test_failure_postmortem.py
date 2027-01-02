@@ -761,3 +761,132 @@ def test_tail_decodes_invalid_utf8_and_a_split_character():
     replacement = "\N{REPLACEMENT CHARACTER}"
     assert lines == ["caf\u00e9", f"binary {replacement * 2}", f"split {replacement}"]
     assert notes == []
+
+
+@pytest.fixture
+def incident_task(cluster, task_context):
+    from spark_on_k8s.utils.console_models import AIRFLOW_TASK_ANNOTATION, AirflowTaskContext
+
+    owner = AirflowTaskContext(
+        dag_id="private-dag", run_id="private-run", task_id="postmortem", map_index=4, try_number=1
+    )
+    task_context["ti"].configure_mock(**owner.model_dump())
+    driver = cluster.api.read_namespaced_pod.return_value
+    driver.metadata.annotations = {AIRFLOW_TASK_ANNOTATION: owner.model_dump_json()}
+    records = []
+
+    def store(target, event):
+        cluster.timeline.append("store")
+        records.append((target, event))
+
+    return SimpleNamespace(
+        context=task_context,
+        operator=make_operator(on_spark_incident=store, on_finish_action="delete", reattach_by_label=False),
+        driver=driver,
+        records=records,
+        trigger={"namespace": NAMESPACE, "pod_name": DRIVER, "driver_uid": "driver-uid", "status": "Failed"},
+    )
+
+
+def test_attempt_reports_survive_retry_without_exporting_routing_metadata(cluster, incident_task):
+    from airflow.exceptions import AirflowException
+
+    case = incident_task
+    for attempt in (1, 2):
+        case.context["ti"].try_number = attempt
+        with pytest.raises(AirflowException, match="status: Failed"):
+            case.operator.execute_complete(case.context, case.trigger)
+        assert cluster.timeline[-2:] == ["store", "delete_app"]
+        assert cluster.timeline.count("read_namespaced_pod") == attempt
+        target, event = case.records[attempt - 1]
+        assert target.driver_uid == "driver-uid" and target.matches_driver(case.driver)
+        assert target.task.try_number == attempt and target.task.map_index == 4
+        assert target.task.task_key() == case.records[0][0].task.task_key()
+        assert event["outcome"] == "driver_failed"
+        assert event["inspection"]["driver_phase"] == "Failed"
+        assert any(item["code"] == "oom_killed" for item in event["inspection"]["findings"])
+        for private in ("driver-uid", "application", "private-", "hunter2", "Traceback", "driver line"):
+            assert private not in json.dumps(event)
+        assert diagnosis_pushes(case.context)[0]["driver_pod"] == DRIVER
+        case.context["ti"].reset_mock()
+
+
+@pytest.mark.parametrize("reason", ["legacy", "replacement", "unbound", "other_map", "no_try", "disabled"])
+def test_incident_requires_a_verified_diagnosis(cluster, incident_task, reason):
+    from airflow.exceptions import AirflowException
+
+    case = incident_task
+    if reason == "legacy":
+        del case.trigger["driver_uid"]
+    elif reason == "replacement":
+        case.driver.metadata.uid = "replacement"
+    elif reason == "unbound":
+        case.driver.metadata.annotations = {}
+    elif reason == "other_map":
+        case.context["ti"].map_index = 5
+    elif reason == "no_try":
+        del case.context["ti"].try_number
+    else:
+        case.operator.failure_diagnostics = False
+    with pytest.raises(AirflowException, match="status: Failed"):
+        case.operator.execute_complete(case.context, case.trigger)
+    assert case.records == []
+    assert cluster.timeline[-1] == "delete_app"
+
+
+def test_incident_sink_requires_a_synchronous_callable():
+    async def async_sink(target, event):
+        pass
+
+    for sink in ("filename", async_sink):
+        with pytest.raises(ValueError, match="synchronous callable"):
+            make_operator(on_spark_incident=sink)
+
+
+def test_incident_sink_failure_preserves_trigger_error_and_xcom(cluster, incident_task):
+    from airflow.exceptions import AirflowException
+
+    case = incident_task
+    case.operator.on_spark_incident = mock.Mock(side_effect=RuntimeError("sink-secret"))
+    trigger = case.trigger | {"status": "error", "stacktrace": "private-trace", "error": "observation failed"}
+    with pytest.raises(AirflowException, match="observation failed"):
+        case.operator.execute_complete(case.context, trigger)
+    report = case.operator.on_spark_incident.call_args.args[1]
+    assert report["outcome"] == "observation_error" and "private-trace" not in json.dumps(report)
+    assert "sink-secret" not in cluster.log.text()
+    assert diagnosis_pushes(case.context)[0]["status"] == "error"
+    assert cluster.timeline[-1] == "delete_app"
+
+
+@pytest.mark.parametrize("outcome", ["detached", "cleanup_failed_after_success"])
+def test_worker_outcome_is_separate_from_inspection(cluster, incident_task, outcome):
+    from airflow.exceptions import AirflowException
+    from spark_on_k8s.utils.spark_app_status import SparkAppStatus
+
+    case = incident_task
+    case.operator.app_waiter = "no_wait" if outcome == "detached" else "wait"
+    cluster.manager.wait_for_app.return_value = SparkAppStatus.Succeeded
+    cluster.manager.delete_app.side_effect = RuntimeError("cleanup-secret")
+
+    def submit(client, **kwargs):
+        client.last_submitted_run = SimpleNamespace(driver_uid="driver-uid")
+        return DRIVER
+
+    with mock.patch("spark_on_k8s.client.SparkOnK8S.submit_app", autospec=True, side_effect=submit):
+        if outcome == "detached":
+            assert case.operator.execute(case.context) is None
+            cluster.manager.wait_for_app.assert_not_called()
+            cluster.manager.delete_app.assert_not_called()
+        else:
+            with pytest.raises(AirflowException, match="Succeeded, but its cleanup failed"):
+                case.operator.execute(case.context)
+    assert cluster.timeline == ["store"]
+    assert diagnosis_pushes(case.context) == []
+    target, event = case.records[0]
+    assert (target.namespace, target.pod_name, target.driver_uid) == (NAMESPACE, DRIVER, "driver-uid")
+    assert event == {
+        "schema_version": 1,
+        "operation": "airflow_incident",
+        "outcome": outcome,
+        "inspection": None,
+    }

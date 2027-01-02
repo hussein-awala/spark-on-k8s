@@ -192,7 +192,12 @@ export function createConsoleTransport(
           url(
             `/webserver/api/apps/${encodeURIComponent(app.namespace ?? "")}/pods/${encodeURIComponent(app.driver_pod ?? "")}/diagnostics`,
           ),
-          { signal, credentials: "same-origin", cache: "no-store" },
+          {
+            signal,
+            headers: driverHeaders(app.driver_uid),
+            credentials: "same-origin",
+            cache: "no-store",
+          },
         ),
       );
       return readDiagnosis(response, app);
@@ -268,9 +273,10 @@ export async function readDiagnosis(
   response: Response,
   app: ConsoleApplication,
 ): Promise<Diagnosis> {
-  const { application, diagnosis } = (await response.json()) as {
+  const { application, diagnosis, incident } = (await response.json()) as {
     application: ConsoleApplication;
     diagnosis: Diagnosis;
+    incident?: { driver_phase?: unknown } | null;
   };
   // With only spark-app-selector, the list uses the pod name and the report
   // uses the selector. Still verify the pod and its creation time on reuse.
@@ -291,7 +297,15 @@ export async function readDiagnosis(
     throw new Error(
       "Diagnostics belong to a different driver. Refresh the application snapshot and try again.",
     );
-  return diagnosis;
+  // The selected row may be older than the diagnostic snapshot. Compare the
+  // phase from the same read and keep display diagnostics on a mismatch.
+  return {
+    ...diagnosis,
+    incident:
+      app.driver_uid && incident?.driver_phase === application.status
+        ? incident
+        : undefined,
+  };
 }
 
 export interface ApplicationRow extends ConsoleApplication {

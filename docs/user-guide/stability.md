@@ -55,6 +55,7 @@ release that knows it.
 | Job files | Stable | `apiVersion: spark-on-k8s/v1`, `kind: SparkJob`; [job files](jobs.md) |
 | Offline plan documents | Stable envelope | `schema_version: 1`, run identity and `capacity` summary; the embedded resources are Internal |
 | Diagnostic and `doctor` reports | Stable | `schema_version: 1` and finding `code` values; [diagnostics](diagnostics.md) |
+| `run inspect`, `inspect_run`, `inspect_driver` and `Diagnosis.incident_report` | Experimental | [Incident reports](run-inspection.md) have a separate contract from diagnostic reports |
 | Spark Connect profile files | Stable | [Named connection profiles](spark_connect.md#named-connection-profiles) |
 | Documented `SPARK_ON_K8S_*` environment variables | Stable | The guide that documents each variable |
 
@@ -68,6 +69,7 @@ release that knows it.
 | `/health`, `/ready` and the documented `/metrics` names and labels | Stable | [Health and Prometheus](run-history.md#health-and-prometheus) |
 | Application routes: `GET` on `/apps/list_apps` and `/apps/list_apps/{namespace}`, and `PATCH` (stop) and `DELETE` on `/app/{namespace}/{app_id}` | Stable | Paths and methods; [REST API](getting_started.md#rest-api) |
 | Console diagnostics endpoint | Stable | [Console and Airflow task tab](diagnostics.md#console-and-airflow-task-tab) |
+| UID-bound incident endpoint, optional incident field and download | Experimental | [Share an incident report](diagnostics.md#share-an-incident-report-with-an-agent) |
 | Console page and Spark UI proxy URLs, such as `/webserver/apps?namespace=...` and `/webserver/ui/{namespace}/{app_id}` | Stable | [REST API](getting_started.md#rest-api) |
 | Other `/webserver/api` routes, React components and packaged static assets | Internal | Transport and rendering for the shared console |
 | Run history SQLite database | Internal | Read records through `/runs/v1`. The store refuses an unknown future schema version, so an older release cannot open a database upgraded by a newer one |
@@ -77,6 +79,7 @@ release that knows it.
 | Surface | Level | Contract |
 | --- | --- | --- |
 | `SparkOnK8SOperator` documented arguments and Kubernetes connection behavior | Stable | [Airflow](airflow.md) |
+| `on_spark_incident`, its routing target and event | Experimental | [Saving incidents across retries](airflow.md#saving-incidents-across-retries) |
 | Native task tab and dashboard settings and permission model | Stable | [Native task tab](airflow.md#native-task-tab-in-airflow-3) |
 | Triggers, operator links, XCom records used for adoption and the task tab, plugin routes and other provider modules | Internal | Documented behavior, not their structure |
 
@@ -88,7 +91,15 @@ release that knows it.
 | Rendered chart templates and resource names | Internal | Upgrade notes describe required migrations |
 | API image version tags | Stable | An exact version tag identifies a release; `X.Y` and `latest` move as the [release runbook](../releases.md#implementation-and-dry-run) describes. Pin a digest to fix the contents |
 | API image contents, base image and file layout | Internal | Rebuilt for each release |
-| [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter from the source checkout. Tool names, accepted inputs and projections may change. |
+| [Capture and compare run evidence](evidence.md) | Experimental | Save private evidence and compare two attempts after the drivers have gone away. |
+| [Analyze stage attempts](stage-analysis.md) | Experimental | Read selected stage metrics from a trusted Spark History Server. |
+| [Review Spark resource changes](tuning.md) | Experimental | Compare plans with incident evidence and explicit cost assumptions. |
+| [Review a SparkJob in CI](review-action.md) | Experimental | Review SparkJob profiles and budgets in GitHub Actions. |
+| [Approved workspace checks](workspace-checks.md) | Experimental | Plan named synthetic checks for separate operator execution. |
+| [Specialist skills and evaluation](investigation-skills.md) | Experimental | Choose an investigation skill and measure decisions on a fixed set of cases. |
+| [Reproduction and notifications](reproduction.md) | Experimental | Prepare a reproduction plan and a redacted notification without sending it. |
+| [AI workload templates](ai-workloads.md) | Internal | Try the local Spark templates for embedding preparation, inference and dataset splitting. |
+| [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter with operator-selected [live inspection](live-investigation.md). Tool names, accepted inputs and projections may change. |
 | `dbt-spark-on-k8s` adapter: profile fields, commands and Python modules | Experimental | Separate distribution with its own versions from 0.1.0; any release may change it; [managed dbt](dbt.md) |
 | Examples, starters and test fixtures | Internal | Copy and adapt them; their assertions describe what was tested |
 

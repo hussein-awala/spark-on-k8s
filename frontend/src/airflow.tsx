@@ -105,6 +105,7 @@ function TaskConsole({ query, label }: { query: string; label: string }) {
       async diagnoseApp(app, signal) {
         const response = await request("diagnostics", {
           signal,
+          headers: driverHeaders(app.driver_uid),
           cache: "no-store",
         });
         return readDiagnosis(response, app);

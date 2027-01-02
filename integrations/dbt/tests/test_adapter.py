@@ -36,9 +36,10 @@ def owner_mock():
     return owner
 
 
-def test_profile_deserialization_and_spark_parent_plugin():
+@pytest.mark.parametrize("method", ["connect", "adbc"])
+def test_profile_deserialization_and_spark_parent_plugin(method):
     creds = SparkOnK8SCredentials.from_dict(
-        {"schema": "analytics", "method": "connect", "compute": {"image": "test"}}
+        {"schema": "analytics", "method": method, "compute": {"image": "test"}}
     )
     assert creds.type == "spark_on_k8s"
     assert creds.host == "managed"
@@ -55,7 +56,8 @@ def test_profile_deserialization_and_spark_parent_plugin():
     "values, message",
     [
         ({"method": "session"}, "only method"),
-        ({"method": "connect", "query_timeout": 30}, "query_timeout"),
+        ({"method": "connect", "query_timeout": 0}, "query_timeout"),
+        ({"method": "adbc", "query_timeout": -1}, "query_timeout"),
         ({"connect_retries": True}, "connect_retries"),
         ({"connect_timeout": None}, "connect_timeout"),
         ({"poll_interval": 0.5}, "poll_interval"),
@@ -90,13 +92,16 @@ def test_plain_dbt_cannot_bypass_invocation_owner():
         SparkOnK8SConnectionManager(SimpleNamespace(credentials=credentials()), multiprocessing.get_context())
 
 
-def test_connect_open_is_lazy_and_captures_owner_before_worker_threads(monkeypatch):
-    profile = credentials(method="connect")
+@pytest.mark.parametrize(
+    "method,wrapper_name", [("connect", "ConnectConnectionWrapper"), ("adbc", "AdbcConnectionWrapper")]
+)
+def test_connect_open_is_lazy_and_captures_owner_before_worker_threads(monkeypatch, method, wrapper_name):
+    profile = credentials(method=method, query_timeout=30)
     owner = owner_mock()
     owner.ensure_endpoint.return_value = Endpoint("localhost", 1234, Mock(), "dbt-app")
     wrapper = Mock()
     constructor = Mock(return_value=wrapper)
-    monkeypatch.setattr("dbt.adapters.spark_on_k8s.connections.ConnectConnectionWrapper", constructor)
+    monkeypatch.setattr(f"dbt.adapters.spark_on_k8s.connections.{wrapper_name}", constructor)
     connections = manager(profile, owner)
     owner.ensure_endpoint.assert_not_called()
     conn = connection(profile)
@@ -104,11 +109,12 @@ def test_connect_open_is_lazy_and_captures_owner_before_worker_threads(monkeypat
     assert conn.state == ConnectionState.OPEN
     assert conn.handle is wrapper
     assert connections.open(conn) is conn
-    owner.ensure_endpoint.assert_called_once_with("connect", profile.compute)
+    owner.ensure_endpoint.assert_called_once_with(method, profile.compute)
     constructor.assert_called_once_with(
         owner.ensure_endpoint.return_value.connect_profile,
         profile.server_side_parameters,
         expected_app_id="dbt-app",
+        query_timeout=30,
     )
     connections.set_thread_connection(conn)
     connections.cleanup_all()
@@ -266,7 +272,10 @@ def test_cancel_during_startup_prevents_opening_the_ready_endpoint(monkeypatch):
     connections.open(later)
     assert later.state == ConnectionState.OPEN
     constructor.assert_called_once_with(
-        endpoint.connect_profile, profile.server_side_parameters, expected_app_id="dbt-app"
+        endpoint.connect_profile,
+        profile.server_side_parameters,
+        expected_app_id="dbt-app",
+        query_timeout=None,
     )
 
 
@@ -350,7 +359,7 @@ def test_fail_fast_still_runs_on_run_end_hooks(tmp_path, monkeypatch):
     class Session:
         description = None
 
-        def __init__(self, profile, parameters, *, expected_app_id):
+        def __init__(self, profile, parameters, *, expected_app_id, query_timeout):
             assert expected_app_id == "dbt-app"
             self.rows = []
 
@@ -592,7 +601,7 @@ def test_dbt_rejects_python_before_hooks_or_materialization(tmp_path, monkeypatc
     runner._execute_model.assert_not_called()
 
 
-@pytest.mark.parametrize("method", ["connect", "thrift"])
+@pytest.mark.parametrize("method", ["connect", "thrift", "adbc"])
 @pytest.mark.parametrize(
     "key",
     [
@@ -814,11 +823,12 @@ def test_registered_adapter_run_metadata_uses_explicit_package_name():
     }
 
 
-def test_connect_never_opens_without_a_recorded_app_id():
+@pytest.mark.parametrize("method", ["connect", "adbc"])
+def test_connect_never_opens_without_a_recorded_app_id(method):
     owner = owner_mock()
     endpoint = Endpoint("localhost", 1234, Mock())
     owner.ensure_endpoint.return_value = endpoint
-    profile = credentials(method="connect")
+    profile = credentials(method=method)
     conn = connection(profile)
     with pytest.raises(DbtRuntimeError, match="application ID"):
         manager(profile, owner).open(conn)
@@ -852,3 +862,20 @@ def test_reused_endpoint_verifies_each_session_before_applying_parameters(monkey
     replacement.conf.set.assert_not_called()
     replacement.sql.assert_not_called()
     replacement.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("method", ["connect", "adbc"])
+@pytest.mark.parametrize("seconds", [True, False, 0.1, 2.8, 0, -3, 10**30])
+def test_statement_deadline_is_a_positive_whole_number(method, seconds):
+    with pytest.raises(DbtRuntimeError, match="query_timeout"):
+        SparkOnK8SCredentials.from_dict(
+            {"schema": "test", "method": method, "compute": {"image": "test"}, "query_timeout": seconds}
+        )
+
+
+@pytest.mark.parametrize("method", ["connect", "adbc", "thrift"])
+def test_query_timeout_accepts_templated_integer(method):
+    profile = SparkOnK8SCredentials.from_dict(
+        {"schema": "test", "method": method, "compute": {"image": "test"}, "query_timeout": "30"}
+    )
+    assert profile.query_timeout == 30

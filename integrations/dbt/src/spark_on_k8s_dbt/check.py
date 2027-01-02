@@ -47,10 +47,15 @@ REQUIRED_ACCESS = (
 # A local client reaches the private endpoint through kubectl port-forward.
 TUNNEL_ACCESS = ("create", "pods/portforward")
 CLIENT_MODULES = {
+    "adbc": ("pyspark.sql.connect.session", "adbc_driver_manager.dbapi", "pyarrow"),
     "connect": ("pyspark.sql.connect.session",),
     "thrift": ("pyhive.hive", "thrift_sasl", "TCLIService.ttypes"),
 }
-CLIENT_DISTRIBUTIONS = {"connect": ("pyspark-client",), "thrift": ("PyHive", "thrift")}
+CLIENT_DISTRIBUTIONS = {
+    "adbc": ("pyspark-client", "adbc-driver-manager", "pyarrow"),
+    "connect": ("pyspark-client",),
+    "thrift": ("PyHive", "thrift"),
+}
 CAVEAT = (
     "A passing check does not prove that dbt will succeed: image pulls, quotas, admission "
     "policy, scheduling, the driver service account's own permissions, network policy, and "
@@ -248,12 +253,21 @@ def _check_client_libraries(report, method):
             importlib.import_module(module)
         except Exception as error:
             failures.append(f"{module} ({_message(error)})")
+    if method == "adbc" and not failures:
+        from dbt.adapters.spark_on_k8s.adbc_cursor import check_adbc_driver
+
+        try:
+            check_adbc_driver()
+        except Exception:
+            failures.append("native Spark ADBC driver could not be loaded")
     if failures:
         report.add(
             "client_libraries",
             "fail",
-            f"{TRANSPORTS[method]} client libraries cannot be imported: {'; '.join(failures)}.",
-            "Install dbt-spark-on-k8s with its declared dependencies in this Python environment.",
+            f"{TRANSPORTS[method]} client libraries unavailable: {'; '.join(failures)}.",
+            "Install dbt-spark-on-k8s[adbc] and run dbc install spark=0.5.0 in the active environment."
+            if method == "adbc"
+            else "Install dbt-spark-on-k8s with its declared dependencies in this Python environment.",
         )
         return
     versions = []
@@ -477,6 +491,23 @@ def run_checks(
     credentials = _check_profile(report, project_dir, profiles_dir, profile, target, cli_vars or {})
     if credentials is None:
         report.skip_remaining("the profile is invalid")
+        return report
+    if credentials.gateway is not None:
+        from spark_on_k8s_dbt.gateway import GatewayConfig
+
+        try:
+            gateway = GatewayConfig.parse(credentials.method, credentials.gateway)
+            gateway.token()
+            if gateway.ca_file:
+                import ssl
+
+                ssl.create_default_context(cafile=gateway.ca_file)
+        except Exception:
+            report.add("compute", "fail", "Cannot read gateway credentials or CA file.")
+        else:
+            report.add("compute", "pass", "Gateway files validated locally. Access has not been tested.")
+        _check_client_libraries(report, credentials.method)
+        report.skip_remaining("The gateway manages Kubernetes access.")
         return report
     config = _check_compute(report, credentials)
     _check_client_libraries(report, credentials.method)

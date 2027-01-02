@@ -102,6 +102,65 @@ def test_history_config_pagination_filtering_and_disappearance(api):
     assert client.get("/runs/v1", params={"limit": 1000}).status_code == 422
 
 
+def test_uid_lookup_is_exact_and_keeps_the_last_observation_of_a_replaced_driver(api):
+    client, store, lease, _, k8s = api
+    store.snapshot("analytics", [record("one-new", phase="Succeeded")], lease)
+    params = {"namespace": "analytics", "uid": "one", "limit": 1}
+    response = client.get("/runs/v1", params=params)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    [original] = response.json()["items"]
+    assert original["uid"] == "one"
+    assert original["status"] == "Running"
+    assert original["disappeared_at"] is not None
+    assert response.json()["next_cursor"] is None
+    for changed in (
+        {"uid": "on"},
+        {"uid": "ONE"},
+        {"presence": "present"},
+        {"status": "Succeeded"},
+        {"q": "other"},
+        {"to": "1970-01-01"},
+    ):
+        result = client.get("/runs/v1", params={**params, **changed})
+        assert result.json() == {"schema_version": 1, "items": [], "next_cursor": None}
+    k8s.list_namespaced_pod.assert_not_awaited()
+
+
+def test_uid_lookup_respects_namespace_scope_and_rejects_list_cursors(api):
+    client, store, lease, *_ = api
+    uid = "a%_+" + "b" * 124
+    store.snapshot("analytics", [record(uid)], lease)
+    store.snapshot("outside", [record("hidden", "outside")], lease)
+    params = {"namespace": "analytics", "limit": 1}
+    assert client.get("/runs/v1", params={**params, "uid": uid}).json()["items"][0]["uid"] == uid
+    assert client.get("/runs/v1", params={**params, "uid": "hidden"}).json()["items"] == []
+    assert client.get("/runs/v1", params={"namespace": "outside", "uid": "hidden"}).status_code == 403
+    cursor = client.get("/runs/v1", params=params).json()["next_cursor"]
+    assert cursor
+    response = client.get("/runs/v1", params={**params, "uid": "one", "cursor": cursor})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "invalid_cursor"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"uid": "one"},
+        {"namespace": "", "uid": "one"},
+        {"namespace": ["other", "analytics"], "uid": "one"},
+        {"namespace": "analytics", "uid": ["two", "one"]},
+        {"namespace": "analytics", "uid": ""},
+        {"namespace": "analytics", "uid": "one,two"},
+        {"namespace": "analytics", "uid": " one"},
+        {"namespace": "analytics", "uid": "one\x00"},
+        {"namespace": "analytics", "uid": "a" * 129},
+    ],
+)
+def test_uid_lookup_requires_one_unambiguous_driver_identity(api, params):
+    assert api[0].get("/runs/v1", params=params).status_code == 422
+
+
 def test_search_matches_literal_substrings_of_id_or_name_in_recorded_scope(api):
     client, store, lease, _, k8s = api
     store.snapshot(

@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from kubernetes import client as k8s
+from pydantic import ValidationError
 
-from spark_on_k8s.diagnostics import _redact_credentials, collect_diagnosis
-from spark_on_k8s.utils.run import WaitDeadline
+from spark_on_k8s.diagnostics import _redact_credentials, collect_diagnosis, validate_target
+from spark_on_k8s.utils.console_models import AIRFLOW_TASK_ANNOTATION, AirflowTaskContext
+from spark_on_k8s.utils.run import WaitDeadline, valid_driver_uid
 from spark_on_k8s.utils.spark_app_status import check_observed_driver, driver_container_name
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from spark_on_k8s.diagnostics import Diagnosis
     from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 
@@ -34,6 +39,39 @@ _OUTCOMES = {
 }
 
 
+@dataclass(frozen=True, repr=False)
+class IncidentTarget:
+    """Private routing metadata for a task-owned sink or detached observer."""
+
+    task: AirflowTaskContext
+    namespace: str
+    pod_name: str
+    driver_uid: str
+
+    def __post_init__(self):
+        validate_target(self.namespace, self.pod_name)
+        if not valid_driver_uid(self.driver_uid):
+            raise ValueError("An incident target requires a recorded driver UID")
+
+    def matches_driver(self, driver: k8s.V1Pod) -> bool:
+        """Check the same pod used for inspection, including ownership across retries."""
+        metadata = driver.metadata
+        if (
+            metadata.namespace != self.namespace
+            or metadata.name != self.pod_name
+            or metadata.uid != self.driver_uid
+            or (metadata.labels or {}).get("spark-role") != "driver"
+        ):
+            return False
+        try:
+            owner = AirflowTaskContext.model_validate_json(
+                (metadata.annotations or {})[AIRFLOW_TASK_ANNOTATION]
+            )
+        except (KeyError, ValidationError):
+            return False
+        return owner.try_number <= self.task.try_number and owner.owns_same_task(self.task)
+
+
 def describe_error(error: BaseException) -> str:
     """Name a failure without its response body or headers, which can be large or sensitive."""
     status = getattr(error, "status", None)
@@ -51,6 +89,7 @@ def log_failure_postmortem(
     log_tail_lines: int,
     timeout: float = POSTMORTEM_TIMEOUT,
     expected_driver_uid: str | None = None,
+    on_diagnosis: Callable[[k8s.V1Pod, Diagnosis], None] | None = None,
 ) -> dict[str, Any] | None:
     """Log a bounded diagnosis and the driver's last log lines, before the driver is deleted.
 
@@ -71,13 +110,15 @@ def log_failure_postmortem(
             pod_name,
             _OUTCOMES.get(status, f"finished with status {status}"),
         )
-        summary = None
-        if diagnose:
-            report = _log_diagnosis(log, api, driver, namespace, deadline)
-            summary = _summary(report, status) if report is not None else None
+        report = _log_diagnosis(log, api, driver, namespace, deadline) if diagnose else None
         if log_tail_lines:
             _log_driver_tail(log, api, driver, namespace, log_tail_lines, deadline)
-    return summary
+    if report is None:
+        return None
+    # Finish all time-budgeted reads before calling the task's optional sink.
+    if on_diagnosis is not None:
+        on_diagnosis(driver, report)
+    return _summary(report, status)
 
 
 def _log_diagnosis(log, api, driver, namespace: str, deadline: WaitDeadline) -> Diagnosis | None:

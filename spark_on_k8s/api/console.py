@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from kubernetes_asyncio import client as k8s
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -18,9 +18,15 @@ from spark_on_k8s.utils.console_models import (
     ConsoleApplication,
     ConsoleApplicationsPage,
     ConsoleDiagnostics,
+    ConsoleDiagnosticsWithIncident,
     ConsoleHistory,
+    IncidentReport,
+    expected_driver_uid,
 )
 from spark_on_k8s.utils.spark_app_status import SparkAppStatus, driver_container_name, get_app_status
+
+if TYPE_CHECKING:
+    from spark_on_k8s.diagnostics import Diagnosis
 
 router = APIRouter(prefix="/webserver/api", tags=["console"])
 
@@ -211,16 +217,66 @@ async def get_application_by_pod(namespace: str, driver_pod: str) -> ConsoleAppl
     return _application_from_pod(pod, namespace)
 
 
-@router.get("/apps/{namespace}/pods/{driver_pod}/diagnostics", response_model=ConsoleDiagnostics)
+_DriverUidHeader = Annotated[list[str] | None, Header(alias="X-Spark-Driver-Uid")]
+
+
+def _diagnostic_uid(namespace: str, values: list[str] | None, *, required: bool = False) -> str | None:
+    namespace_scope().require(namespace)
+    try:
+        uid = expected_driver_uid(values)
+        if required and uid is None:
+            raise ValueError("Provide the observed X-Spark-Driver-Uid header.")
+    except ValueError as error:
+        raise HTTPException(400, detail={"code": "invalid_request", "message": str(error)}) from error
+    return uid
+
+
+@router.get(
+    "/apps/{namespace}/pods/{driver_pod}/diagnostics",
+    response_model=ConsoleDiagnosticsWithIncident | ConsoleDiagnostics,
+)
 async def diagnose_application(
     namespace: str,
     driver_pod: str,
+    response: Response,
     pod_limit: Annotated[int, Query(ge=1, le=50)] = 20,
     event_limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    driver_uid: _DriverUidHeader = None,
 ) -> ConsoleDiagnostics:
+    """Return display metadata and diagnostics. A matching UID also enables incident export."""
+    uid = _diagnostic_uid(namespace, driver_uid)
+    pod, report = await _collect(namespace, driver_pod, uid, pod_limit, event_limit)
+    response.headers["Cache-Control"] = "no-store"
+    application = _application_from_pod(pod, namespace)
+    if uid is not None:
+        return ConsoleDiagnosticsWithIncident(
+            application=application, diagnosis=report, incident=report.incident_report()
+        )
+    return ConsoleDiagnostics(application=application, diagnosis=report)
+
+
+@router.get("/apps/{namespace}/pods/{driver_pod}/incident", response_model=IncidentReport)
+async def inspect_incident(
+    namespace: str,
+    driver_pod: str,
+    response: Response,
+    driver_uid: _DriverUidHeader = None,
+    omit_time: bool = False,
+    pod_limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    event_limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> dict:
+    """Return only the redacted snapshot for the driver matching X-Spark-Driver-Uid."""
+    uid = _diagnostic_uid(namespace, driver_uid, required=True)
+    _, report = await _collect(namespace, driver_pod, uid, pod_limit, event_limit)
+    response.headers["Cache-Control"] = "no-store"
+    return report.incident_report(include_time=not omit_time)
+
+
+async def _collect(
+    namespace: str, driver_pod: str, uid: str | None, pod_limit: int, event_limit: int
+) -> tuple[k8s.V1Pod, Diagnosis]:
     from spark_on_k8s.diagnostics import collect_diagnosis_async, validate_target
 
-    namespace_scope().require(namespace)
     try:
         validate_target(namespace, driver_pod)
     except ValueError as error:
@@ -231,6 +287,12 @@ async def diagnose_application(
         if (pod.metadata.labels or {}).get("spark-role") != "driver":
             raise HTTPException(
                 404, detail={"code": "application_not_found", "message": "The Spark driver was not found."}
+            )
+        if uid is not None and (
+            pod.metadata.uid != uid or pod.metadata.name != driver_pod or pod.metadata.namespace != namespace
+        ):
+            raise HTTPException(
+                409, detail={"code": "identity_mismatch", "message": "The driver identity changed."}
             )
         report = await collect_diagnosis_async(
             client,
@@ -256,4 +318,4 @@ async def diagnose_application(
             502,
             detail={"code": "diagnostics_unavailable", "message": "Kubernetes diagnostics are unavailable."},
         ) from error
-    return ConsoleDiagnostics(application=_application_from_pod(pod, namespace), diagnosis=report)
+    return pod, report

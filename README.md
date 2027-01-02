@@ -20,6 +20,32 @@ The [release notes](https://hussein.awala.fr/spark-on-k8s/release-notes/) descri
 release and the release in preparation. Report vulnerabilities privately as described in the
 [security policy](https://github.com/hussein-awala/spark-on-k8s/blob/main/SECURITY.md).
 
+## Investigate a Spark failure before retrying
+
+Try the [recorded incidents and job review](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/agents.md#try-three-recorded-cases)
+from the current source. Give an assistant a reviewed snapshot and ask which
+container failed, what remains unknown and what to check next. Twelve experimental
+[skills](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills)
+and an optional [local MCP server](https://github.com/hussein-awala/spark-on-k8s/tree/main/integrations/mcp)
+work offline without giving the assistant cluster access.
+Choose a [specialist workflow](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/investigation-skills.md)
+for Airflow retries, Spark SQL, performance or data quality. An operator can
+also enable [live investigation](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/live-investigation.md)
+for specific saved receipts. Keep cluster credentials outside the assistant's workspace.
+
+For a real incident, an operator on the original cluster can save
+[`spark-on-k8s run inspect run.json --omit-time`](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/run-inspection.md)
+output before cleanup. Check the report before sharing. Keep the receipt private.
+
+## Try the experimental Spark gateway
+
+The optional [gateway](https://github.com/hussein-awala/spark-on-k8s/blob/main/integrations/gateway/README.md) provides one TLS endpoint
+for Spark Connect, Spark Connect JDBC and Connect-backed ADBC. It can start a
+driver on demand and lend it to one trusted run at a time. The
+[dbt client](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/dbt_gateway.md) can reserve compute without a
+kubeconfig. The service requires its own deployment and PostgreSQL. The
+standard installation and managed dbt workflow remain independent.
+
 ## Installation
 
 ### Published releases

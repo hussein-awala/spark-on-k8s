@@ -1,0 +1,7 @@
+{"snapshot":"kb-2","tenant":"A","doc":"guide","policy":"staff-v1","body":"Quick start\n\nNew instructions\n\nNext steps"}
+{"snapshot":"kb-2","tenant":"A","doc":"faq","policy":"staff-v1","body":"New instructions\r\n\u00a0\r\nCommon questions"}
+{"snapshot":"kb-2","tenant":"A","doc":"revoked","policy":null,"body":"Private material"}
+{"snapshot":"kb-2","tenant":"A","doc":"pending","policy":"staff-v1","body":"Safe introduction\n\nreview@example.invalid"}
+{"snapshot":"kb-2","tenant":"A","doc":"case","policy":"staff-v1","body":"Discuss CASE-1234"}
+{"snapshot":"kb-2","tenant":"A","doc":"policy","policy":"private-v1","body":"Quick start"}
+{"snapshot":"kb-2","tenant":"B","doc":"guide","policy":"staff-v1","body":"Quick start"}

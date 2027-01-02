@@ -42,7 +42,7 @@ explains how contributors become reviewers and area maintainers.
 | Dependencies/build/release | Lock check, applicable installed-wheel profiles, package build and affected runtime workflows |
 | Connect | `tests/test_connect.py` plus real Connect workflow for client/protocol changes |
 | Jupyter example or helper | Exact notebook kernel/Kubernetes runner in the Connect workflow, helper failure-path checks, strict docs and download parity |
-| Experimental dbt adapter | Separate locked profile, installed plugin/core wheels, lifecycle/cursor tests and both Kubernetes transport jobs |
+| Experimental dbt adapter | Separate locked profile, installed plugin/core wheels, lifecycle/cursor tests and all three Kubernetes transport jobs |
 | Starter/example runtime | Its output assertions in the advertised runtime; extend the corresponding workflow when support claims change |
 
 Do not run every expensive matrix locally for a small change. Do not omit a
@@ -255,8 +255,9 @@ at an arbitrary current kubeconfig context.
   value appears in any saved evidence. The pull Secret is referenced but unused,
   because kind nodes already hold the image; registry authentication is not covered.
 - `tests/integration/starters/check.py` verifies ETL, Iceberg and retrieval
-  output and replay in the selected Spark image. Its container-local results do not validate shared
-  storage provisioning on a target cluster.
+  output and replay in the selected Spark image. The related `check_ai.py`
+  exercises paragraph refresh, batch inference and evaluation on Spark 4.3.0.
+  Container-local checks do not validate shared storage on a target cluster.
 - `tests/integration/sso_gateway/check.sh` is an opt-in check that no workflow runs.
   It deploys `examples/sso-gateway` with a mock OIDC provider in a kind cluster named
   `sso-gateway-ci`; see the [single sign-on gateway guide](user-guide/sso-gateway.md#validation)
@@ -369,8 +370,9 @@ Use `tests/integration/dbt/run_kubernetes.py` as documented in that directory's
 README for real runtime checks. The adapter requires a released SDK, so the locked
 sync installs `spark-on-k8s` from PyPI; changes to the SDK in this checkout reach the
 adapter only after an SDK release raises that requirement. The **Experimental managed
-dbt** workflow installs the adapter wheel with that locked SDK and tests Thrift and Connect separately on Spark 4.3.0/Python 3.12,
-with fixtures and cleanup evidence. A mock test or receipt alone does not prove
+dbt** workflow installs the adapter wheel with that locked SDK and tests Thrift, Connect and ADBC separately on Spark 4.3.0/Python 3.12,
+with fixtures and cleanup evidence. For the ADBC job, [install the native driver](user-guide/dbt.md#adbc-over-spark-connect)
+in the active test environment and pass `--method adbc`. A mock test or receipt alone does not prove
 SQL execution, table persistence or resource disappearance. Keep the published
 [profile and command guide](user-guide/dbt.md) synchronized with this runner.
 

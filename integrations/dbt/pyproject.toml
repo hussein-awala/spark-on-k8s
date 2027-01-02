@@ -25,6 +25,9 @@ dependencies = [
     "pyspark-client==4.3.0",
 ]
 
+[project.optional-dependencies]
+adbc = ["adbc-driver-manager[dbapi]==1.13.0", "pyarrow>=18"]
+
 [project.urls]
 Repository = "https://github.com/hussein-awala/spark-on-k8s"
 "Bug Tracker" = "https://github.com/hussein-awala/spark-on-k8s/issues"

@@ -467,6 +467,7 @@ def test_diagnostics_reports_bounded_events_without_environment_values(console_c
         "/webserver/api/apps/analytics/pods/report-driver/diagnostics?pod_limit=1&event_limit=2"
     )
     assert response.status_code == 200
+    assert "incident" not in response.json()
     assert response.json()["application"]["app_id"] == "report-123"
     report = response.json()["diagnosis"]
     assert {f["code"] for f in report["findings"]} == {"unschedulable", "insufficient_resources"}
@@ -545,3 +546,81 @@ def test_driver_timing_and_requests_exclude_sidecars(ended):
     assert (result.driver_cpu_request, result.driver_memory_request) == ("500m", "1Gi")
     assert result.started_at == start
     assert result.finished_at == (finish if ended else None)
+
+
+@pytest.mark.parametrize("kind", ["diagnostics", "incident", "incident?omit_time=true"])
+def test_incident_is_a_single_verified_projected_snapshot(console_client, kind):
+    client, api, _ = console_client
+    driver = driver_pod(phase="Running")
+    driver.metadata.uid = "private-uid"
+    api.read_namespaced_pod.return_value = driver
+    api.list_namespaced_pod.return_value = k8s.V1PodList(items=[], metadata=k8s.V1ListMeta())
+    api.list_namespaced_event = AsyncMock(side_effect=k8s.ApiException(status=403, reason="private"))
+    response = client.get(
+        f"/webserver/api/apps/analytics/pods/report-driver/{kind}",
+        headers={"X-Spark-Driver-Uid": "private-uid"},
+    )
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    data = response.json()
+    if kind == "diagnostics":
+        assert data["application"]["driver_uid"] == "private-uid"
+        assert data["diagnosis"]["collected_at"] == data["incident"]["captured_at"]
+        data = data["incident"]
+    if "omit_time" in kind:
+        assert data.pop("captured_at") is None
+    else:
+        assert datetime.fromisoformat(data.pop("captured_at")).tzinfo == UTC
+    assert data == {
+        "schema_version": 1,
+        "operation": "run_inspect",
+        "error": None,
+        "driver_phase": "Running",
+        "output_verification": "unknown",
+        "coverage": {"pods": 1, "events": 0, "incomplete": True, "gaps": ["events_denied"]},
+        "findings": [
+            {
+                "code": "collection_incomplete",
+                "severity": "warning",
+                "pod_role": "unknown",
+                "container_class": "unknown",
+                "attempt": "unknown",
+                "count": 1,
+            }
+        ],
+        "next_checks": ["check_coverage"],
+    }
+    api.read_namespaced_pod.assert_awaited_once()
+    api.list_namespaced_pod.assert_awaited_once()
+    api.list_namespaced_event.assert_awaited_once()
+
+
+@pytest.mark.parametrize("values", [[], ["bad,uid"], ["driver", "driver"]])
+def test_incident_requires_one_uid_before_kubernetes(console_client, values):
+    client, _, acquire = console_client
+    response = client.get(
+        "/webserver/api/apps/analytics/pods/report-driver/incident",
+        headers=[("X-Spark-Driver-Uid", value) for value in values],
+    )
+    assert response.status_code == 400
+    acquire.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["diagnostics", "incident"])
+@pytest.mark.parametrize(
+    "change", [{"uid": None}, {"uid": "other"}, {"name": "other"}, {"namespace": "other"}]
+)
+def test_incident_refuses_changed_identity_before_collection(console_client, kind, change):
+    client, api, _ = console_client
+    driver = driver_pod()
+    driver.metadata.uid = "observed"
+    for field, value in change.items():
+        setattr(driver.metadata, field, value)
+    api.read_namespaced_pod.return_value = driver
+    response = client.get(
+        f"/webserver/api/apps/analytics/pods/report-driver/{kind}", headers={"X-Spark-Driver-Uid": "observed"}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "identity_mismatch"
+    api.list_namespaced_pod.assert_not_called()
+    api.list_namespaced_event.assert_not_called()

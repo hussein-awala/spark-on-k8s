@@ -63,7 +63,17 @@ def document(result, code, command):
 
 def test_run_group_registered_and_read_only():
     assert run_cli in _commands()
-    assert set(run_cli.commands) == {*COMMANDS, "link"}
+    assert set(run_cli.commands) == {
+        *COMMANDS,
+        "link",
+        "inspect",
+        "capture",
+        "review",
+        "compare",
+        "stages",
+        "reproduce",
+        "notification",
+    }
 
 
 @pytest.mark.parametrize(("command", "code"), [("status", 0), ("wait", 3)])
@@ -186,6 +196,9 @@ def test_diagnose_returns_bounded_report_with_its_completeness(receipt, monkeypa
         ("diagnose", ["--timeout", "31"]),
         ("diagnose", ["--pod-limit", "0"]),
         ("diagnose", ["--event-limit", "201"]),
+        ("inspect", ["--timeout", "31"]),
+        ("inspect", ["--pod-limit", "0"]),
+        ("inspect", ["--event-limit", "201"]),
     ],
 )
 def test_argument_errors_stay_on_stderr(receipt, api, command, args):

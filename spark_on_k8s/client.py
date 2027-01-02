@@ -22,6 +22,7 @@ from spark_on_k8s.utils.logging_mixin import LoggingMixin
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, validate_max_runtime
 from spark_on_k8s.utils.spark_app_status import (
     TRANSIENT_STATUS_READ_ATTEMPTS,
+    DriverIdentityMismatch,
     SparkAppStatus,
     driver_container_name,
     get_app_status,
@@ -65,7 +66,7 @@ def _read_run_driver(api: k8s.CoreV1Api, run: RunHandle, timeout: float) -> k8s.
         or metadata.labels.get("spark-app-id") != run.app_id
         or metadata.labels.get("spark-role") != "driver"
     ):
-        raise ValueError("The recorded driver identity does not match the current pod")
+        raise DriverIdentityMismatch("The recorded driver identity does not match the current pod")
     return pod
 
 
@@ -302,14 +303,21 @@ class SparkOnK8S(LoggingMixin):
         Uses the same limits and incomplete-report semantics as diagnose_app.
         An unverified or unavailable driver raises before evidence collection.
         """
+        _, report = self._diagnose_run(run, pod_limit=pod_limit, event_limit=event_limit, timeout=timeout)
+        return report
+
+    def _diagnose_run(
+        self, run: RunHandle, *, pod_limit: int, event_limit: int, timeout: float
+    ) -> tuple[k8s.V1Pod, Diagnosis]:
+        """Retain the verified Pod for callers deriving facts from the same observation."""
         from spark_on_k8s.diagnostics import _collect_diagnosis, _limits
 
         _validate_run(run, timeout)
         deadline = _limits(pod_limit, event_limit, timeout)
         with self.k8s_client_manager.client() as client:
-            api = k8s.CoreV1Api(client)
+            api = single_attempt_api(client)
             driver = _read_run_driver(api, run, deadline.remaining())
-            return _collect_diagnosis(
+            return driver, _collect_diagnosis(
                 api,
                 driver,
                 namespace=run.namespace,
@@ -317,6 +325,70 @@ class SparkOnK8S(LoggingMixin):
                 event_limit=event_limit,
                 deadline=deadline,
             )
+
+    def inspect_run(
+        self,
+        run: RunHandle,
+        *,
+        pod_limit: int = 20,
+        event_limit: int = 100,
+        timeout: float = 10,
+        include_time: bool = True,
+    ) -> dict[str, Any]:
+        """Inspect the original driver and summarize its phase and bounded diagnosis (experimental).
+
+        Checks the receipt identity before inspecting owned executors or events.
+        A successful read does not assert that the workload or data writes succeeded.
+        """
+        report = self.diagnose_run(run, pod_limit=pod_limit, event_limit=event_limit, timeout=timeout)
+        return report.incident_report(include_time=include_time)
+
+    def inspect_driver(
+        self,
+        *,
+        namespace: str,
+        pod_name: str,
+        expected_uid: str,
+        pod_limit: int = 20,
+        event_limit: int = 100,
+        timeout: float = 10,
+        include_time: bool = True,
+    ) -> dict[str, Any]:
+        """Observe a Spark driver from another launcher using its recorded UID (experimental).
+
+        Requires the driver role and a Spark application ID or selector. Never
+        adopts the driver, creates a receipt or grants permission to mutate it.
+        Prefer inspect_run when the original submission supplied a run handle.
+        """
+        from spark_on_k8s.diagnostics import _collect_diagnosis, _limits, validate_target
+        from spark_on_k8s.utils.run import valid_driver_uid
+
+        validate_target(namespace, pod_name)
+        _validate_seconds(timeout, "timeout")
+        if not valid_driver_uid(expected_uid):
+            raise ValueError("A valid driver UID is required")
+        deadline = _limits(pod_limit, event_limit, timeout)
+        with self.k8s_client_manager.client() as client:
+            api = single_attempt_api(client)
+            driver = api.read_namespaced_pod(namespace=namespace, name=pod_name, **deadline.request_options())
+            meta = getattr(driver, "metadata", None)
+            if (
+                not meta
+                or meta.namespace != namespace
+                or meta.name != pod_name
+                or meta.uid != expected_uid
+                or (meta.labels or {}).get("spark-role") != "driver"
+            ):
+                raise DriverIdentityMismatch("The recorded driver identity does not match the current pod")
+            report = _collect_diagnosis(
+                api,
+                driver,
+                namespace=namespace,
+                pod_limit=pod_limit,
+                event_limit=event_limit,
+                deadline=deadline,
+            )
+            return report.incident_report(include_time=include_time)
 
     def create_connect_server(self, config: ConnectServerConfig) -> ConnectServerHandle:
         """Create a private Spark Connect server; return identity before checking readiness."""

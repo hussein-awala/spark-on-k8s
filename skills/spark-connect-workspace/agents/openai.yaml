@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Connect Workspace"
+  short_description: "Preview a named synthetic check without starting Spark"
+  default_prompt: "Use $spark-connect-workspace to preview the requested synthetic check and explain its limits."

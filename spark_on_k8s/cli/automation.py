@@ -8,7 +8,20 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 import click
 
 from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
-from spark_on_k8s.utils.spark_app_status import SparkAppDeletedError, SparkAppStatus
+from spark_on_k8s.utils.spark_app_status import DriverIdentityMismatch, SparkAppDeletedError, SparkAppStatus
+
+_INCIDENT_OPERATIONS = {
+    "run_inspect",
+    "run_capture",
+    "run_review",
+    "run_reproduce",
+    "run_notification",
+    "run_compare",
+    "run_stages",
+    "analyze_spark_resources",
+    "workspace_plan",
+    "workspace_execute",
+}
 
 output_option = click.option(
     "--output", type=click.Choice(["text", "json"]), default="text", show_default=True
@@ -107,10 +120,20 @@ def execution(operation: str, namespace: str, output: str):
     except Exception as error:
         from kubernetes.client.exceptions import ApiException
 
+        from spark_on_k8s.stage_analysis import StageAnalysisError
+
         if isinstance(error, BrokenPipeError) and output != "json":
             # The reader of text output left (`| head -1`); Click then ends the command quietly.
             raise
-        if isinstance(error, ApiException):
+        if operation == "run_stages" and isinstance(error, StageAnalysisError):
+            code = {"timeout": 5, "not_found": 4}.get(error.code, 1)
+            result["error"] = {"code": error.code}
+        elif operation == "analyze_spark_resources" and isinstance(
+            error, (ValueError, OSError, RecursionError)
+        ):
+            code = 1
+            result["error"] = {"code": "invalid_input"}
+        elif isinstance(error, ApiException):
             code = 4 if error.status == 404 else 1
             result["error"] = {
                 "code": "not_found" if code == 4 else "api_error",
@@ -119,10 +142,20 @@ def execution(operation: str, namespace: str, output: str):
             }
         else:
             code = 1
-            result["error"] = {"code": "operation_error", "message": str(error)}
+            mismatch = operation in _INCIDENT_OPERATIONS and isinstance(error, DriverIdentityMismatch)
+            result["error"] = {
+                "code": "identity_mismatch" if mismatch else "operation_error",
+                "message": str(error),
+            }
     else:
         if operation in {"wait", "submit", "run_wait"} and result.get("status") is not None:
             code = outcome_code(result["status"])
+    if operation in _INCIDENT_OPERATIONS:
+        # The report can leave the cluster. Never include a receipt, namespace,
+        # exception message, or any partial result on an unsuccessful inspection.
+        result.pop("namespace", None)
+        if code:
+            result = {"schema_version": 1, "operation": operation, "error": {"code": result["error"]["code"]}}
     if output == "json":
         click.echo(json.dumps(result, ensure_ascii=False))
     elif result["error"]:

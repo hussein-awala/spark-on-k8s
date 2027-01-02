@@ -4,8 +4,10 @@ Run dbt Core commands against temporary Spark compute on an existing Kubernetes
 cluster. The wrapper creates one server when dbt first opens a connection, shares
 it across dbt worker threads and across the commands of one invocation, and
 deletes its driver, executors and private Services when the invocation ends.
-Choose **Thrift** or **Spark Connect** in the profile; you do not create the
-server yourself.
+Choose **Thrift** (the default) or **Spark Connect** in the profile. The development
+version also supports [ADBC over Spark Connect](#adbc-over-spark-connect).
+If a platform team runs the optional gateway, [reserve a driver through the gateway](dbt_gateway.md)
+without giving the dbt process Kubernetes credentials.
 
 !!! warning "Experimental, separately installed integration"
     This feature lives in `integrations/dbt` and is not part of a normal
@@ -83,6 +85,43 @@ The package accepts Python 3.11–3.13. Kubernetes execution is tested with Pyth
 3.12. The independent lockfile prevents dbt's dependencies from changing the
 normal SDK, API or Airflow environments.
 
+### ADBC over Spark Connect
+
+The development version adds `method: adbc`. The released 0.1.2 wheel predates
+this option. From a checkout, install the adapter with the extra and use the
+[Foundry driver manager](https://docs.columnar.tech/dbc/) to install the native
+Spark driver in the same environment.
+
+```bash
+uv venv --python 3.12 .venv-dbt-adbc
+source .venv-dbt-adbc/bin/activate
+uv pip install './integrations/dbt[adbc]'
+dbc install 'spark=0.5.0'
+uv pip check
+```
+
+Keep this environment active when running the wrapper. In the Connect profile
+below, change only `method` to `adbc`. Keep the Spark 4.3.0 Connect JAR, image and
+warehouse. Run [the profile check](#check-a-profile-before-running) before
+starting compute. It loads the native driver locally. The server readiness
+probe still uses the pinned PySpark client.
+
+Each dbt connection gets a fresh session. The adapter reads `spark.app.id`
+through ADBC and verifies the session through Spark Connect before applying
+runtime settings or submitting dbt SQL. It drains Arrow results even when dbt
+requests a prefix, since a later batch can report failure. Fetching all rows
+still requires client memory for the full result.
+
+Cancellation targets the connection's private session. Close explicitly requests
+session release and checks the returned session IDs. If release is unconfirmed,
+inspect the error and the invocation's cleanup receipt. The wrapper still owns
+compute deletion. An interrupted write can have committed. Verify the table
+before retrying. Use a trusted private network for both SQL and control calls.
+
+Keep the endpoint exclusive to the managed driver. The session check and native
+query use separate channels. A check cannot make rerouting a live connection
+safe. Set a job deadline in CI to bound native connection setup and stalled I/O.
+
 ### Upgrading from 0.1.1 to 0.1.2
 
 Update any SDK pin in the adapter environment to 0.14.x. Keep adapter 0.1.1
@@ -157,14 +196,14 @@ or the upstream `method: session` workaround. Connect uses a separate explicit
 remote session for each dbt connection. Thrift uses PyHive's HiveServer2 protocol,
 not a JDBC client.
 
-`compute` accepts `app_name` (default `dbt-connect` or `dbt-thrift`; set one per project or
+`compute` accepts `app_name` (default `dbt-connect`, `dbt-adbc` or `dbt-thrift`; set one per project or
 pipeline so its servers are recognizable), the explicit image, namespace, service account, resource,
 executor-allocation, package, node-selector and `max_runtime` fields of
 [`ConnectServerConfig`](spark_connect_server.md), plus the cluster-selection
 fields above, `startup_timeout`, `cleanup_timeout` and `poll_interval` (positive seconds, at
 most 3600). `max_runtime` is unset by default; see
 [receipts, failure and recovery](#receipts-failure-and-recovery).
-With `method: connect`, it also accepts the
+With `method: connect` or `method: adbc`, it also accepts the
 [image pull Secret, Secret-backed environment and toleration fields](spark_connect_server.md#private-images-credentials-and-node-placement)
 and `executor_node_selector`, for example `image_pull_secrets: [private-registry]`
 or `executor_env_from_secrets: {AWS_ACCESS_KEY_ID: "s3-credentials:access-key"}`.
@@ -196,7 +235,7 @@ Each check reports `pass`, `fail` or `skip`; a failure includes a next step:
 | --- | --- |
 | `profile` | dbt renders and selects the output (including `env_var()` and `--vars`) and the adapter accepts its credentials, through the same code dbt uses. |
 | `compute` | The adapter's `compute` validation, including the kubeconfig path and the Thrift server's managed settings. |
-| `client_libraries` | The transport client imports: the Spark Connect client, or PyHive with its Thrift SASL and HiveServer2 modules. |
+| `client_libraries` | The selected client libraries. ADBC also checks that the native Spark driver loads locally. |
 | `kubectl` | `kubectl` is on `PATH` for a local client. Skipped with `in_cluster: true`. |
 | `kubernetes_config` | The selected kubeconfig and context, or the in-cluster configuration, loads. |
 | `namespace` | The namespace exists, is not terminating, and the invoking identity can read it. |
@@ -300,8 +339,20 @@ project's `flags`) suppresses them. The receipt path is always printed.
 Statements are not automatically replayed (`query_retries` must be 0). Spark SQL
 is not transactional: failure and cancellation can leave successfully written
 tables or rows. Review dbt's normal incremental/idempotency behavior before retrying.
-Connect supports cancellation but does not accept `query_timeout` in this initial
-version; Thrift retains dbt-spark's query timeout setting. Thrift serializes
+
+In the development version, set `query_timeout: 60` on a Connect or ADBC output
+beside `threads` to request cancellation after 60 seconds per statement. Use
+positive whole seconds or omit the field to disable the timer. The timer covers
+statement execution and result collection. Connection setup and application
+startup have separate lifetimes. Thrift keeps its existing polling behavior.
+
+Expiry requests interruption of this connection's session, discards late results
+and prevents further statements on the cancelled connection. The adapter waits
+for the callback and the active client call to return. A blocked transport can
+exceed the deadline. Keep an outer CI deadline. Verify the effect of writes
+before retrying, even when Spark acknowledged the interrupt.
+
+Thrift serializes
 requests on each connection and limits acquisition of the request lock and
 individual blocking socket operations to 15 seconds. These transport limits do not cap the full SQL
 execution time: queries run asynchronously and the adapter polls for completion.
@@ -610,7 +661,7 @@ The [integration harness](../development.md#experimental-dbt-integration) runs
 installed wheels on disposable Kubernetes with a shared HDFS warehouse and an
 external metastore fixture. It first runs `spark-on-k8s-dbt check` against each
 generated profile and requires every check to pass without creating compute. It
-checks both transports, parallel dbt workers, seeds/models/data tests, fresh
+checks Thrift, Connect and ADBC, parallel dbt workers, seeds/models/data tests, fresh
 compute across invocations, one driver shared by the commands of a sequence
 (including a command after a failure with `--keep-going`, and no further command
 after an interrupt), startup and cleanup progress, catalog persistence,

@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import signal
 import socket
 import subprocess
@@ -331,6 +332,10 @@ def run_execution(api, client, args, namespace):
             assert executors and hosts
             assert hosts <= {pod.metadata.name for pod in executors}
             assert handle.run.driver_pod not in hosts, "The query must execute outside the driver pod"
+            if args.spark_version == "4.3.0":
+                # Both isolated harnesses exercise the same catalog against the installed wheel.
+                local = runpy.run_path(str(Path(__file__).with_name("run.py")))
+                save(args.artifacts / "workspace-checks.json", local["workspace_results"](first))
             first.range(3).createOrReplaceTempView("private_connect_view")
             first.conf.set("spark.sql.shuffle.partitions", "3")
             with profile.session() as second:

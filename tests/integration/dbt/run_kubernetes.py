@@ -27,6 +27,7 @@ fixture_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture_module)
 Fixture, save = fixture_module.Fixture, fixture_module.save
 REQUEST = (5, 20)
+TRANSPORTS = {"thrift": "Thrift", "connect": "Spark Connect", "adbc": "ADBC over Spark Connect"}
 
 
 def installed_package():
@@ -78,7 +79,7 @@ def assert_tunnels_absent(namespace):
 
 def write_profile(args, fixture, method, directory):
     directory.mkdir(parents=True)
-    jar = "spark-connect" if method == "connect" else "spark-hive-thriftserver"
+    jar = "spark-hive-thriftserver" if method == "thrift" else "spark-connect"
     compute = {
         "image": args.image,
         "server_jar": f"local:///opt/spark/jars/{jar}_2.13-4.3.0.jar",
@@ -138,8 +139,8 @@ class Scenario:
         write_profile(args, fixture, method, self.profiles)
         self.results, self.driver_uids = [], set()
 
-    def active_query(self, pods, destination):
-        """Require the probe's Spark SQL job and an owned executor task to be active."""
+    def query_probe(self, pods, destination, *, after_timeout=False):
+        """Observe the long query on an owned executor, or verify its failure during recovery."""
         drivers = [pod for pod in pods if (pod.metadata.labels or {}).get("spark-role") == "driver"]
         if len(drivers) != 1:
             return None
@@ -171,6 +172,13 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         except (subprocess.SubprocessError, ValueError):
             return None
         save(destination / "cancellation-probe-latest.json", evidence)
+        evidence["driver_uid"] = driver.metadata.uid
+        if after_timeout:
+            if len(evidence["queries"]) > 1:
+                raise AssertionError("Spark executed the timed-out statement more than once")
+            if evidence["queries"] and evidence["queries"][0]["status"] == "FAILED" and not evidence["jobs"]:
+                return evidence
+            return None
         hosts = {
             host
             for pod in pods
@@ -190,7 +198,6 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         if not any(job.get("numActiveTasks", 0) > 0 for job in evidence["jobs"]):
             return None
         evidence["owned_active_executors"] = active_executors
-        evidence["driver_uid"] = driver.metadata.uid
         return evidence
 
     def command(
@@ -202,6 +209,7 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         starts=None,
         expected=0,
         interrupt=False,
+        query_timeout=None,
         nodes=None,
         project=None,
     ):
@@ -215,11 +223,18 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         target = directory / "target"
         commands = [list(arguments), *map(list, then)]
         starts = len(commands) if starts is None else starts
+        profiles = self.profiles
+        if query_timeout is not None:
+            profiles = directory / "profiles"
+            profiles.mkdir()
+            doc = yaml.safe_load((self.profiles / "profiles.yml").read_text())
+            doc["spark_on_k8s_managed"]["outputs"][self.method]["query_timeout"] = query_timeout
+            (profiles / "profiles.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
         common = [
             "--project-dir",
             str(project or self.project),
             "--profiles-dir",
-            str(self.profiles),
+            str(profiles),
             "--target",
             self.method,
             "--target-path",
@@ -235,6 +250,7 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         environment = dbt_environment()
         observed = {}
         interrupted = False
+        active = failed = None
         started = time.monotonic()
         logfile = directory / "command.log"
         with logfile.open("w") as log:
@@ -242,7 +258,7 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
                 command, stdout=log, stderr=subprocess.STDOUT, env=environment, start_new_session=True
             )
             try:
-                deadline = started + args_timeout(self.args, interrupt)
+                deadline = started + args_timeout(self.args, interrupt or query_timeout is not None)
                 while process.poll() is None:
                     pods = self.fixture.api.list_namespaced_pod(
                         self.fixture.namespace, _request_timeout=REQUEST
@@ -252,7 +268,7 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
                             observed[pod.metadata.uid] = (
                                 self.fixture.api.api_client.sanitize_for_serialization(pod)
                             )
-                    if interrupt and not interrupted:
+                    if (interrupt or query_timeout is not None) and active is None:
                         content = logfile.read_text()
                         executors = [
                             pod
@@ -260,14 +276,26 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
                             if (pod.metadata.labels or {}).get("spark-role") == "executor"
                             and pod.status.phase == "Running"
                         ]
-                        active = None
-                        if executors and "cancellation_probe" in content and "START" in content:
-                            active = self.active_query(pods, directory)
-                        if active:
+                        started_probe = (
+                            "cancellation_probe" in content and "START" in content
+                            if interrupt
+                            else "QUERY_TIMEOUT_PROBE_STARTED" in content
+                        )
+                        if executors and started_probe:
+                            active = self.query_probe(pods, directory)
+                        if active and interrupt:
                             save(directory / "active-query-before-interrupt.json", active)
                             self.fixture.snapshot(directory / "before-interrupt")
                             process.send_signal(signal.SIGINT)
                             interrupted = True
+                        elif active:
+                            save(directory / "active-query-before-timeout.json", active)
+                    elif query_timeout is not None and failed is None:
+                        # The second command keeps the same server alive for independent verification.
+                        if "failed with exit 1" in logfile.read_text():
+                            failed = self.query_probe(pods, directory, after_timeout=True)
+                            if failed:
+                                save(directory / "failed-query-after-timeout.json", failed)
                     if time.monotonic() > deadline:
                         raise TimeoutError(f"Managed dbt command exceeded its deadline: {label}")
                     time.sleep(0.5)
@@ -308,7 +336,18 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         cleanup = self.fixture.assert_compute_absent()
         cleanup["task_tunnels_remaining"] = assert_tunnels_absent(self.fixture.namespace)
         save(directory / "independent-cleanup.json", cleanup)
-        transport = "Spark Connect" if self.method == "connect" else "Thrift"
+        if query_timeout is not None:
+            if not active or not failed:
+                raise AssertionError("Expected an active executor task followed by a failed Spark SQL query")
+            if (
+                active["driver_uid"] != driver_uid
+                or failed["driver_uid"] != driver_uid
+                or [q["id"] for q in active["queries"]] != [failed["queries"][0]["id"]]
+            ):
+                raise AssertionError("Expected exactly one execution of the probe on the recorded driver")
+        if receipt["method"] != self.method:
+            raise AssertionError("Receipt does not identify the selected transport")
+        transport = TRANSPORTS[self.method]
         content = logfile.read_text()
         if content.count("Running with dbt") != starts:
             raise AssertionError(f"{label}: expected {starts} of {len(commands)} dbt commands to start")
@@ -416,6 +455,10 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         if result.returncode != 0 or report["status"] != "pass" or unexpected or report["error"]:
             problem = unexpected or report["error"]
             raise AssertionError(f"Profile check exited {result.returncode}: {problem}; inspect {directory}")
+        if report["method"] != self.method or not any(
+            check["id"] == "client_libraries" for check in report["checks"]
+        ):
+            raise AssertionError("Profile check did not verify the selected transport's client libraries")
         after = self.fixture.assert_compute_absent()
         if after["fixture_pods"] != before["fixture_pods"]:
             raise AssertionError("The read-only profile check changed fixture identity")
@@ -454,6 +497,27 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         names = {entry["metadata"]["name"] for entry in catalog["nodes"].values()}
         if not {"orders", "orders_table", "orders_incremental"} <= names or catalog.get("errors"):
             raise AssertionError(f"dbt docs did not retrieve the persistent catalog: {names}")
+        if self.method in {"connect", "adbc"}:
+            seconds = 20
+            timeout = self.command(
+                "query-timeout",
+                "run-operation",
+                "probe_query_timeout",
+                query_timeout=seconds,
+                expected=1,
+                then=[["run-operation", "assert_persisted"]],
+                keep_going=True,
+            )
+            log = (timeout / "command.log").read_text()
+            if (
+                log.count("QUERY_TIMEOUT_PROBE_STARTED") != 1
+                or f"Query exceeded timeout of {seconds} seconds" not in log
+                or "The interruption request failed" in log
+                or "1/2 (dbt run-operation probe_query_timeout) failed with exit 1" not in log
+                or "2/2 (dbt run-operation assert_persisted) succeeded" not in log
+                or "PERSISTED_TABLE_VERIFIED" not in log
+            ):
+                raise AssertionError("Expected one statement timeout followed by a successful table check")
         python_failure = self.command(
             "python-model-refused",
             "run",
@@ -533,7 +597,7 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--hadoop-image", required=True)
     parser.add_argument("--artifacts", required=True, type=Path)
-    parser.add_argument("--method", choices=["both", "thrift", "connect"], default="both")
+    parser.add_argument("--method", choices=["both", "all", *TRANSPORTS], default="both")
     parser.add_argument("--command-timeout", type=int, default=600)
     args = parser.parse_args()
     if args.command_timeout <= 0:
@@ -555,7 +619,8 @@ def main():
         fixture = Fixture(connection, args)
         try:
             fixture.create()
-            for method in ["thrift", "connect"] if args.method == "both" else [args.method]:
+            methods = {"both": ("thrift", "connect"), "all": tuple(TRANSPORTS)}
+            for method in methods.get(args.method, (args.method,)):
                 Scenario(args, fixture, executable, method).run()
         except BaseException as error:
             failure = error

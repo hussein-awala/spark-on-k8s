@@ -108,7 +108,9 @@ def test_compare_rejects_unreadable_or_ambiguous_snapshot(plans, tmp_path, issue
 
 
 @pytest.mark.parametrize("option", ["--costs", "--incident"])
-def test_compare_refuses_invalid_optional_input_instead_of_ignoring_it(plans, tmp_path, option):
+@pytest.mark.parametrize("document", ['{"private": "do not disclose"}', "null"])
+def test_compare_refuses_invalid_optional_input_instead_of_ignoring_it(plans, tmp_path, option, document):
+    # JSON null in a supplied file must not become the SDK's default for an omitted option.
     path = tmp_path / "private-input.json"
-    path.write_text('{"private": "do not disclose"}')
+    path.write_text(document)
     assert_invalid(CliRunner().invoke(job_cli, ["compare", *map(str, plans), option, str(path)]))

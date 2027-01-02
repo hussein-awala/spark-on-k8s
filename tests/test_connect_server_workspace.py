@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import io
 import json
+import runpy
 import signal
 import subprocess
 import sys
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call
 
 import pytest
 from click.testing import CliRunner
@@ -239,3 +241,110 @@ def test_transport_errors_keep_timeout_classification(tmp_path, operator, cause,
     assert outcome.exit_code == (5 if timeout else 1)
     assert json.loads(outcome.stdout)["error"] == {"code": "timeout" if timeout else "operation_error"}
     assert "private" not in outcome.output
+
+
+@pytest.mark.parametrize("unsupported", ["client", "timer"])
+def test_runner_prerequisites_checked_before_creation(tmp_path, operator, monkeypatch, unsupported):
+    if unsupported == "client":
+        monkeypatch.setattr(sdk, "version", lambda _: "4.0.5")
+    else:
+        monkeypatch.delattr(signal, "setitimer")
+    outcome = execute(tmp_path / "attempt")
+    assert outcome.exit_code == 1
+    operator.create_connect_server.assert_not_called()
+
+
+def test_replaced_service_receipt_withholds_even_a_complete_manifest(tmp_path, operator):
+    directory = tmp_path / "attempt"
+
+    def replaced(*args, **kwargs):
+        path = directory / "server.json"
+        receipt = json.loads(path.read_text())
+        receipt["server"]["service_uid"] = "replacement"
+        path.write_text(json.dumps(receipt))
+        return {"status": "absent", "remaining_resources": []}
+
+    operator.wait_connect_server_deleted.side_effect = replaced
+    outcome = execute(directory)
+    assert json.loads((directory / "manifest.json").read_text())["committed"] is True
+    assert outcome.exit_code == 1
+    assert "manifest_ref" not in json.loads(outcome.stdout)
+
+
+def prepare_worker(tmp_path, monkeypatch, proposal):
+    monkeypatch.chdir(tmp_path)
+    SERVER.save_receipt(tmp_path / "server.json")
+    attempt = {"request": proposal, "manifest_ref": "approved-attempt"}
+    (tmp_path / "request.json").write_text(json.dumps(attempt))
+    task = {**attempt, "server": SERVER.to_dict()}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(task)))
+    session = MagicMock()
+    session.return_value.__enter__.return_value.conf.get.return_value = SERVER.run.app_id
+    monkeypatch.setattr(ConnectProfile, "session", session)
+    return session
+
+
+@pytest.mark.parametrize("change", ["attempt", "app"])
+def test_worker_rechecks_attempt_before_and_application_after_query(tmp_path, monkeypatch, change):
+    session = prepare_worker(tmp_path, monkeypatch, REQUEST)
+    compute = MagicMock(return_value={"source_records": 9, "duplicate_ids": 1})
+    if change == "attempt":
+        (tmp_path / "request.json").write_text(json.dumps({"request": REQUEST, "manifest_ref": "stale"}))
+        with pytest.raises(ValueError, match="Unexpected attempt"):
+            worker._run_workload(compute)
+        session.assert_not_called()
+        compute.assert_not_called()
+    else:
+        session.return_value.__enter__.return_value.conf.get.return_value = "other-application"
+        with pytest.raises(ValueError, match="Application changed"):
+            worker._run_workload(compute)
+        compute.assert_called_once()
+    assert not list(tmp_path.glob("manifest.*"))
+
+
+def test_unknown_coverage_fixture_is_rejected_before_constructing_data():
+    spark = MagicMock()
+    with pytest.raises(ValueError, match="Unknown snapshot"):
+        worker.fixture(spark, "unapproved")
+    spark.createDataFrame.assert_not_called()
+
+
+@pytest.mark.parametrize("check", ["duplicate_ids", "null_fields", "embedding_coverage"])
+@pytest.mark.parametrize("snapshot", ["last_closed", "reconciled"])
+def test_worker_fixture_and_aggregate_contract(tmp_path, monkeypatch, check, snapshot):
+    # Core CI has no Spark installation. Record the grouping and projected columns here.
+    # The Connect integration harness checks the actual values with a real Spark session.
+    proposal = {**REQUEST, "check": check, "snapshot_ref": snapshot}
+    expected = sdk._expected(proposal)
+    session = prepare_worker(tmp_path, monkeypatch, proposal)
+    spark = session.return_value.__enter__.return_value
+    frame = spark.createDataFrame.return_value
+    functions = MagicMock()
+    functions.col.return_value.__gt__.return_value = "repeated"
+    for function in (functions.count_if, functions.countDistinct, functions.count, functions.sum):
+        function.return_value.alias.side_effect = lambda name: name
+    monkeypatch.setitem(sys.modules, "pyspark.sql", SimpleNamespace(functions=functions))
+    aggregate = frame.groupBy.return_value.count.return_value.agg if check == "duplicate_ids" else frame.agg
+    aggregate.return_value.first.return_value.asDict.return_value = expected
+
+    runpy.run_path(worker.__file__, run_name="__main__")
+
+    session.assert_called_once_with(expected_app_id=SERVER.run.app_id)
+    rows, _ = spark.createDataFrame.call_args.args
+    assert len(rows) == expected["source_records"] + expected.get("links_to_remove", 0)
+    assert set(aggregate.call_args.args) == set(expected)
+    if check == "duplicate_ids":
+        frame.groupBy.assert_called_once_with("tenant", "doc")
+        functions.col.return_value.__gt__.assert_called_once_with(1)
+        functions.count_if.assert_called_once_with("repeated")
+    elif check == "null_fields":
+        assert functions.col.call_args_list == [call("tenant"), call("doc"), call("revision")]
+        assert sum(None in row for row in rows) == expected["rows_with_nulls"]
+    else:
+        functions.struct.assert_called_once_with("tenant", "policy", "model", "chunker", "digest")
+        assert functions.countDistinct.call_count == 2
+        assert [row for row in rows if row[-2] == "exclude"] == [(None,) * 6 + ("exclude", False)]
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["counts"] == expected
+    assert manifest["request"] == proposal
+    assert manifest["committed"] is True

@@ -64,3 +64,40 @@ cluster. On a workstation, start a Docker daemon before running the same steps.
 
 The example namespace grants the runner and Spark driver the standard `edit`
 role for this disposable test only. It is not a production RBAC recommendation.
+
+## Optional scheduler and triggerer qualification
+
+For the additional Airflow 3.4.1 check, dispatch **Airflow lifecycle on Kubernetes** with
+the `scheduler` input selected. The workflow runs the regular suite first. It then
+starts a fresh kind namespace and a runner with distinct scheduler, DAG processor,
+loopback execution API and triggerer processes. Use the same images and flags as the
+workflow's `run_kubernetes.py` command with `--scheduler --timeout 540` and a separate
+artifact directory to run just this case.
+
+The LocalExecutor task kills its own process with SIGKILL after the Spark operator
+has submitted a driver and before the adoption XCom write. Only Airflow can
+schedule the retry. Attempt two must adopt the original driver by task-key label.
+The test refuses a second submission, even if the driver already finished.
+The triggerer starts only after the metadata database shows attempt two deferred
+to the installed Spark trigger.
+
+The scheduler result records distinct Airflow task-instance IDs, the common run,
+the original driver UID and the two attempt numbers. The harness checks the
+scheduler's SIGKILL outcome, absence of the first attempt's XCom, trigger log
+event for the resumed attempt, and final task and DAG success. The host checks a
+single retained driver, its original task annotation and label, executor ownership
+and successful Spark log markers. See `scheduler/result.json` and
+`scheduler/cluster/` in the workflow artifacts. Cleanup deletes the disposable
+namespace. These processes share a pod and temporary SQLite metadata. Worker pod
+or node loss, external executors and metadata database failover need separate tests.
+
+To check scheduler recovery on a POSIX host without a cluster, use the installed
+SDK wheel and Airflow 3.4.1 environment from the workflow.
+
+```bash
+.venv/bin/python -I tests/integration/airflow/deployed/run_scheduler.py --process-only
+```
+
+This starts a private Airflow home, runs the same SIGKILL and retry with a timer
+trigger and removes the private home. The `scheduler-process-probe` result has no
+driver UID and cannot count as Spark or Kubernetes evidence.

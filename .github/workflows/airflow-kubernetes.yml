@@ -2,6 +2,11 @@ name: Airflow lifecycle on Kubernetes
 
 on:
   workflow_dispatch:
+    inputs:
+      scheduler:
+        description: Also exercise LocalExecutor task loss and a separate Airflow 3.4.1 triggerer
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "spark_on_k8s/**"
@@ -89,6 +94,7 @@ jobs:
           PY
           cp tests/integration/airflow/Dockerfile tests/integration/airflow/Spark.Dockerfile \
             tests/integration/airflow/run_suite.py tests/integration/airflow/spark_job.py "$build_dir/"
+          cp -R tests/integration/airflow/deployed "$build_dir/deployed"
           cp -R tests/integration/airflow/dags "$build_dir/dags"
       - uses: ./.github/actions/install-kind
       - name: Create a disposable cluster
@@ -110,6 +116,15 @@ jobs:
             --airflow-image "airflow-compat:$AIRFLOW_VERSION" --airflow-version "$AIRFLOW_VERSION" \
             --spark-image "airflow-spark:$SPARK_VERSION" --spark-version "$SPARK_VERSION" \
             --artifacts "$RUNNER_TEMP/airflow-kubernetes-results"
+      - name: Recover a killed worker through a separate scheduler and triggerer
+        if: inputs.scheduler && matrix.airflow == '3.4.1'
+        timeout-minutes: 10
+        run: |
+          .venv/bin/python -I tests/integration/airflow/run_kubernetes.py --scheduler --timeout 540 \
+            --kubeconfig "$RUNNER_TEMP/airflow-kubeconfig" \
+            --airflow-image "airflow-compat:$AIRFLOW_VERSION" --airflow-version "$AIRFLOW_VERSION" \
+            --spark-image "airflow-spark:$SPARK_VERSION" --spark-version "$SPARK_VERSION" \
+            --artifacts "$RUNNER_TEMP/airflow-kubernetes-results/scheduler"
       - name: Collect cluster evidence and remove the disposable cluster
         if: always()
         run: |

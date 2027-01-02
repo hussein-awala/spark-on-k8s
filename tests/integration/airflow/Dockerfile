@@ -22,6 +22,7 @@ RUN python -m pip install --no-cache-dir -r /tmp/requirements.txt \
     && useradd --uid 50000 --create-home airflow \
     && mkdir -p /opt/airflow/tests \
     && chown -R airflow:airflow /opt/airflow
+COPY --chown=airflow:airflow deployed/ /opt/airflow/tests/deployed/
 COPY --chown=airflow:airflow dags/ /opt/airflow/tests/dags/
 COPY --chown=airflow:airflow run_suite.py /opt/airflow/tests/run_suite.py
 USER airflow

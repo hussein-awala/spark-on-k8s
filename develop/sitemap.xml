@@ -97,6 +97,10 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/_workspace_query/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/client/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -121,7 +125,15 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/evidence/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/jobs/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/notifications/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
@@ -133,11 +145,27 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/reproduction/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/resource_plan/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/spark_operator_migration/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/stage_analysis/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/tuning/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/workspace/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
@@ -325,6 +353,10 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/cli/workspace/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/reference/spark_on_k8s/history/collector/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -417,6 +449,10 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/ai-workloads/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/airflow-upgrade/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -457,6 +493,10 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/evidence/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/examples/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -469,11 +509,19 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/investigation-skills/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/jobs/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/jupyter/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/live-investigation/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
@@ -493,7 +541,15 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/reproduction/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/resources/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/review-action/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
@@ -533,6 +589,10 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/stage-analysis/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/start-here/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -545,7 +605,15 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/tuning/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
          <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/when-to-use/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://hussein.awala.fr/spark-on-k8s/develop/user-guide/workspace-checks/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
 </urlset>

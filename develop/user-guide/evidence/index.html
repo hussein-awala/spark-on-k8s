@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="fceb46920ca6c491c94324fd930cf10ab91f913d">
+    <meta name="documentation-source" content="2559800d262c4b408c29cacac5f38c03fdd009f5">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fceb46920ca6c491c94324fd930cf10ab91f913d"><code>fceb46920ca6</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2559800d262c4b408c29cacac5f38c03fdd009f5"><code>2559800d262c</code></a>.
   
 
           </div>
@@ -6627,6 +6627,43 @@ The POSIX file starts with owner-only access and publication never replaces
 an existing name. CLI stdout reports the capture time on success. Exit 0
 includes failed drivers and incomplete coverage. A failed capture produces
 no usable new observation. Keep stderr and exceptions private.</p>
+<p>The error document contains only a code. These local problems exit 1. Fix them
+and capture again while the driver still exists. Other codes match
+<a href="../run-inspection/#errors">run inspect</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>destination_exists</code></td>
+<td>Choose a new file name.</td>
+</tr>
+<tr>
+<td><code>destination_unavailable</code></td>
+<td>Use an existing, writable directory on a filesystem with hard links.</td>
+</tr>
+<tr>
+<td><code>invalid_receipt</code></td>
+<td>Supply the original run receipt, including its driver UID.</td>
+</tr>
+<tr>
+<td><code>invalid_output_check</code></td>
+<td>Correct the assertion file. Its fields or run identity do not match.</td>
+</tr>
+<tr>
+<td><code>output_check_rejected</code></td>
+<td>The driver finish time is unknown, or the check falls outside the allowed window. Omit the option to keep the Kubernetes evidence.</td>
+</tr>
+</tbody>
+</table>
+<p>Receipt and assertion file errors, an existing destination and a missing or
+unwritable directory are found before the cluster is contacted. Publication
+happens after the cluster reads. A filesystem without hard links, a full disk
+or a file created at the destination during the capture fails at that point.</p>
 <h2 id="review-and-compare">Review and compare<a class="headerlink" href="#review-and-compare" title="Permanent link">&para;</a></h2>
 <p>These commands work offline, without a kubeconfig.</p>
 <div class="highlight"><pre><span></span><code>spark-on-k8s<span class="w"> </span>run<span class="w"> </span>review<span class="w"> </span>investigation/first.json
@@ -6730,7 +6767,7 @@ no arguments and cannot choose paths or refresh the snapshots.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 10:28:41 UTC">January 2, 2027</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 12:25:25 UTC">January 2, 2027</span>
   </span>
 
     

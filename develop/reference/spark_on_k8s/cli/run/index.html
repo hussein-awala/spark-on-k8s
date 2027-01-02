@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="fceb46920ca6c491c94324fd930cf10ab91f913d">
+    <meta name="documentation-source" content="2559800d262c4b408c29cacac5f38c03fdd009f5">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fceb46920ca6c491c94324fd930cf10ab91f913d"><code>fceb46920ca6</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2559800d262c4b408c29cacac5f38c03fdd009f5"><code>2559800d262c</code></a>.
   
 
           </div>
@@ -6914,7 +6914,9 @@
 <span class="normal">201</span>
 <span class="normal">202</span>
 <span class="normal">203</span>
-<span class="normal">204</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
 <span class="nd">@receipt_argument</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"destination"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">dir_okay</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">path_type</span><span class="o">=</span><span class="n">Path</span><span class="p">))</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span><span class="s2">"--output-check"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">_evidence_input</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Optional owner assertion for this exact run."</span><span class="p">)</span>
@@ -6924,11 +6926,13 @@
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span><span class="s2">"--event-limit"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">IntRange</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">200</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">show_default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">capture</span><span class="p">(</span><span class="n">receipt</span><span class="p">,</span> <span class="n">destination</span><span class="p">,</span> <span class="n">output_check</span><span class="p">,</span> <span class="n">timeout</span><span class="p">,</span> <span class="n">pod_limit</span><span class="p">,</span> <span class="n">event_limit</span><span class="p">,</span> <span class="n">output</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Save a private driver observation to a NEW file before cleanup (experimental)."""</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.evidence</span><span class="w"> </span><span class="kn">import</span> <span class="n">capture_run</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">spark_on_k8s.evidence</span><span class="w"> </span><span class="kn">import</span> <span class="n">_failure</span><span class="p">,</span> <span class="n">capture_run</span>
 
     <span class="k">with</span> <span class="n">execution</span><span class="p">(</span><span class="s2">"run_capture"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">output</span><span class="p">)</span> <span class="k">as</span> <span class="n">result</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">_failure</span><span class="p">(</span><span class="s2">"invalid_receipt"</span><span class="p">):</span>
+            <span class="n">run</span> <span class="o">=</span> <span class="n">read_receipt</span><span class="p">(</span><span class="n">receipt</span><span class="p">)</span>
         <span class="n">bundle</span> <span class="o">=</span> <span class="n">capture_run</span><span class="p">(</span>
-            <span class="n">read_receipt</span><span class="p">(</span><span class="n">receipt</span><span class="p">),</span>
+            <span class="n">run</span><span class="p">,</span>
             <span class="n">destination</span><span class="p">,</span>
             <span class="n">output_check</span><span class="o">=</span><span class="n">output_check</span><span class="p">,</span>
             <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span><span class="p">,</span>
@@ -6958,16 +6962,16 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">218</span>
-<span class="normal">219</span>
-<span class="normal">220</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">220</span>
 <span class="normal">221</span>
 <span class="normal">222</span>
 <span class="normal">223</span>
 <span class="normal">224</span>
 <span class="normal">225</span>
 <span class="normal">226</span>
-<span class="normal">227</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
+<span class="normal">227</span>
+<span class="normal">228</span>
+<span class="normal">229</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"before"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">_evidence_input</span><span class="p">)</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"after"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">_evidence_input</span><span class="p">)</span>
 <span class="nd">@_json_output</span>
@@ -7119,9 +7123,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">230</span>
-<span class="normal">231</span>
-<span class="normal">232</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">232</span>
 <span class="normal">233</span>
 <span class="normal">234</span>
 <span class="normal">235</span>
@@ -7133,7 +7135,9 @@
 <span class="normal">241</span>
 <span class="normal">242</span>
 <span class="normal">243</span>
-<span class="normal">244</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
+<span class="normal">244</span>
+<span class="normal">245</span>
+<span class="normal">246</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
 <span class="nd">@receipt_argument</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span>
     <span class="s2">"--api-url"</span><span class="p">,</span>
@@ -7215,9 +7219,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">262</span>
-<span class="normal">263</span>
-<span class="normal">264</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">264</span>
 <span class="normal">265</span>
 <span class="normal">266</span>
 <span class="normal">267</span>
@@ -7227,7 +7229,9 @@
 <span class="normal">271</span>
 <span class="normal">272</span>
 <span class="normal">273</span>
-<span class="normal">274</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"notification"</span><span class="p">)</span>
+<span class="normal">274</span>
+<span class="normal">275</span>
+<span class="normal">276</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"notification"</span><span class="p">)</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"evidence_file"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path_type</span><span class="o">=</span><span class="n">Path</span><span class="p">))</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span>
     <span class="s2">"--format"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">Choice</span><span class="p">([</span><span class="s2">"webhook"</span><span class="p">,</span> <span class="s2">"slack"</span><span class="p">,</span> <span class="s2">"teams"</span><span class="p">]),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"webhook"</span><span class="p">,</span> <span class="n">show_default</span><span class="o">=</span><span class="kc">True</span>
@@ -7262,9 +7266,7 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">247</span>
-<span class="normal">248</span>
-<span class="normal">249</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">249</span>
 <span class="normal">250</span>
 <span class="normal">251</span>
 <span class="normal">252</span>
@@ -7274,7 +7276,9 @@
 <span class="normal">256</span>
 <span class="normal">257</span>
 <span class="normal">258</span>
-<span class="normal">259</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"reproduce"</span><span class="p">)</span>
+<span class="normal">259</span>
+<span class="normal">260</span>
+<span class="normal">261</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"reproduce"</span><span class="p">)</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"evidence_file"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path_type</span><span class="o">=</span><span class="n">Path</span><span class="p">))</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span><span class="s2">"--job"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">click</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path_type</span><span class="o">=</span><span class="n">Path</span><span class="p">),</span> <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Trusted original SparkJob file."</span><span class="p">)</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">option</span><span class="p">(</span><span class="s2">"--profile"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Select the profile used for the recorded run."</span><span class="p">)</span>
@@ -7309,15 +7313,15 @@
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>spark_on_k8s/cli/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">207</span>
-<span class="normal">208</span>
-<span class="normal">209</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">209</span>
 <span class="normal">210</span>
 <span class="normal">211</span>
 <span class="normal">212</span>
 <span class="normal">213</span>
 <span class="normal">214</span>
-<span class="normal">215</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@run_cli</span><span class="o">.</span><span class="n">command</span><span class="p">()</span>
 <span class="nd">@click</span><span class="o">.</span><span class="n">argument</span><span class="p">(</span><span class="s2">"bundle"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">_evidence_input</span><span class="p">)</span>
 <span class="nd">@_json_output</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">review</span><span class="p">(</span><span class="n">bundle</span><span class="p">,</span> <span class="n">output</span><span class="p">):</span>
@@ -7590,7 +7594,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 11:42:41 UTC">January 2, 2027</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 12:42:38 UTC">January 2, 2027</span>
   </span>
 
     

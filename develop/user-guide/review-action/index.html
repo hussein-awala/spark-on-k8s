@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="fceb46920ca6c491c94324fd930cf10ab91f913d">
+    <meta name="documentation-source" content="2559800d262c4b408c29cacac5f38c03fdd009f5">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/fceb46920ca6c491c94324fd930cf10ab91f913d"><code>fceb46920ca6</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/2559800d262c4b408c29cacac5f38c03fdd009f5"><code>2559800d262c</code></a>.
   
 
           </div>
@@ -6666,17 +6666,20 @@ so the runner needs package index access. Planning then runs offline with a
 Java, an AI provider or a kubeconfig.</p>
 <h2 id="interpret-the-result">Interpret the result<a class="headerlink" href="#interpret-the-result" title="Permanent link">&para;</a></h2>
 <ul>
-<li><code>passed</code> means the supplied files validated and every configured budget passed.
+<li><code>passed</code> means the candidate validated and every configured budget passed.
   Omit both limits for validation and comparison alone. An unknown peak can
   then appear in a passing review.</li>
 <li><code>budget_failed</code> means at least one candidate profile exceeded a limit or
   its peak was unknown with a limit set. Both limits take positive finite
   numbers. Equality passes. For an unknown peak, check the dynamic allocation
   maximum, templates and resource overrides before assuming spare capacity.</li>
-<li><code>invalid</code> means the candidate or supplied baseline could not be reviewed.
+<li><code>invalid</code> means the candidate could not be reviewed, or the baseline path was
+  missing, unreadable or not allowed.
   Resolve unsupported settings, missing files or validation failures first.
   On <strong>trusted</strong> files, run <code>spark-on-k8s job validate --all-profiles FILE</code>
-  to see detailed errors.</li>
+  to see detailed errors. A baseline file that exists but fails validation or
+  uses unsupported templates does not block the candidate. The summary explains
+  the problem and omits the peak changes, so a pull request can repair a broken job.</li>
 </ul>
 <p>Read the fixed status from <code>steps.review.outputs.status</code>. By default, the last
 two statuses fail the step. Advisory mode preserves the status while allowing
@@ -6731,7 +6734,7 @@ see resource quantities and workflow inputs.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 10:28:41 UTC">January 2, 2027</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 12:25:25 UTC">January 2, 2027</span>
   </span>
 
     

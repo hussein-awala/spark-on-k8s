@@ -1,4 +1,4 @@
-"""Managed dbt SQL over the Foundry Spark ADBC driver and Spark Connect 4.3."""
+"""dbt SQL over the Foundry Spark ADBC driver and Spark Connect 4.3."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import re
 import sys
 from contextlib import ExitStack
 from contextvars import ContextVar
+from hashlib import sha256
 from threading import Event, Lock
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -13,11 +14,14 @@ from uuid import uuid4
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
 from dbt.adapters.spark_on_k8s.connect_cursor import bind_sql
+from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 from dbt_common.exceptions import DbtRuntimeError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
+
+    from spark_on_k8s_dbt.gateway import GatewayLease
 
     from spark_on_k8s.connect import ConnectProfile
 
@@ -67,28 +71,78 @@ def _bound_plan(sql, bindings):
     return plan.SerializeToString()
 
 
+def _spark_sql_message(error: BaseException) -> str | None:
+    """Return only a structured Spark statement error, never a native transport diagnostic."""
+    from adbc_driver_manager import Error
+    from google.protobuf.message import DecodeError
+    from google.rpc import code_pb2, error_details_pb2, status_pb2
+
+    # Foundry 0.5.0 reports even an unresolved column as ADBC IO. Distinguish
+    # SQL syntax, catalog, constraint and data errors using Spark's SQLSTATE.
+    # Session, cancellation, connection and unknown outcomes stay fail-closed.
+    if not isinstance(error, Error) or not re.fullmatch(
+        r"(?:07|0A|21|22|23|24|2B|38|39|3F|42|46|51|54|P0)[A-Z0-9]{3}", error.sqlstate or ""
+    ):
+        return None
+    try:
+        raw = dict(error.details or ()).get(b"spark.connect.grpc_status")
+        if not raw:
+            return None
+        status = status_pb2.Status.FromString(raw)
+        if status.code != code_pb2.INTERNAL:
+            return None
+        info = error_details_pb2.ErrorInfo()
+        for detail in status.details:
+            if (
+                detail.Unpack(info)
+                and info.domain == "org.apache.spark"
+                and info.metadata.get("sqlState") == error.sqlstate
+                and info.metadata.get("errorClass")
+            ):
+                return status.message or None
+    except (DecodeError, TypeError, ValueError):
+        return None
+    return None
+
+
 class AdbcConnectionWrapper(SparkConnectionWrapper):
-    """One native SQL connection and bounded control RPCs for the same private session."""
+    """One native SQL connection and bounded control RPCs for the same session."""
 
     arraysize = 1
 
     def __init__(
-        self, profile: ConnectProfile, parameters: dict[str, str] | None = None, *, expected_app_id: str
+        self,
+        profile: ConnectProfile | GatewayLease,
+        parameters: dict[str, str] | None = None,
+        *,
+        expected_app_id: str,
+        query_timeout: int | None = None,
     ):
         import grpc
         from pyspark.sql.connect import proto
         from pyspark.sql.connect.proto.base_pb2_grpc import SparkConnectServiceStub
+        from spark_on_k8s_dbt.gateway import GatewayLease
 
-        if profile.tls or profile.token_env or profile.user_id:
+        self._gateway = profile if isinstance(profile, GatewayLease) else None
+        if self._gateway is not None:
+            if self._gateway.config.ca_file is not None:
+                self._gateway.invalidate()
+                raise DbtRuntimeError(
+                    "Gateway ADBC requires native system TLS trust. Use Connect for ca_file."
+                )
+        elif profile.tls or profile.token_env or profile.user_id:
             raise DbtRuntimeError("Managed ADBC requires the private, unauthenticated Spark endpoint")
         if not isinstance(expected_app_id, str) or not re.fullmatch(
             r"[a-z0-9][a-z0-9-]{0,62}", expected_app_id
         ):
-            raise DbtRuntimeError("Managed ADBC requires a valid expected Spark application ID")
+            self._invalidate()
+            raise DbtRuntimeError("ADBC requires a valid expected Spark application ID")
         url = urlsplit(profile.endpoint)
         if not url.hostname or not url.port:
-            raise DbtRuntimeError("Managed ADBC requires a host and port")
+            self._invalidate()
+            raise DbtRuntimeError("ADBC requires a host and port")
         host = f"[{url.hostname}]" if ":" in url.hostname else url.hostname
+        self._query_timeout = query_timeout
         self._session_id = str(uuid4())
         self._user = proto.UserContext(user_id="dbt")
         self._server_id = None
@@ -105,18 +159,37 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
         try:
             from adbc_driver_manager import dbapi
 
+            if self._gateway is not None:
+                self._gateway.require_active()
+                token = self._gateway.token()
+                self._credential = sha256(token.encode()).digest()
+                options.update(
+                    {
+                        "spark.tls": "true",
+                        "spark.validate_server_certificate": "true",
+                        "spark.auth_type": "token",
+                        "password": token,
+                        "spark.connect.call_header.x-spark-reservation": self._gateway.id,
+                    }
+                )
             self._connection = dbapi.connect(driver="spark", db_kwargs=options, autocommit=True)
         except Exception:
-            raise DbtRuntimeError("Failed to open the managed ADBC connection. " + _INSTALL) from None
+            self._invalidate()
+            raise DbtRuntimeError("Failed to open the ADBC connection. " + _INSTALL) from None
         self._resources.callback(self._connection.close)
         try:
             # Read through the actual native transport. Supplying spark.opt.* at
             # connection time would apply user settings before this check.
+            self._check_gateway()
             with self._connection.cursor() as cursor:
                 cursor.execute("SET spark.app.id")
                 if cursor.fetchall() != [("spark.app.id", expected_app_id)]:
                     raise DbtRuntimeError("The ADBC endpoint is not the expected Spark application")
-            channel = grpc.insecure_channel(f"{host}:{url.port}")
+            channel = (
+                self._gateway.channel()
+                if self._gateway is not None
+                else grpc.insecure_channel(f"{host}:{url.port}")
+            )
             self._resources.callback(channel.close)
             self._stub = SparkConnectServiceStub(channel)
             # GetStatus can only find an existing session. Config.Get would
@@ -124,15 +197,34 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
             self._server_id = self._status()
             self._resources.callback(self._release)
             if parameters:
+                self._check_gateway()
                 request = proto.ConfigRequest(**self._session())
                 for key, value in parameters.items():
                     request.operation.set.pairs.add(key=key, value=str(value))
                 self._control(self._stub.Config, request, "configure")
         except BaseException as error:
+            self._invalidate()
             self.close()
             if isinstance(error, Exception) and not isinstance(error, DbtRuntimeError):
-                raise DbtRuntimeError("Could not verify or configure the managed ADBC session") from None
+                raise DbtRuntimeError("Could not verify or configure the ADBC session") from None
             raise
+
+    def _invalidate(self):
+        if self._gateway is not None:
+            self._gateway.invalidate()
+
+    def _check_gateway(self):
+        if self._gateway is None:
+            return
+        self._gateway.require_active()
+        # Foundry binds the bearer at connection creation. The control channel
+        # refreshes it per RPC, so a successful status check alone is not enough.
+        try:
+            current = sha256(self._gateway.token().encode()).digest()
+        except Exception:
+            raise DbtRuntimeError("Could not read the gateway ADBC credential") from None
+        if current != self._credential:
+            raise DbtRuntimeError("Gateway credential changed. Open a new ADBC connection.")
 
     def _session(self):
         fields = {"session_id": self._session_id, "user_context": self._user}
@@ -144,13 +236,13 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
         try:
             response = rpc(request, timeout=_RPC_TIMEOUT)
         except Exception:
-            raise DbtRuntimeError(f"Could not {action} the managed ADBC session") from None
+            raise DbtRuntimeError(f"Could not {action} the ADBC session") from None
         if (
             response.session_id != self._session_id
             or not response.server_side_session_id
             or (self._server_id is not None and response.server_side_session_id != self._server_id)
         ):
-            raise DbtRuntimeError(f"Could not {action} the managed ADBC session: identity mismatch")
+            raise DbtRuntimeError(f"Could not {action} the ADBC session: identity mismatch")
         return response.server_side_session_id
 
     def _status(self):
@@ -181,9 +273,28 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
 
     def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
         self.cursor()
-        self._status()
-        self._ensure_active()
-        self._table = self._execute(sql, bindings)
+        try:
+            with statement_timer(self._query_timeout, self.cancel):
+                self._check_gateway()
+                self._status()
+                self._ensure_active()
+                table = self._execute(sql, bindings)
+            self._ensure_active()
+            self._table = table
+        except BaseException as error:
+            if self._gateway is None:
+                raise
+            message = _spark_sql_message(error)
+            if message:
+                # dbt handles missing schemas and can continue independent
+                # models. The gateway still decides whether to retire the driver.
+                raise DbtRuntimeError(message) from None
+            self._invalidate()
+            if isinstance(error, Exception) and not isinstance(error, DbtRuntimeError):
+                raise DbtRuntimeError(
+                    "Gateway ADBC statement failed. Verify the outcome before retrying."
+                ) from None
+            raise
 
     def _execute(self, sql, bindings):
         import pyarrow as pa
@@ -196,6 +307,7 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
                 statement.set_sql_query(sql)
             else:
                 statement.set_options(**{"spark.query.logical_plan": _bound_plan(sql, bindings)})
+            self._check_gateway()
             self._ensure_active()
             stream, _ = statement.execute_query()
             with pa.RecordBatchReader.from_stream(stream) as reader:
@@ -267,7 +379,10 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
             request = proto.InterruptRequest(
                 **self._session(), interrupt_type=proto.InterruptRequest.INTERRUPT_TYPE_ALL
             )
-            self._control(self._stub.Interrupt, request, "interrupt")
+            try:
+                self._control(self._stub.Interrupt, request, "interrupt")
+            finally:
+                self._invalidate()
 
     def close(self):
         with self._control_lock:
@@ -281,7 +396,8 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
         try:
             self._resources.close()
         except Exception:
-            message = "Managed ADBC cleanup unconfirmed. Verify session release and driver cleanup."
+            self._invalidate()
+            message = "ADBC cleanup unconfirmed. Verify session release and driver cleanup."
             if primary is None:
                 raise DbtRuntimeError(message) from None
             primary.add_note(message)

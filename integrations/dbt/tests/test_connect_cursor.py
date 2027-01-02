@@ -259,3 +259,40 @@ def test_cancelled_connect_session_cannot_submit_another_statement():
     with pytest.raises(RuntimeError, match="connection was cancelled"):
         wrapper.execute("INSERT INTO t VALUES (1)")
     profile.sessions[0].sql.assert_not_called()
+
+
+@pytest.mark.parametrize("stage", ["plan", "collect"])
+def test_query_timeout_interrupts_only_the_current_session(monkeypatch, stage):
+    from dbt.adapters.spark_on_k8s import query_timeout
+    from dbt_common.exceptions import DbtRuntimeError
+
+    profile = Profile()
+    first = ConnectConnectionWrapper(profile, expected_app_id="dbt-app", query_timeout=30)
+    second = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
+    timed_out, unaffected = profile.sessions
+    timer = Mock()
+    monkeypatch.setattr(query_timeout, "Timer", timer)
+
+    def expire(*args):
+        timer.call_args.args[1]()
+        return timed_out.sql.return_value if stage == "plan" else [(42,)]
+
+    if stage == "plan":
+        timed_out.sql.side_effect = expire
+    else:
+        timed_out.sql.return_value.collect.side_effect = expire
+    with pytest.raises(DbtRuntimeError, match="Query exceeded timeout"):
+        first.execute("select 42")
+    timed_out.interruptAll.assert_called_once_with()
+    if stage == "plan":
+        timed_out.sql.return_value.collect.assert_not_called()
+    assert first.description is None
+    assert first.fetchall() == []
+    with pytest.raises(RuntimeError, match="cancelled"):
+        first.execute("select 43")
+    timed_out.sql.assert_called_once()
+    second.execute("select 1")
+    assert second.fetchone() == (1,)
+    unaffected.interruptAll.assert_not_called()
+    first.close()
+    second.close()

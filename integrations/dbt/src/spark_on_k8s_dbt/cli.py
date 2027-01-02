@@ -94,7 +94,7 @@ def _display(report):
 )
 @click.option("--output", type=click.Choice(["text", "json"]), default="text", show_default=True)
 def check(project_dir, profiles_dir, profile, target, cli_vars, timeout, output):
-    """Validate a managed profile and its cluster access without creating compute.
+    """Validate a managed profile or local gateway settings without creating compute.
 
     Exits 0 when every check passes or is skipped, 1 when any check fails and 130
     when interrupted. A passing check does not prove that a dbt invocation succeeds.
@@ -213,7 +213,7 @@ class _Sequence:
 )
 @click.argument("dbt_args", nargs=-1, type=click.UNPROCESSED, required=True)
 def run(receipt_dir, keep_going, deadline, dbt_args):
-    """Provision lazily, run dbt arguments after --, then delete owned compute.
+    """Run dbt arguments after --, then delete owned compute or release the gateway reservation.
 
     Separate several dbt commands with further -- to run them in order on one
     server: run -- seed -- build -- docs generate. The sequence stops at the

@@ -1,8 +1,9 @@
-"""Profiles for invocation-owned Spark compute, without a user-supplied endpoint."""
+"""Spark dbt profiles for private compute or an explicit gateway reservation."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import TIMEOUT_MAX
 from typing import Any, Literal
 
 from dbt.adapters.spark.connections import SparkCredentials
@@ -17,7 +18,17 @@ class SparkOnK8SCredentials(SparkCredentials):
     user: str = "dbt"
     auth: str = "NONE"
     compute: dict[str, Any] = field(default_factory=dict)
+    gateway: dict[str, Any] | None = None
     query_retries: int = 0
+
+    @classmethod
+    def __pre_deserialize__(cls, data):
+        data = super().__pre_deserialize__(data)
+        # dbt calls int() before __post_init__. Do not truncate a deadline or
+        # accept True as a one-second timeout. Preserve templated integer strings.
+        if isinstance(data.get("query_timeout"), (bool, float)):
+            raise DbtRuntimeError("query_timeout must be a whole number of seconds")
+        return data
 
     def __post_init__(self) -> None:
         if self.method not in {"thrift", "connect", "adbc"}:
@@ -26,7 +37,13 @@ class SparkOnK8SCredentials(SparkCredentials):
             )
         if not isinstance(self.schema, str) or not self.schema.strip():
             raise DbtRuntimeError("Specify a non-empty schema in the spark_on_k8s profile")
-        if not isinstance(self.compute, dict) or not self.compute:
+        if self.gateway is not None:
+            from spark_on_k8s_dbt.gateway import GatewayConfig
+
+            if self.compute != {}:
+                raise DbtRuntimeError("A gateway profile cannot also supply compute")
+            GatewayConfig.parse(self.method, self.gateway)
+        elif not isinstance(self.compute, dict) or not self.compute:
             raise DbtRuntimeError("Specify the managed server settings in the profile's compute mapping")
         if self.host != "managed" or self.port != 0:
             raise DbtRuntimeError("Do not set host or port: spark-on-k8s-dbt manages the endpoint")
@@ -65,9 +82,10 @@ class SparkOnK8SCredentials(SparkCredentials):
         if self.query_retries != 0:
             raise DbtRuntimeError("query_retries must be 0: failed statements must not replay writes")
         if self.method != "thrift" and self.query_timeout is not None:
-            raise DbtRuntimeError(
-                "query_timeout is not supported for Connect or ADBC; cancel the dbt invocation instead"
-            )
+            if type(self.query_timeout) is not int or self.query_timeout <= 0:
+                raise DbtRuntimeError("query_timeout must be a positive integer in seconds or omitted")
+            if self.query_timeout > TIMEOUT_MAX:
+                raise DbtRuntimeError("query_timeout exceeds the system timer limit")
         super().__post_init__()
 
     @property

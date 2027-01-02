@@ -66,6 +66,14 @@ Each transport uses two dbt threads and checks separate invocations of:
    active task on an owned executor. The invocation's second command must not
    start. Another persisted-table assertion follows.
 
+For Connect and ADBC, an additional invocation sets `query_timeout: 20` for a
+long, read-only SQL probe. Spark must show a running job on an owned executor
+and then a single failed execution with the same SQL execution ID. Under
+`--keep-going`, the timeout must produce the expected error and exit code 1
+while a new dbt command reads the persisted tables on the same driver. The
+usual independent cleanup checks apply. This exercises cooperative interruption
+without inferring that a timed-out write would roll back.
+
 For every invocation, the runner verifies the exit code, completed cleanup receipt,
 one observed driver despite concurrent connections and every command of a
 sequence, the number of dbt commands that started, a fresh driver UID, and actual

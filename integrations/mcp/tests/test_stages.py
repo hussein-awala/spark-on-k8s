@@ -224,3 +224,64 @@ def test_fixed_history_session_over_stdio(tmp_path):
         finally:
             server.shutdown()
             thread.join(5)
+
+
+@pytest.mark.skipif(find_spec("spark_on_k8s.stage_analysis") is None, reason="Requires the checkout SDK")
+def test_completed_read_releases_slot_before_next_call(monkeypatch):
+    from spark_on_k8s import stage_analysis
+
+    monkeypatch.setattr(stage_analysis, "analyze_stages", lambda *_, **__: report())
+    call = bind_stages(RUN, history_url=URL, stages=["3:1"])
+
+    async def verify():
+        loop = asyncio.get_running_loop()
+
+        # A fast worker may finish before the reader starts awaiting the result.
+        # Done callbacks on an already resolved Future run on the next loop turn.
+        def immediate(_executor, function, *args):
+            future = loop.create_future()
+            future.set_result(function(*args))
+            return future
+
+        monkeypatch.setattr(loop, "run_in_executor", immediate)
+        first = await call()
+        assert await call() == first
+
+    asyncio.run(verify())
+
+
+@pytest.mark.skipif(find_spec("spark_on_k8s.stage_analysis") is None, reason="Requires the checkout SDK")
+@pytest.mark.parametrize("cancel", [True, False])
+def test_late_worker_error_is_drained_without_logging(monkeypatch, cancel):
+    async def verify():
+        loop = asyncio.get_running_loop()
+        errors = []
+        loop.set_exception_handler(lambda _loop, context: errors.append(context))
+        worker = loop.create_future()
+        submitted = asyncio.Event()
+
+        def dispatch(*_args):
+            submitted.set()
+            return worker
+
+        monkeypatch.setattr(loop, "run_in_executor", dispatch)
+        call = bind_stages(RUN, history_url=URL, stages=["3:1"], timeout=0.1)
+        task = asyncio.create_task(call())
+        await asyncio.wait_for(submitted.wait(), 2)
+        if cancel:
+            task.cancel()
+        with pytest.raises(asyncio.CancelledError if cancel else TimeoutError):
+            await task
+        assert not worker.done()
+        with pytest.raises(ValueError, match="already in progress"):
+            await call()
+        worker.set_exception(ValueError("private-message"))
+        await asyncio.sleep(0)
+        assert not errors
+
+        next_result = loop.create_future()
+        next_result.set_result(StageReport.model_validate(report()))
+        worker = next_result
+        assert await call() == next_result.result()
+
+    asyncio.run(verify())

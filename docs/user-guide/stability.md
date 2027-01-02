@@ -101,6 +101,8 @@ release that knows it.
 | [AI workload templates](ai-workloads.md) | Internal | Try the local Spark templates for embedding preparation, inference and dataset splitting. |
 | [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter with operator-selected [live inspection](live-investigation.md). Tool names, accepted inputs and projections may change. |
 | `dbt-spark-on-k8s` adapter: profile fields, commands and Python modules | Experimental | Separate distribution with its own versions from 0.1.0; any release may change it; [managed dbt](dbt.md) |
+| [Spark gateway](dbt_gateway.md) TLS endpoint, reservations, management API, console and separate chart values | Experimental | Qualify the adapter, service and operator-built image together. The main API image and Helm chart version do not cover the gateway. |
+| Spark gateway PostgreSQL tables and controller records | Internal | Use the management API. Drain and verify a migration before switching service revisions. |
 | Examples, starters and test fixtures | Internal | Copy and adapt them; their assertions describe what was tested |
 
 ## Versioning

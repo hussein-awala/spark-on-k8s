@@ -150,28 +150,57 @@ requirement. Publish the SDK first when the adapter needs a new SDK version.
 
 1. In a signed PR, set the adapter version in `pyproject.toml` and under `src/`
    in `dbt/adapters/spark_on_k8s/__version__.py`, `spark_on_k8s_dbt/__init__.py`
-   and `dbt/include/spark_on_k8s/dbt_project.yml`. Require the released SDK,
+   and `dbt/include/spark_on_k8s/dbt_project.yml`. For prereleases, use
+   `0.2.0rc1` in Python metadata and `0.2.0-rc1` in the dbt project (SemVer).
+   Require the released SDK,
    for example `spark-on-k8s[connect]>=0.14.0,<0.15`. Regenerate
    `integrations/dbt/uv.lock` with the PyPI dependency. Keep the Kubernetes jobs
    on that lockfile. Update the adapter README and the dbt installation guide.
-2. Make sure `dbt-kubernetes.yml` passed both transport jobs on the merged commit;
-   dispatch it manually on `main` when the push did not run it.
+2. Verify that both `dbt-kubernetes.yml` (Thrift, Connect and ADBC on Spark 4.3)
+   and `gateway.yml` (installed service, PostgreSQL, chart and kind) passed on
+   the merged commit. Dispatch a missing workflow on the candidate ref.
 3. Dispatch `dbt-release` on that commit with the version and `publish` unchecked.
-   It checks that the three version declarations agree and that the SDK requirement
-   names a release, requires the exact-commit `dbt-kubernetes.yml` run through
-   `release_eligibility.py --workflow`, builds with `--no-sources`, installs the
-   wheel with published dependencies, runs `uv pip check` and the adapter tests.
+   It checks all four version declarations and the published SDK requirement.
+   Both workflows must qualify through `release_eligibility.py --workflow`.
+   A missing runtime job, a skipped job or a PR-only run fails qualification.
+   It builds with `--no-sources`, tests the installed wheel and rehearses
+   [upgrade and rollback](#integration-wheel-qualification). Review the
+   `dbt-release-eligibility` artifact and confirm the candidate SHA before upload.
 4. Dispatch it again with `publish` checked. The upload uses PyPI trusted publishing
    from the `pypi-dbt` environment. Before the first upload, register a pending
    trusted publisher on PyPI for project `dbt-spark-on-k8s`, this repository,
    workflow `dbt-release.yml` and environment `pypi-dbt`.
 
-Adapter versions are plain `X.Y.Z` releases starting at `0.1.0`, so `pip install dbt-spark-on-k8s`
-finds them without `--pre`. The adapter stays Experimental: any release, including a minor or
+Use plain `X.Y.Z` for final releases. The source candidate `0.2.0rc1` is an
+unpublished prerelease. A final version needs a separate change and fresh
+qualification. The adapter stays Experimental: any release, including a minor or
 patch one, may change its profile fields, commands or modules, as its release notes record.
 Record the published adapter version, its SDK requirement and the source commit in
 the release record. A normal root release does not establish compatibility for a
 separately rebuilt adapter.
+
+### Integration wheel qualification
+
+The gateway and MCP are independent source builds. Neither ships in the SDK
+or adapter release. Keep the following evidence with the candidate commit.
+
+| Workflow | Environment | Evidence |
+| --- | --- | --- |
+| `dbt-release.yml` | Fresh adapter wheel with SDK 0.14.0, plus an independent 0.1.2 → candidate with ADBC → 0.1.2 environment | Installed tests, dependency checks, wheel hash and SQL methods at each step. The rollback must remove the gateway client. |
+| `gateway.yml` | Separate gateway and dbt wheels with their locked published SDK and Spark 4.3.0 | Wheel and registry SQL hashes, digest-pinned Spark image, PostgreSQL tests, chart rendering and kind execution. |
+| `agent-tools.yml` | Standalone MCP, then the same MCP wheel with SDK 0.14.0 and in a fresh environment with the checkout SDK wheel | Offline behavior without cluster dependencies, installed tests on each SDK, wheel hashes and explicit detection of the live inspection API. |
+
+`scripts/check_integration_wheel.py` compares the installed files to the staged
+wheel and prints a JSON record. Run it with the environment's `python -I` and
+`uv pip check` as shown in the workflows. The checkout SDK's development version
+can lag published releases. Do not force it into the gateway or dbt lockfiles.
+
+Package rollback tests cover client installation only. Before deploying a
+gateway change, record the operator-built gateway image digest, chart values
+revision and schema hash. Drain active reservations, back up PostgreSQL, test
+migration on a disposable copy and verify previous-version compatibility before
+rolling a service back. Preserve lease and operation records across upgrades.
+Reconcile uncertain writes independently before resuming the workload.
 
 ## Current safeguards
 

@@ -703,11 +703,14 @@ def test_release_version_and_package_description_are_publishable():
     import spark_on_k8s_dbt
     import yaml
     from dbt.adapters.spark_on_k8s.__version__ import version
+    from dbt_common.semver import VersionSpecifier
 
     # dbt reports __version__.version; the CLI package and wheel metadata must agree.
     assert version == spark_on_k8s_dbt.__version__ == distribution_version("dbt-spark-on-k8s")
     project = yaml.safe_load((Path(Plugin.include_path) / "dbt_project.yml").read_text())
-    assert project["version"] == version
+    assert project["version"] == VersionSpecifier.from_version_string(version).to_version_string(
+        skip_matcher=True
+    )
     # The README is the PyPI description, where repository-relative links do not resolve.
     readme = (Path(__file__).parents[1] / "README.md").read_text()
     links = re.findall(r"\]\(([^)]+)\)", readme)

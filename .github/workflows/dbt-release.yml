@@ -39,14 +39,15 @@ jobs:
         env:
           DBT_VERSION: ${{ inputs.version }}
         run: python3 scripts/dbt_release.py --version "$DBT_VERSION"
-      - name: Require both dbt Kubernetes transports for this exact commit
+      - name: Require all managed transports and the paired gateway on this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
           DBT_VERSION: ${{ inputs.version }}
         run: |
           python3 scripts/release_eligibility.py \
             --repository "$GITHUB_REPOSITORY" --commit "$(git rev-parse HEAD)" \
-            --version "$DBT_VERSION" --workflow dbt-kubernetes.yml --timeout-seconds 1800 \
+            --version "$DBT_VERSION" --workflow dbt-kubernetes.yml --workflow gateway.yml \
+            --timeout-seconds 1800 \
             --output "$RUNNER_TEMP/dbt-eligibility/eligibility.json"
       - name: Build distributions without the checkout SDK source
         run: |
@@ -57,9 +58,28 @@ jobs:
           unset CONDA_DEFAULT_ENV CONDA_PREFIX VIRTUAL_ENV
           uv python install 3.12
           uv venv --python "$(uv python find --managed-python 3.12)" "$RUNNER_TEMP/verify"
-          uv pip install --python "$RUNNER_TEMP/verify/bin/python" dist/*.whl "pytest>=9.2.0,<10"
+          uv pip install --python "$RUNNER_TEMP/verify/bin/python" dist/*.whl "pytest>=9.2.0,<10" "spark-on-k8s==0.14.0"
           uv pip check --python "$RUNNER_TEMP/verify/bin/python"
-          "$RUNNER_TEMP/verify/bin/python" -I -m pytest -p no:cacheprovider integrations/dbt/tests
+          "$RUNNER_TEMP/verify/bin/python" -I scripts/check_integration_wheel.py dbt --wheel dist/*.whl \
+            > "$RUNNER_TEMP/dbt-eligibility/wheel.json"
+          "$RUNNER_TEMP/verify/bin/python" -I tests/run_installed_tests.py -p no:cacheprovider integrations/dbt/tests
+      - name: Rehearse adapter upgrade and rollback against the published SDK
+        run: |
+          uv venv --python "$(uv python find --managed-python 3.12)" "$RUNNER_TEMP/upgrade"
+          python="$RUNNER_TEMP/upgrade/bin/python"
+          for phase in baseline upgrade rollback; do
+            package="dbt-spark-on-k8s==0.1.2"
+            args=()
+            if [[ "$phase" == upgrade ]]; then
+              wheels=(dist/*.whl)
+              package="${wheels[0]}[adbc]"
+              args=(--wheel "${wheels[0]}")
+            fi
+            uv pip install --python "$python" --only-binary dbt-spark-on-k8s "$package" "spark-on-k8s==0.14.0"
+            uv pip check --python "$python"
+            "$python" -I scripts/check_integration_wheel.py dbt "${args[@]}" \
+              > "$RUNNER_TEMP/dbt-eligibility/$phase.json"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dbt-release-dists

@@ -33,6 +33,15 @@ For a real incident, an operator on the original cluster can save
 [`spark-on-k8s run inspect run.json --omit-time`](https://github.com/hussein-awala/spark-on-k8s/blob/main/docs/user-guide/run-inspection.md)
 output before cleanup. Check the report before sharing. Keep the receipt private.
 
+## Try the experimental Spark gateway
+
+The optional [gateway](integrations/gateway/README.md) provides one TLS endpoint
+for Spark Connect, Spark Connect JDBC and Connect-backed ADBC. It can start a
+driver on demand and lend it to one trusted run at a time. The
+[dbt client](docs/user-guide/dbt_gateway.md) can reserve compute without a
+kubeconfig. The service requires its own deployment and PostgreSQL. The
+standard installation and managed dbt workflow remain independent.
+
 ## Installation
 
 ### Published releases

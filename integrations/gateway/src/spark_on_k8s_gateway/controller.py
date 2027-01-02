@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import grpc
 from kubernetes import client as k8s
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
 from spark_on_k8s.connect import ConnectProfile
@@ -15,7 +16,6 @@ from spark_on_k8s.connect_server import (
     ConnectServerConfig,
     ConnectServerCreateError,
     ConnectServerHandle,
-    ConnectServerTimeout,
 )
 from spark_on_k8s.k8s.sync_client import KubernetesClientManager
 from spark_on_k8s.utils.run import WaitDeadline
@@ -184,7 +184,8 @@ class KubernetesBackend:
                 persist({"namespace_uid": uid, "server": error.handle.to_dict()})
             raise
         persist({"namespace_uid": uid, "server": handle.to_dict()})
-        # The SDK probes Spark with a real query and checks app ID and all resource UIDs.
+        # A running Pod can precede the gRPC listener by many seconds. Retry only
+        # the transport handshake, which cannot open a Spark session.
         while True:
             status = client.connect_server_status(handle, **_budget(deadline))
             if status["status"] in {"terminated", "missing", "deleting"}:
@@ -194,14 +195,17 @@ class KubernetesBackend:
                 continue
             endpoint = self.resolve(handle)
             profile = ConnectProfile(endpoint=f"sc://{endpoint}", tls=False, allow_insecure=True)
-            try:
-                client.wait_connect_server_ready(
-                    handle, profile=profile, timeout=min(20, deadline.remaining())
-                )
-                break
-            except ConnectServerTimeout:
-                # A local test tunnel may have exited before the driver started listening.
-                deadline.remaining()
+            with grpc.insecure_channel(endpoint, options=(("grpc.enable_http_proxy", 0),)) as channel:
+                ready = grpc.channel_ready_future(channel)
+                try:
+                    ready.result(**_budget(deadline))
+                except grpc.FutureTimeoutError:
+                    ready.cancel()
+                    continue
+            break
+        # A killed query probe can leave a session open. Give one child the full
+        # remaining budget to run its query, check the app ID and release its session.
+        profile.probe(timeout=deadline.remaining(), expected_app_id=handle.run.app_id)
         self._check(client, handle, uid, deadline, policy.lease_seconds)
         return endpoint, handle.run.app_id
 

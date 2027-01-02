@@ -22,3 +22,10 @@ Two further session types run separately.
 
 Keep the process and its input files private to one trusted operator. Review the
 categories, counts and times the host may forward to its model provider.
+
+## Separate execution service
+
+[Run an approved verification job](agent.md) with the opt-in
+`spark-on-k8s-agent` executable and the gateway scheduler. This service can
+create work. Keep it separate from the read-only server and bind it to one
+operator-approved incident and immutable template revision.

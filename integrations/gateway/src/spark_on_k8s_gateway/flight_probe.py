@@ -9,6 +9,7 @@ import sys
 
 def check(host, port, name, trust, *, leaf=False):
     context = ssl.create_default_context(cafile=trust)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     if leaf:
         # The listener presents the mounted certificate, which need not be a CA.
         context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN

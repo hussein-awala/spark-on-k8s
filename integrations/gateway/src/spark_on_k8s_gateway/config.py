@@ -12,7 +12,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
-from spark_on_k8s_gateway.contracts import GatewayError, Policy, Principal
+from spark_on_k8s_gateway.contracts import GatewayError, Isolation, Policy, Principal
 from spark_on_k8s_gateway.controller import server_config
 
 _Name = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")]
@@ -30,6 +30,8 @@ class _Profile(_Config):
     lease_seconds: int = Field(ge=15, le=3600)
     startup_seconds: int = Field(ge=1, le=3600)
     compute: dict
+    isolation: Isolation = "exclusive"
+    min_remaining_seconds: int = Field(default=0, ge=0, le=2**31 - 1)
 
 
 class Settings(_Config):
@@ -43,9 +45,11 @@ class Settings(_Config):
         result = {}
         for name, profile in self.profiles.items():
             config = server_config(profile.compute)
-            if config.max_runtime <= profile.startup_seconds + profile.lease_seconds + profile.idle_seconds:
-                raise ValueError("Driver lifetime must exceed startup, lease and idle windows")
-            result[name] = Policy(name=name, **profile.model_dump())
+            policy = Policy(name=name, **profile.model_dump())
+            idle = 0 if policy.isolation in ("session", "dedicated") else policy.idle_seconds
+            if config.max_runtime <= policy.startup_seconds + policy.grant_floor + idle:
+                raise ValueError("Driver lifetime must exceed startup, minimum grant and idle windows")
+            result[name] = policy
         return result
 
 
@@ -55,6 +59,7 @@ class _Identity(_Config):
     expires_at: AwareDatetime
     operator: bool = False
     profile: _Name | None = None
+    team: _Name | None = None
 
 
 class _Directory(_Config):
@@ -109,11 +114,15 @@ class Identities:
             ):
                 raise ValueError("Invalid credential")
             if record.operator:
-                if record.profile is not None:
+                if record.profile is not None or record.team is not None:
                     raise ValueError("Operators cannot have a compute profile")
             elif record.profile not in self.profiles:
                 raise ValueError("Unknown compute profile")
-            principal = Principal(record.name, record.profile or "", record.operator)
+            elif (getattr(self.profiles[record.profile], "isolation", "exclusive") == "team") != bool(
+                record.team
+            ):
+                raise ValueError("A team grant is required exactly for team profiles")
+            principal = Principal(record.name, record.profile or "", record.operator, team=record.team)
             if grants.setdefault(record.name, principal) != principal:
                 raise ValueError("A principal may have only one grant")
             tokens.add(token)

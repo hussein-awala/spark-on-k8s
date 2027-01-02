@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
+
+Isolation = Literal["exclusive", "session", "dedicated", "user", "team"]
 
 
 class GatewayError(Exception):
@@ -20,6 +23,7 @@ class Principal:
     operator: bool = False
     # Monotonic expiry of this specific credential, independent of grant equality.
     valid_until: float = field(default=float("inf"), repr=False, compare=False)
+    team: str | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,12 @@ class Policy:
     lease_seconds: int
     startup_seconds: int
     compute: dict = field(repr=False)
+    isolation: Isolation = "exclusive"
+    min_remaining_seconds: int = 0
+
+    @property
+    def grant_floor(self) -> int:
+        return max(self.lease_seconds, self.min_remaining_seconds)
 
 
 @dataclass(frozen=True)

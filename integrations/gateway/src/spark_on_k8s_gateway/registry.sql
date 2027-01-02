@@ -1,4 +1,5 @@
--- One active lease per generation. Only a new driver gets a new identity.
+-- One generation per driver. lease_id identifies the initial or a remaining
+-- live member. The complete membership is indexed on gateway_leases below.
 -- Rows survive process restarts. Terminal lease and session keys are replay
 -- fences and must not be discarded while their namespace is accepted.
 CREATE TABLE IF NOT EXISTS gateway_drivers (
@@ -26,6 +27,12 @@ ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS namespace_uid text;
 ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS delete_attempts integer NOT NULL DEFAULT 0;
 ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS reconciled_by text;
 ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS reconciled_at timestamptz;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS isolation text NOT NULL DEFAULT 'exclusive'
+    CHECK (isolation IN ('exclusive','dedicated','session','user','team'));
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS team text;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS runtime_until timestamptz;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS grant_floor integer NOT NULL DEFAULT 0;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS slot_limit integer;
 CREATE INDEX IF NOT EXISTS gateway_capacity ON gateway_drivers (profile, principal, revision, state)
     WHERE state <> 'gone';
 CREATE INDEX IF NOT EXISTS gateway_driver_order ON gateway_drivers (updated_at DESC);
@@ -46,8 +53,17 @@ CREATE TABLE IF NOT EXISTS gateway_leases (
     expires_at timestamptz NOT NULL,
     UNIQUE (principal, request_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS gateway_exclusive_run ON gateway_leases (driver_id)
+-- Admission serializes on the profile and driver row. Only user/team
+-- generations may grant another lease, and only after cold startup.
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS shared_driver boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS gateway_one_private_run ON gateway_leases (driver_id)
+    WHERE state IN ('starting','ready') AND NOT shared_driver;
+CREATE UNIQUE INDEX IF NOT EXISTS gateway_one_start ON gateway_leases (driver_id)
+    WHERE state = 'starting';
+CREATE INDEX IF NOT EXISTS gateway_live_members ON gateway_leases (driver_id)
     WHERE state IN ('starting','ready');
+DROP INDEX IF EXISTS gateway_exclusive_run;
+CREATE INDEX IF NOT EXISTS gateway_lease_driver ON gateway_leases(driver_id);
 CREATE INDEX IF NOT EXISTS gateway_lease_expiry ON gateway_leases (expires_at)
     WHERE state IN ('starting','ready');
 CREATE INDEX IF NOT EXISTS gateway_lease_order ON gateway_leases (created_at DESC);

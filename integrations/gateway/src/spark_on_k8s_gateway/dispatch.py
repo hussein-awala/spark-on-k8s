@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import signal
+import time
 from datetime import UTC, timedelta
 from importlib.resources import files
 from threading import Event
@@ -25,6 +26,8 @@ from spark_on_k8s_gateway.controller import _Manager
 
 _Name = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")]
 _LOG = logging.getLogger(__name__)
+_DISPATCH_SECONDS = 90
+_OBSERVE_SECONDS = 60
 
 
 class Template(BaseModel):
@@ -283,9 +286,10 @@ class Scheduler:
             ).fetchone()["n"]
         ):
             raise GatewayError("invalid", "Invalid dependency.")
+        # A dispatch still checking its grant may have to return to the queue.
         count = db.execute(
             """SELECT count(*) total,count(*) FILTER (WHERE principal=%s) owned
-               FROM scheduler_jobs WHERE state='queued'""",
+               FROM scheduler_jobs WHERE state IN ('queued','dispatching')""",
             (user.name,),
         ).fetchone()
         if count["total"] >= cfg.max_queued or count["owned"] >= cfg.max_queued_per_principal:
@@ -385,6 +389,7 @@ class Scheduler:
                    LEFT JOIN owners o ON o.principal=q.principal
                    LEFT JOIN scheduler_turns t ON t.principal=q.principal
                    WHERE q.state='queued' AND q.run_at<=statement_timestamp()
+                     AND (q.due IS NULL OR q.due<=statement_timestamp())
                      AND used.n<%s AND coalesce(o.n,0)<%s
                      AND used.cpu+q.cpu_millis<=%s AND used.mem+q.memory_mib<=%s
                      AND NOT EXISTS (SELECT 1 FROM scheduler_jobs dep
@@ -409,14 +414,18 @@ class Scheduler:
                     (row["id"],),
                 )
                 return None
+            # Measure from before the query, so network and SDK time consume
+            # this claim's local retry budget. PostgreSQL still fences each write.
+            deadline = time.monotonic() + _DISPATCH_SECONDS
             claimed = db.execute(
                 """UPDATE scheduler_jobs SET state='dispatching',started_at=clock_timestamp(),
-                    claim=%s,due=clock_timestamp()+interval '90 seconds'
+                    claim=%s,due=clock_timestamp()+%s*interval '1 second'
                     WHERE id=%s AND state='queued' AND (expires_at IS NULL OR expires_at>clock_timestamp())
                     RETURNING *""",
-                (str(uuid4()), row["id"]),
+                (str(uuid4()), _DISPATCH_SECONDS, row["id"]),
             ).fetchone()
             if claimed:
+                claimed["_deadline"] = deadline
                 db.execute(
                     """INSERT INTO scheduler_turns VALUES (%s,clock_timestamp())
                        ON CONFLICT (principal) DO UPDATE SET last_turn=excluded.last_turn""",
@@ -424,18 +433,34 @@ class Scheduler:
                 )
             return claimed
 
+    def defer_grant_check(self, row):
+        """Only for a failed authority read before any SDK submission."""
+        with self.store._db(row["_deadline"]) as db:
+            db.execute(
+                """UPDATE scheduler_jobs SET
+                     state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
+                     started_at=NULL,ended_at=CASE WHEN cancel_requested THEN clock_timestamp() END,
+                     claim=NULL,due=clock_timestamp()+interval '3 seconds'
+                   WHERE id=%s AND claim=%s AND state='dispatching' AND due>clock_timestamp()""",
+                (row["id"], row["claim"]),
+            )
+
     def observer(self):
         with self.store._db() as db:
-            return db.execute(
-                """UPDATE scheduler_jobs SET claim=%s,due=clock_timestamp()+interval '60 seconds'
+            deadline = time.monotonic() + _OBSERVE_SECONDS
+            row = db.execute(
+                """UPDATE scheduler_jobs SET claim=%s,due=clock_timestamp()+%s*interval '1 second'
                    WHERE id=(SELECT id FROM scheduler_jobs WHERE state IN ('running','cancelling')
                              AND due<=clock_timestamp() ORDER BY due LIMIT 1 FOR UPDATE SKIP LOCKED)
                    RETURNING *""",
-                (str(uuid4()),),
+                (str(uuid4()), _OBSERVE_SECONDS),
             ).fetchone()
+            if row:
+                row["_deadline"] = deadline
+            return row
 
     def record(self, row, state, *, receipt=None, deleted=False):
-        with self.store._db() as db:
+        with self.store._db(min(row["_deadline"], time.monotonic() + 5)) as db:
             db.execute(
                 """UPDATE scheduler_jobs SET
                    state=CASE WHEN cancel_requested AND %s='running' THEN 'cancelling' ELSE %s END,
@@ -443,7 +468,8 @@ class Scheduler:
                    delete_confirmed=delete_confirmed OR %s,
                    ended_at=CASE WHEN %s NOT IN ('running','cancelling') THEN clock_timestamp() END,
                    due=clock_timestamp()+interval '3 seconds'
-                   WHERE id=%s AND claim=%s AND state IN ('dispatching','running','cancelling')""",
+                   WHERE id=%s AND claim=%s AND due>clock_timestamp()
+                     AND state IN ('dispatching','running','cancelling')""",
                 (state, state, Jsonb(receipt) if receipt else None, deleted, state, row["id"], row["claim"]),
             )
 
@@ -482,12 +508,31 @@ class Worker:
                 return True
         return False
 
+    def _persist(self, row, state, **evidence):
+        # The same immutable receipt or deletion acknowledgement may be
+        # retried. A committed update clears the claim, so replay is a no-op.
+        delay = 0.1
+        while time.monotonic() < row["_deadline"]:
+            try:
+                self.queue.record(row, state, **evidence)
+                return
+            except GatewayError as error:
+                if error.code != "unavailable":
+                    raise
+                remaining = row["_deadline"] - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(delay, remaining))
+                delay = min(2, delay * 2)
+        raise GatewayError("unavailable", "Scheduler claim expired during persistence.")
+
     def _submit(self, row):
         if self.grant_active is not None:
             try:
                 allowed = self.grant_active(row["principal"], row["profile"])
             except Exception:
-                allowed = False
+                self.queue.defer_grant_check(row)
+                return
             if not allowed:
                 self.queue.record(row, "blocked")
                 return
@@ -509,7 +554,7 @@ class Worker:
                    AND due>clock_timestamp()""",
                 (row["id"], row["claim"]),
             ).fetchone()
-        if not check:
+        if not check or time.monotonic() >= row["_deadline"]:
             return
         if check["cancel_requested"] or check["expired"]:
             self.queue.record(row, "cancelled" if check["cancel_requested"] else "blocked")
@@ -522,10 +567,12 @@ class Worker:
             partial = client.last_submitted_run
             if not partial and isinstance(error, ApiException) and error.status in (401, 403, 422):
                 self.queue.record(row, "failed")
+            elif partial:
+                self._persist(row, "unknown", receipt=partial.to_dict())
             else:
-                self.queue.record(row, "unknown", receipt=partial.to_dict() if partial else None)
+                self.queue.record(row, "unknown")
             return
-        self.queue.record(row, "running", receipt=run.to_dict())
+        self._persist(row, "running", receipt=run.to_dict())
 
     def _poll(self, row):
         run = RunHandle(**row["receipt"])
@@ -533,10 +580,10 @@ class Worker:
         try:
             phase = client.run_status(run)
             if phase in ("Succeeded", "Failed"):
-                state = phase.lower()
+                state = "cancelled" if row["delete_confirmed"] else phase.lower()
             elif row["cancel_requested"] and not row["delete_confirmed"]:
                 client.cancel_run(run, timeout=10)
-                self.queue.record(row, "cancelling", deleted=True)
+                self._persist(row, "cancelling", deleted=True)
                 return
             else:
                 state = "running"

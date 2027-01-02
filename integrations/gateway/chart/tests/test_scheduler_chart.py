@@ -54,6 +54,7 @@ def test_scheduler_service_account_and_migrations():
 
     worker = pods["scheduler"]["spec"]
     assert worker["serviceAccountName"] == "gw-analytics-scheduler"
+    assert worker["terminationGracePeriodSeconds"] >= 90
     assert worker["automountServiceAccountToken"]
     assert worker["initContainers"][0]["args"][0] == "check"
     for role in ("scheduler", "serve"):

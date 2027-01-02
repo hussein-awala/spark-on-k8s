@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, Mock
 from uuid import uuid4
@@ -10,9 +11,11 @@ import pytest
 from fastapi.testclient import TestClient
 from kubernetes import client as k8s
 from spark_on_k8s.client import SparkOnK8S
+from spark_on_k8s.utils.run import RunHandle
+from spark_on_k8s_gateway import dispatch
 from spark_on_k8s_gateway.api import make_app
 from spark_on_k8s_gateway.contracts import GatewayError, Principal
-from spark_on_k8s_gateway.dispatch import Intent, Scheduler, SchedulerConfig, Worker
+from spark_on_k8s_gateway.dispatch import Intent, Scheduler, SchedulerConfig, Series, Worker
 from spark_on_k8s_gateway.store import Store
 from test_store import POLICY, USER, dsn as dsn, race, store as store, uid
 
@@ -320,3 +323,158 @@ def test_operator_attestation_and_rolling_config(queue):
         assert api.get("/v1/templates/daily").status_code == 503
         assert api.post("/v1/jobs", json=request().model_dump(mode="json")).status_code == 503
         assert api.get("/readyz").status_code == 200
+
+
+def run_handle():
+    return RunHandle(namespace="batch", app_id="daily", driver_pod="driver", driver_uid=uid())
+
+
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize("committed", [False, True])
+def test_retry_receipt_only_after_database_outage(queue, monkeypatch, partial, committed):
+    job = queue.submit(USER, request())
+    run = run_handle()
+    sdk = Mock(last_submitted_run=run)
+    sdk.submit_run.return_value = run
+    if partial:
+        sdk.submit_run.side_effect = TimeoutError
+    attempts = []
+    record = queue.record
+
+    def flaky_record(row, state, **kwargs):
+        attempts.append((row["claim"], state, kwargs["receipt"]))
+        if len(attempts) == 1:
+            if committed:
+                record(row, state, **kwargs)
+            raise GatewayError("unavailable", "Lost database response")
+        record(row, state, **kwargs)
+
+    monkeypatch.setattr(queue, "record", flaky_record)
+    assert Worker(queue, lambda: sdk).step()
+    sdk.submit_run.assert_called_once()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    observed = queue.get(USER, job["id"])
+    assert observed["state"] == ("unknown" if partial else "running")
+    assert observed["driver_uid"] == run.driver_uid
+    assert queue.claim() is None
+
+
+def test_expired_dispatch_cannot_record_before_sweep(queue):
+    job = queue.submit(USER, request())
+    claim = queue.claim()
+    due(queue)
+    queue.record(claim, "running", receipt=run_handle().to_dict())
+    assert queue.claim() is None
+    observed = queue.get(USER, job["id"])
+    assert observed["state"] == "unknown" and observed["driver_uid"] is None
+
+
+def test_temporary_grant_failure_defers_only_this_occurrence(queue):
+    intent = Series(
+        template="daily",
+        revision="v1",
+        request_id=uuid4(),
+        run_at=datetime.now(UTC) - timedelta(seconds=5),
+        every_seconds=3600,
+        occurrences=3,
+    )
+    first, *_ = queue.series(USER, intent)["jobs"]
+    sdk = Mock()
+    sdk.submit_run.return_value = run_handle()
+    grant = Mock(side_effect=[OSError("directory unreadable"), True])
+    worker = Worker(queue, lambda: sdk, grant_active=grant)
+    assert worker.step()
+    sdk.submit_run.assert_not_called()
+    delayed = queue.series(USER, intent)["jobs"]
+    assert [job["state"] for job in delayed] == ["queued"] * 3
+    assert delayed[0]["started_at"] is None and delayed[0]["run_at"] == first["run_at"]
+    assert not worker.step()
+    other = queue.submit(BOB, request())
+    other_claim = queue.claim()
+    assert other_claim["id"] == other["id"]
+    queue.record(other_claim, "succeeded")
+    # Expire the temporary backoff without waiting for wall time.
+    due(queue)
+    assert worker.step()
+    assert grant.call_count == 2
+    sdk.submit_run.assert_called_once()
+    assert [job["state"] for job in queue.series(USER, intent)["jobs"]] == ["running", "queued", "queued"]
+
+
+@pytest.mark.parametrize("phase", ["Succeeded", "Failed"])
+def test_confirmed_cancellation_overrides_late_terminal_phase(queue, phase):
+    job = queue.submit(USER, request())
+    child = queue.submit(USER, request(depends_on=[job["id"]]))
+    sdk = Mock()
+    sdk.submit_run.return_value = run_handle()
+    sdk.run_status.side_effect = ["Running", "Running", phase]
+    assert Worker(queue, lambda: sdk).step()
+    queue.get(USER, job["id"], cancel=True)
+    for expected in ("cancelling", "cancelling", "cancelled"):
+        due(queue)
+        assert Worker(queue, lambda: sdk).step()
+        assert queue.get(USER, job["id"])["state"] == expected
+    sdk.cancel_run.assert_called_once()
+    assert queue.claim() is None
+    assert queue.get(USER, child["id"])["state"] == "blocked"
+
+
+def test_receipt_outage_never_extends_claim_or_relaunches(queue, monkeypatch):
+    job = queue.submit(USER, request())
+    clock = Mock(now=time.monotonic())
+    clock.monotonic.side_effect = lambda: clock.now
+
+    def advance(seconds):
+        clock.now += seconds
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr(dispatch, "time", clock)
+    sdk = Mock()
+
+    def submit(**kwargs):
+        advance(89.5)
+        return run_handle()
+
+    sdk.submit_run.side_effect = submit
+    outage = Mock(side_effect=GatewayError("unavailable", "Failed write"))
+    monkeypatch.setattr(queue, "record", outage)
+    start = clock.now
+    worker = Worker(queue, lambda: sdk)
+    with pytest.raises(GatewayError, match="claim expired"):
+        worker.step()
+    assert clock.now - start == pytest.approx(90)
+    assert 1 < outage.call_count < 10
+    due(queue)
+    assert not worker.step()
+    sdk.submit_run.assert_called_once()
+    assert queue.get(USER, job["id"])["state"] == "unknown"
+
+
+def test_failed_grant_check_preserves_queue_limit_and_cancellation(store):
+    queue = Scheduler(store, config(max_queued=1))
+    queue.configure()
+    job = queue.submit(USER, request())
+    row = queue.claim()
+    with pytest.raises(GatewayError, match="Queue is full"):
+        queue.submit(BOB, request())
+    queue.get(USER, job["id"], cancel=True)
+    client = Mock()
+    worker = Worker(queue, client, grant_active=Mock(side_effect=OSError))
+    worker._submit(row)
+    client.assert_not_called()
+    assert queue.get(USER, job["id"])["state"] == "cancelled"
+    assert queue.submit(BOB, request())["state"] == "queued"
+
+
+def test_cancel_after_completion_before_delete_preserves_success(queue):
+    job = queue.submit(USER, request())
+    sdk = Mock()
+    sdk.submit_run.return_value = run_handle()
+    sdk.run_status.return_value = "Succeeded"
+    worker = Worker(queue, lambda: sdk)
+    assert worker.step()
+    queue.get(USER, job["id"], cancel=True)
+    due(queue)
+    assert worker.step()
+    sdk.cancel_run.assert_not_called()
+    assert queue.get(USER, job["id"])["state"] == "succeeded"

@@ -66,7 +66,8 @@ spec:
   # Allow an already claimed create or delete to finish on SIGTERM.
   terminationGracePeriodSeconds: {{ $grace }}
   {{- else }}
-  terminationGracePeriodSeconds: {{ if eq .command "scheduler" }}75{{ else }}45{{ end }}
+  {{- /* Allow a scheduler to persist the driver receipt through its 90-second claim. */}}
+  terminationGracePeriodSeconds: {{ if eq .command "scheduler" }}105{{ else }}45{{ end }}
   {{- end }}
   topologySpreadConstraints:
     {{- $context := . }}

@@ -2,13 +2,38 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID  # noqa: TC003
 
 from fastapi import Depends, Request  # noqa: TC002 - FastAPI
-from pydantic import ValidationError
+from pydantic import AwareDatetime, BaseModel, ValidationError
 
 from spark_on_k8s_gateway.contracts import GatewayError
 from spark_on_k8s_gateway.dispatch import Intent, Series
+
+
+class _HeldJob(BaseModel):
+    id: UUID
+    state: Literal["dispatching", "running", "cancelling", "unknown"]
+    since: AwareDatetime
+    cpu_millis: int
+    memory_mib: int
+
+
+class _Queue(BaseModel):
+    observed_at: AwareDatetime
+    queued: int
+    scheduled: int
+    max_queued: int
+    active: int
+    unresolved: int
+    max_running: int
+    held_cpu_millis: int
+    held_memory_mib: int
+    cpu_millis: int
+    memory_mib: int
+    jobs: list[_HeldJob]
+    next_after: UUID | None
 
 
 def mount(router, queue, authorize, body):
@@ -49,6 +74,13 @@ def mount(router, queue, authorize, body):
     @router.post("/v1/jobs/{job_id}/cancel")
     def cancel(request: Request, job_id: UUID):
         return queue.get(authorize(request), str(job_id), cancel=True)
+
+    @router.get("/v1/operator/queue", response_model=_Queue)
+    def inspect_queue(
+        request: Request, view: Literal["unknown", "active"] = "unknown", after: UUID | None = None
+    ):
+        authorize(request, operator=True)
+        return queue.snapshot(unknown=view == "unknown", after=str(after) if after else "")
 
     @router.get("/v1/operator/jobs/unknown")
     def unknown(request: Request):

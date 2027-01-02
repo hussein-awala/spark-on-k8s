@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { QueueDialog } from "./QueueDialog";
 import { PlacementDialog } from "./PlacementDialog";
 import { FleetSignals } from "./FleetSignals";
 import { Dialog } from "../Dialog";
@@ -416,6 +417,7 @@ export function GatewayConsole() {
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [interval, setRefreshSeconds] = useState(15);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [inspect, setInspect] = useState<string>();
   const [target, setTarget] = useState<Driver>();
   const action = driverAction(target);
@@ -427,6 +429,7 @@ export function GatewayConsole() {
     setToken("");
     setSnapshot(undefined);
     setInspect(undefined);
+    setQueueOpen(false);
     setError(message);
     setTarget(undefined);
     setLoading(false);
@@ -474,7 +477,7 @@ export function GatewayConsole() {
     };
   }, [disconnect]);
   useEffect(() => {
-    if (!token || !interval || target || inspect) return;
+    if (!token || !interval || target || inspect || queueOpen) return;
     const poll = () => {
       if (!document.hidden) void refresh(token);
     };
@@ -484,7 +487,7 @@ export function GatewayConsole() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [token, interval, refresh, target, inspect]);
+  }, [token, interval, refresh, target, inspect, queueOpen]);
 
   async function confirmAction() {
     if (!target || !action || error || request.current) return;
@@ -592,6 +595,15 @@ export function GatewayConsole() {
                 <SnapshotAge label="Snapshot" fetchedAt={snapshot.at} />
               </p>
             </div>
+            {snapshot.data.scheduler_enabled === true && (
+              <button
+                className="button button-secondary"
+                disabled={loading || !!error}
+                onClick={() => setQueueOpen(true)}
+              >
+                Batch scheduler
+              </button>
+            )}
             <div className="refresh-settings">
               <label htmlFor="interval">Auto-refresh</label>
               <select
@@ -642,6 +654,13 @@ export function GatewayConsole() {
             onInspect={setInspect}
             onSelectDriver={setTarget}
           />
+          {queueOpen && (
+            <QueueDialog
+              token={token}
+              onClose={() => setQueueOpen(false)}
+              onDenied={disconnect}
+            />
+          )}
           {inspect && (
             <PlacementDialog
               token={token}

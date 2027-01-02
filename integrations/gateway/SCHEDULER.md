@@ -222,6 +222,27 @@ For independent daily runs, or recurring work beyond the finite series,
 have an external trigger submit one `POST /v1/jobs` per scheduled instant
 with a stable request UUID per occurrence and an appropriate expiry.
 
+## Inspect queue pressure
+
+With the scheduler enabled, open **Batch scheduler** in the operator
+console. **Refresh list** takes a new snapshot and returns to the first
+page. Queue slots include future starts. Jobs whose start time has arrived
+may still wait for dependencies, their owner's turn or resource limits.
+Run slots and resource totals include dispatching, running, cancelling and
+unresolved jobs. CPU and memory are planned maximum requests. They can
+exceed new limits after a policy change.
+
+An operator bearer can also read `GET /v1/operator/queue`. The default
+view lists unresolved jobs. Pass `?view=active` for current dispatches,
+runs and cancellations. Each page contains fleet totals and up to 50 jobs
+by ID. Supply `next_after` as `after` with the same view to continue.
+Each page is a new snapshot. Refresh from the start to see new arrivals.
+The `since` timestamp marks dispatch for active work or loss of certainty
+for unresolved work. A stale policy returns 503 during rollout.
+
+The panel is read-only. Use the job label to investigate an unknown
+outcome and follow the recovery procedure below before releasing quota.
+
 ## Scheduling and recovery
 
 Workers take turns among eligible principals by least recent dispatch.

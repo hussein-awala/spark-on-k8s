@@ -36,6 +36,7 @@ interface Session {
 }
 
 export interface Overview {
+  scheduler_enabled?: boolean;
   telemetry?: Signals | null;
   drivers: Driver[];
   leases: Lease[];
@@ -205,5 +206,82 @@ export async function placement(
     )
   )
     throw new Error("Invalid placement snapshot.");
+  return data;
+}
+
+export type JobView = "unknown" | "active";
+
+export interface Queue {
+  observed_at: string;
+  queued: number;
+  scheduled: number;
+  max_queued: number;
+  active: number;
+  unresolved: number;
+  max_running: number;
+  held_cpu_millis: number;
+  held_memory_mib: number;
+  cpu_millis: number;
+  memory_mib: number;
+  jobs: {
+    id: string;
+    state: string;
+    since: string;
+    cpu_millis: number;
+    memory_mib: number;
+  }[];
+  next_after: string | null;
+}
+
+export async function inspectQueue(
+  token: string,
+  view: JobView,
+  after: string,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({ view });
+  if (after) params.set("after", after);
+  const response = await request(
+    "/v1/operator/queue?" + params.toString(),
+    token,
+    signal,
+    "GET",
+  );
+  const data: Queue = await response.json();
+  const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  const id = (s: string) =>
+    typeof s === "string" &&
+    /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s);
+  const timestamp = (s: string) =>
+    typeof s === "string" && Number.isFinite(Date.parse(s));
+  const states =
+    view === "unknown" ? ["unknown"] : ["dispatching", "running", "cancelling"];
+  if (
+    !timestamp(data.observed_at) ||
+    ![
+      data.queued,
+      data.scheduled,
+      data.max_queued,
+      data.active,
+      data.unresolved,
+      data.max_running,
+      data.cpu_millis,
+      data.memory_mib,
+      data.held_cpu_millis,
+      data.held_memory_mib,
+    ].every(count) ||
+    !(data.next_after === null || id(data.next_after)) ||
+    !Array.isArray(data.jobs) ||
+    data.jobs.length > 50 ||
+    !data.jobs.every(
+      (job) =>
+        id(job.id) &&
+        states.includes(job.state) &&
+        timestamp(job.since) &&
+        count(job.cpu_millis) &&
+        count(job.memory_mib),
+    )
+  )
+    throw new Error("Invalid queue snapshot.");
   return data;
 }

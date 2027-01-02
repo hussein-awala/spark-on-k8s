@@ -91,6 +91,31 @@ Set the hard lifetime above startup plus the effective floor and idle window.
 The example requires more than 1,380 seconds with the default 180-second
 startup window. Increase the profile revision when changing this policy.
 
+## Reclaim incompatible idle capacity
+
+The default `reclaim_idle_seconds: 0` keeps each idle driver for its ordinary
+window. A positive value permits an early drain only when a valid request
+cannot obtain compatible compute and the profile has reached its driver cap.
+Set the value below `idle_seconds` to leave a useful reclamation window.
+
+The registry chooses the oldest eligible unlocked idle generation whose
+principal, team, isolation mode or revision is incompatible. The driver
+must have a receipt, no outstanding lease and no controller claim. Active,
+starting, detached and verifying workloads remain untouched. Reclamation
+marks the generation draining and queues UID-checked deletion. The requester
+still receives a temporary refusal. Every slot remains charged until cleanup
+is confirmed, including when a failed deletion enters quarantine.
+
+For example, the [capacity overlay](chart/capacity-values.yaml) protects
+the first 60 seconds of a 300-second idle window. Each profile can initiate
+at most one reclamation per `max(30, reclaim_idle_seconds)` seconds across
+all replicas. A pending deletion prevents a second reclamation. Retrying
+with the same request ID can trigger at most one drain, even if a different
+request wins the released slot. This offers no queue position or fairness
+guarantee. On workloads that alternate users, early retirement trades warm
+hits for shorter waits and can increase cold starts. Compare admission
+refusals, warm reuse and startup latency before enabling it broadly.
+
 ## Upgrade
 
 Drain and stop older workers before enabling concurrent placement. Run

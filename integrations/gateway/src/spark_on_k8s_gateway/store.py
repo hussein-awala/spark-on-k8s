@@ -245,6 +245,42 @@ def _place(db, principal, policy, slots):
     ).fetchone()
 
 
+def _reclaim_idle(db, principal, policy, request_id):
+    """Request one verified retirement under the profile admission lock."""
+    age = policy.reclaim_idle_seconds
+    if not age:
+        return
+    candidate = db.execute(
+        """SELECT d.id FROM gateway_drivers d
+           WHERE d.profile=%s AND d.state='idle' AND d.lease_id IS NULL
+             AND d.receipt IS NOT NULL AND NOT d.draining AND d.claim IS NULL
+             AND d.updated_at <= clock_timestamp() - %s * interval '1 second'
+             AND d.idle_until > clock_timestamp()
+             AND (d.revision<>%s OR d.isolation<>%s OR d.team IS DISTINCT FROM %s
+                  OR (d.isolation<>'team' AND d.principal<>%s))
+             AND NOT EXISTS (SELECT 1 FROM gateway_leases l
+                             WHERE l.driver_id=d.id AND l.state IN ('starting','ready'))
+             AND NOT EXISTS (SELECT 1 FROM gateway_drivers p
+                             WHERE p.profile=d.profile AND p.state='deleting')
+             AND NOT EXISTS (SELECT 1 FROM gateway_reclaims r WHERE r.profile=d.profile
+                             AND r.reclaimed_at > clock_timestamp() - %s * interval '1 second')
+           ORDER BY d.updated_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED""",
+        (policy.name, age, policy.revision, policy.isolation, principal.team, principal.name, max(age, 30)),
+    ).fetchone()
+    if not candidate:
+        return
+    # Do not let a retried admission churn through the pool after another
+    # request wins the free slot. Keep quota charged until confirmed gone.
+    if db.execute(
+        """INSERT INTO gateway_reclaims(driver_id,profile,principal,request_id)
+           SELECT %s,%s,%s,%s WHERE
+               (SELECT count(*) FROM gateway_drivers WHERE profile=%s AND state<>'gone') >= %s
+           ON CONFLICT DO NOTHING""",
+        (candidate["id"], policy.name, principal.name, request_id, policy.name, policy.max_drivers),
+    ).rowcount:
+        _transition(db, candidate, "deleting")
+
+
 def _check_session_id(db, driver, session_id, lease_id):
     # Spark and its monitoring layer can address a session by UUID. Under
     # the driver lock, reject even a closed sibling's ID or a pending native
@@ -327,9 +363,10 @@ class Store:
                 """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
                           reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
                           slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended,
-                          requested_cores,requested_mib,gateway_demand.busy,gateway_observations.event
+                          requested_cores,requested_mib,gateway_demand.busy,gateway_observations.event,
+                          gateway_reclaims.reclaimed_at
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations,
-                        gateway_handoff_operations, gateway_demand, gateway_observations
+                        gateway_handoff_operations, gateway_demand, gateway_observations, gateway_reclaims
                    LIMIT 0"""
             )
 
@@ -424,8 +461,9 @@ class Store:
                     (policy.name,),
                 ).fetchone()["n"]
                 if used >= policy.max_drivers:
-                    # No capacity was allocated. Persist only the refusal so
-                    # a later success under the same ID counts as one attempt.
+                    # Preserve the refusal and optional drain intent together.
+                    # A later success under the same ID counts as one attempt.
+                    _reclaim_idle(db, principal, policy, request_id)
                     db.execute(
                         """INSERT INTO gateway_demand(principal,request_id,busy)
                            VALUES (%s,%s,true) ON CONFLICT DO NOTHING""",

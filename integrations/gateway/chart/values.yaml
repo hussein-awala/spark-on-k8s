@@ -45,6 +45,8 @@ profiles:
     # See ../ISOLATION.md before enabling concurrent user or team sharing.
     isolation: exclusive
     min_remaining_seconds: 0
+    # Opt in to early retirement under pressure. See capacity-values.yaml.
+    reclaim_idle_seconds: 0
     max_drivers: 4
     max_sessions: 8
     idle_seconds: 300

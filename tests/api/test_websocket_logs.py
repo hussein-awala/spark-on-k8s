@@ -511,3 +511,47 @@ def test_log_socket_forwards_uid_and_tail():
         manager.return_value.logs_streamer.assert_called_once_with(
             namespace="analytics", app_id="app-1", tail_lines=50, expected_driver_uid="one+two"
         )
+
+
+def test_peer_lost_during_close_preserves_accepted_uid_bound_stream():
+    from spark_on_k8s.api.audit import AuditMiddleware
+
+    async def observe():
+        async def logs():
+            yield "last line"
+
+        incoming = asyncio.Queue()
+        incoming.put_nowait({"type": "websocket.connect"})
+        outgoing = []
+
+        async def send(message):
+            outgoing.append(message)
+            if message["type"] == "websocket.close":
+                raise OSError("peer has already gone away")
+
+        app = FastAPI()
+        app.include_router(router)
+        scope = {
+            "type": "websocket",
+            "path": "/webserver/ws/logs/spark/app",
+            "query_string": b"driver_uid=original-uid",
+            "headers": [],
+        }
+        with (
+            mock.patch("spark_on_k8s.api.webserver.AsyncSparkAppManager") as manager,
+            mock.patch("spark_on_k8s.api.audit._finish") as finish,
+        ):
+            manager.return_value.logs_streamer.return_value = logs()
+            await asyncio.wait_for(AuditMiddleware(app)(scope, incoming.get, send), 5)
+            manager.return_value.logs_streamer.assert_called_once_with(
+                namespace="spark", app_id="app", tail_lines=-1, expected_driver_uid="original-uid"
+            )
+            finish.assert_called_once_with(scope, mock.ANY, {}, 101)
+        assert [message["type"] for message in outgoing] == [
+            "websocket.accept",
+            "websocket.send",
+            "websocket.close",
+        ]
+        assert outgoing[-1]["code"] == 1000
+
+    asyncio.run(observe())

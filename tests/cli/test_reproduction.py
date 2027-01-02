@@ -70,6 +70,17 @@ def test_changed_image_and_uncomparable_settings(tmp_path):
     assert "resolve_original_image_digest" in data["required_checks"]
 
 
+def test_missing_image_fingerprint_requires_independent_verification(tmp_path):
+    bundle = load_bundle(EVIDENCE)
+    bundle["facts"]["driver_image_sha256"] = None
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps(bundle))
+    plan = invoke("reproduce", path, "--job", JOB, "--plan-only")
+    assert plan["driver_image_reference"] == "unknown"
+    assert not plan["runtime_image_verified"]
+    assert "resolve_original_image_digest" in plan["required_checks"]
+
+
 @pytest.mark.parametrize("reason", ["name", "override", "path", "namespace", "dynamic", "missing", "invalid"])
 def test_failed_match_or_bad_input_produces_only_an_error_code(tmp_path, reason):
     bundle = load_bundle(EVIDENCE)
@@ -161,6 +172,39 @@ def test_rejected_notification_never_quotes_free_text(tmp_path):
     assert invoke("notification", path, status=1)["error"] == {"code": "operation_error"}
     with pytest.raises(ValueError, match="^Invalid incident report$"):
         render_notification(bundle["incident"], format="slack")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"schema_version": True}, "Invalid incident"),
+        ({"schema_version": 2}, "Invalid Airflow incident"),
+        ({"driver_uid": "private-value"}, "Invalid Airflow incident"),
+        ({"outcome": "private-value"}, "Invalid Airflow outcome"),
+        ({"outcome": "driver_failed"}, "Invalid incident report"),
+    ],
+)
+def test_notification_rejects_malformed_or_private_airflow_events(changes, message):
+    event = {"schema_version": 1, "operation": "airflow_incident", "outcome": "detached", "inspection": None}
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        render_notification(event | changes)
+
+
+@pytest.mark.parametrize("outcome", ["detached", "cleanup_failed_after_success"])
+def test_airflow_handoff_cannot_attach_an_unrelated_successful_snapshot(outcome):
+    event = {
+        "schema_version": 1,
+        "operation": "airflow_incident",
+        "outcome": outcome,
+        "inspection": load_bundle(EVIDENCE)["incident"],
+    }
+    with pytest.raises(ValueError, match="^Unexpected inspection$"):
+        render_notification(event, format="teams")
+
+
+def test_notification_format_cannot_be_a_delivery_destination():
+    with pytest.raises(ValueError, match="^Unknown notification format$"):
+        render_notification(load_bundle(EVIDENCE)["incident"], format="https://example.invalid/private-value")
 
 
 def test_many_executor_findings_do_not_hide_a_current_driver_failure():

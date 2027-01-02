@@ -66,7 +66,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="e5067b32b7c21690866a23eadeece2a356d24247">
+    <meta name="documentation-source" content="f54be3b6a3e369eff1c2a35c2e0545511284cb3f">
   
 
   </head>
@@ -106,7 +106,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e5067b32b7c21690866a23eadeece2a356d24247"><code>e5067b32b7c2</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/f54be3b6a3e369eff1c2a35c2e0545511284cb3f"><code>f54be3b6a3e3</code></a>.
   
 
           </div>
@@ -1044,6 +1044,8 @@
       
         
       
+        
+      
     
     
     
@@ -1328,6 +1330,34 @@
     
   
     Experimental managed dbt
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../user-guide/dbt_gateway/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    dbt through a gateway
   
 
     
@@ -7134,6 +7164,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#323-proposed-exception-for-the-experimental-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        32.3 · Proposed exception for the experimental gateway
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -9126,6 +9167,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#323-proposed-exception-for-the-experimental-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        32.3 · Proposed exception for the experimental gateway
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -10139,6 +10191,20 @@
 <p><strong>Required evidence before implementation:</strong> Against a disposable staging service, record client termination and new-session recovery times, verify the configured cleanup objective using the operator’s server evidence, and mark unavailable server evidence as unverified rather than passing. Confirm the client harness itself exits within its deadline.</p>
 <p><strong>Feedback: Describe session cleanup as an attempted release, with explicit failure semantics.</strong> Cleanup no longer masks an application failure; cleanup-only failure remains visible. Tests cover both paths, and the first notebook example uses generated data. <a href="https://github.com/hussein-awala/spark-on-k8s/blob/main/spark_on_k8s/connect.py">Response</a>.</p>
 <p><strong>Scope caution accepted: Avoid turning the companion into a full Connect service platform.</strong> Server pools, session routing, admission queues, tenant identity, and autoscaling introduce a new operational product. Keep these with the existing service owner and improve observable integration boundaries first; client profiles and shared tokens cannot establish capacity control or tenant isolation.</p>
+<h3 id="323-proposed-exception-for-the-experimental-gateway">32.3 · Proposed exception for the experimental gateway<a class="headerlink" href="#323-proposed-exception-for-the-experimental-gateway" title="Permanent link">&para;</a></h3>
+<p><strong>Pending maintainer decision.</strong> The isolated <code>integrations/gateway</code> draft
+proposes taking responsibility for on-demand drivers, session routing and
+bounded admission for a trusted workload. This would change the scope
+described here and in section 50. It leaves the SDK, standalone API, history
+recorder and existing managed dbt mode independently usable. It requires a
+dedicated PostgreSQL deployment, Kubernetes controller, private driver
+network and operating owner. Cross-tenant sharing is outside this proposal.</p>
+<p>Before adoption, identify the pilot workload, owner, runner, acceptable
+latency improvement and idle cost. Compare against managed Thrift, Connect
+and batched commands using the same real workload. Include failed dbt runs,
+credential rotation, controller loss and uncertain writes. Verify ingress
+isolation, database failover and cleanup under peak load. Record an explicit
+support decision before treating the service as supported.</p>
 <h2 id="33-cli-automation-engineer">33 · CLI automation engineer<a class="headerlink" href="#33-cli-automation-engineer" title="Permanent link">&para;</a></h2>
 <h3 id="331-persist-the-submission-receipt-before-entering-a-long-wait">33.1 · Persist the submission receipt before entering a long wait<a class="headerlink" href="#331-persist-the-submission-receipt-before-entering-a-long-wait" title="Permanent link">&para;</a></h3>
 <p><strong>Implemented.</strong> Atomic no-overwrite receipt file is published before waiting and survives observation failure. <a href="https://github.com/hussein-awala/spark-on-k8s/blob/main/spark_on_k8s/cli/receipts.py">Implementation or contract</a>.</p>
@@ -10304,7 +10370,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 10, 2026 19:48:36 UTC">November 10, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 10:28:25 UTC">January 2, 2027</span>
   </span>
 
     

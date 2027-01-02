@@ -18,7 +18,7 @@
         <link rel="prev" href="../jupyter/">
       
       
-        <link rel="next" href="../airflow/">
+        <link rel="next" href="../dbt_gateway/">
       
       
         
@@ -68,7 +68,7 @@
   <meta name="documentation-channel" content="develop">
   <meta name="documentation-version" content="develop">
   
-    <meta name="documentation-source" content="e5067b32b7c21690866a23eadeece2a356d24247">
+    <meta name="documentation-source" content="f54be3b6a3e369eff1c2a35c2e0545511284cb3f">
   
 
   </head>
@@ -108,7 +108,7 @@
     <a href="https://hussein.awala.fr/spark-on-k8s/latest/">Latest stable documentation</a>.
   
   
-    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/e5067b32b7c21690866a23eadeece2a356d24247"><code>e5067b32b7c2</code></a>.
+    Source: <a href="https://github.com/hussein-awala/spark-on-k8s/tree/f54be3b6a3e369eff1c2a35c2e0545511284cb3f"><code>f54be3b6a3e3</code></a>.
   
 
           </div>
@@ -1058,6 +1058,8 @@
       
         
       
+        
+      
     
     
     
@@ -1420,6 +1422,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#adbc-over-spark-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ADBC over Spark Connect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#upgrading-from-011-to-012" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1577,6 +1590,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dbt_gateway/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    dbt through a gateway
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -6146,6 +6187,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#adbc-over-spark-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ADBC over Spark Connect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#upgrading-from-011-to-012" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6329,8 +6381,10 @@
 cluster. The wrapper creates one server when dbt first opens a connection, shares
 it across dbt worker threads and across the commands of one invocation, and
 deletes its driver, executors and private Services when the invocation ends.
-Choose <strong>Thrift</strong> or <strong>Spark Connect</strong> in the profile; you do not create the
-server yourself.</p>
+Choose <strong>Thrift</strong> (the default) or <strong>Spark Connect</strong> in the profile. The development
+version also supports <a href="#adbc-over-spark-connect">ADBC over Spark Connect</a>.
+If a platform team runs the optional gateway, <a href="../dbt_gateway/">reserve a driver through the gateway</a>
+without giving the dbt process Kubernetes credentials.</p>
 <div class="admonition warning">
 <p class="admonition-title">Experimental, separately installed integration</p>
 <p>This feature lives in <code>integrations/dbt</code> and is not part of a normal
@@ -6408,6 +6462,35 @@ enabled; unusually large individual result fields can be rejected by those limit
 <p>The package accepts Python 3.11–3.13. Kubernetes execution is tested with Python
 3.12. The independent lockfile prevents dbt's dependencies from changing the
 normal SDK, API or Airflow environments.</p>
+<h3 id="adbc-over-spark-connect">ADBC over Spark Connect<a class="headerlink" href="#adbc-over-spark-connect" title="Permanent link">&para;</a></h3>
+<p>The development version adds <code>method: adbc</code>. The released 0.1.2 wheel predates
+this option. From a checkout, install the adapter with the extra and use the
+<a href="https://docs.columnar.tech/dbc/">Foundry driver manager</a> to install the native
+Spark driver in the same environment.</p>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.12<span class="w"> </span>.venv-dbt-adbc
+<span class="nb">source</span><span class="w"> </span>.venv-dbt-adbc/bin/activate
+uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'./integrations/dbt[adbc]'</span>
+dbc<span class="w"> </span>install<span class="w"> </span><span class="s1">'spark=0.5.0'</span>
+uv<span class="w"> </span>pip<span class="w"> </span>check
+</code></pre></div>
+<p>Keep this environment active when running the wrapper. In the Connect profile
+below, change only <code>method</code> to <code>adbc</code>. Keep the Spark 4.3.0 Connect JAR, image and
+warehouse. Run <a href="#check-a-profile-before-running">the profile check</a> before
+starting compute. It loads the native driver locally. The server readiness
+probe still uses the pinned PySpark client.</p>
+<p>Each dbt connection gets a fresh session. The adapter reads <code>spark.app.id</code>
+through ADBC and verifies the session through Spark Connect before applying
+runtime settings or submitting dbt SQL. It drains Arrow results even when dbt
+requests a prefix, since a later batch can report failure. Fetching all rows
+still requires client memory for the full result.</p>
+<p>Cancellation targets the connection's private session. Close explicitly requests
+session release and checks the returned session IDs. If release is unconfirmed,
+inspect the error and the invocation's cleanup receipt. The wrapper still owns
+compute deletion. An interrupted write can have committed. Verify the table
+before retrying. Use a trusted private network for both SQL and control calls.</p>
+<p>Keep the endpoint exclusive to the managed driver. The session check and native
+query use separate channels. A check cannot make rerouting a live connection
+safe. Set a job deadline in CI to bound native connection setup and stalled I/O.</p>
 <h3 id="upgrading-from-011-to-012">Upgrading from 0.1.1 to 0.1.2<a class="headerlink" href="#upgrading-from-011-to-012" title="Permanent link">&para;</a></h3>
 <p>Update any SDK pin in the adapter environment to 0.14.x. Keep adapter 0.1.1
 if you still need SDK 0.13.x. Existing profiles and recovery receipts work
@@ -6467,14 +6550,14 @@ service account, kubeconfig, metastore and warehouse with your platform values:<
 or the upstream <code>method: session</code> workaround. Connect uses a separate explicit
 remote session for each dbt connection. Thrift uses PyHive's HiveServer2 protocol,
 not a JDBC client.</p>
-<p><code>compute</code> accepts <code>app_name</code> (default <code>dbt-connect</code> or <code>dbt-thrift</code>; set one per project or
+<p><code>compute</code> accepts <code>app_name</code> (default <code>dbt-connect</code>, <code>dbt-adbc</code> or <code>dbt-thrift</code>; set one per project or
 pipeline so its servers are recognizable), the explicit image, namespace, service account, resource,
 executor-allocation, package, node-selector and <code>max_runtime</code> fields of
 <a href="../spark_connect_server/"><code>ConnectServerConfig</code></a>, plus the cluster-selection
 fields above, <code>startup_timeout</code>, <code>cleanup_timeout</code> and <code>poll_interval</code> (positive seconds, at
 most 3600). <code>max_runtime</code> is unset by default; see
 <a href="#receipts-failure-and-recovery">receipts, failure and recovery</a>.
-With <code>method: connect</code>, it also accepts the
+With <code>method: connect</code> or <code>method: adbc</code>, it also accepts the
 <a href="../spark_connect_server/#private-images-credentials-and-node-placement">image pull Secret, Secret-backed environment and toleration fields</a>
 and <code>executor_node_selector</code>, for example <code>image_pull_secrets: [private-registry]</code>
 or <code>executor_env_from_secrets: {AWS_ACCESS_KEY_ID: "s3-credentials:access-key"}</code>.
@@ -6514,7 +6597,7 @@ dbt's profile-selection options with dbt's defaults and environment variables:
 </tr>
 <tr>
 <td><code>client_libraries</code></td>
-<td>The transport client imports: the Spark Connect client, or PyHive with its Thrift SASL and HiveServer2 modules.</td>
+<td>The selected client libraries. ADBC also checks that the native Spark driver loads locally.</td>
 </tr>
 <tr>
 <td><code>kubectl</code></td>
@@ -6618,9 +6701,18 @@ dbt's log file. They follow dbt's resolved console settings: <code>--quiet</code
 project's <code>flags</code>) suppresses them. The receipt path is always printed.</p>
 <p>Statements are not automatically replayed (<code>query_retries</code> must be 0). Spark SQL
 is not transactional: failure and cancellation can leave successfully written
-tables or rows. Review dbt's normal incremental/idempotency behavior before retrying.
-Connect supports cancellation but does not accept <code>query_timeout</code> in this initial
-version; Thrift retains dbt-spark's query timeout setting. Thrift serializes
+tables or rows. Review dbt's normal incremental/idempotency behavior before retrying.</p>
+<p>In the development version, set <code>query_timeout: 60</code> on a Connect or ADBC output
+beside <code>threads</code> to request cancellation after 60 seconds per statement. Use
+positive whole seconds or omit the field to disable the timer. The timer covers
+statement execution and result collection. Connection setup and application
+startup have separate lifetimes. Thrift keeps its existing polling behavior.</p>
+<p>Expiry requests interruption of this connection's session, discards late results
+and prevents further statements on the cancelled connection. The adapter waits
+for the callback and the active client call to return. A blocked transport can
+exceed the deadline. Keep an outer CI deadline. Verify the effect of writes
+before retrying, even when Spark acknowledged the interrupt.</p>
+<p>Thrift serializes
 requests on each connection and limits acquisition of the request lock and
 individual blocking socket operations to 15 seconds. These transport limits do not cap the full SQL
 execution time: queries run asynchronously and the adapter polls for completion.
@@ -6975,7 +7067,7 @@ kind node; that shows the lifecycle works, not that those sizes perform.</p>
 installed wheels on disposable Kubernetes with a shared HDFS warehouse and an
 external metastore fixture. It first runs <code>spark-on-k8s-dbt check</code> against each
 generated profile and requires every check to pass without creating compute. It
-checks both transports, parallel dbt workers, seeds/models/data tests, fresh
+checks Thrift, Connect and ADBC, parallel dbt workers, seeds/models/data tests, fresh
 compute across invocations, one driver shared by the commands of a sequence
 (including a command after a failure with <code>--keep-going</code>, and no further command
 after an interrupt), startup and cleanup progress, catalog persistence,
@@ -7002,7 +7094,7 @@ sizing values above are not exercised by these tests.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 12:00:44 UTC">December 31, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 2, 2027 10:28:25 UTC">January 2, 2027</span>
   </span>
 
     
@@ -7057,13 +7149,13 @@ sizing values above are not exercised by these tests.</p>
         
         
           
-          <a href="../airflow/" class="md-footer__link md-footer__link--next" aria-label="Next: Airflow">
+          <a href="../dbt_gateway/" class="md-footer__link md-footer__link--next" aria-label="Next: dbt through a gateway">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Airflow
+                dbt through a gateway
               </div>
             </div>
             <div class="md-footer__button md-icon">

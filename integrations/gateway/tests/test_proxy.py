@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 from uuid import uuid4
 
 import grpc
@@ -134,7 +134,16 @@ def relay():
     proxy = grpc.server(ThreadPoolExecutor(max_workers=4))
     rpc.add_SparkConnectServiceServicer_to_server(backend, server)
     endpoint = f"127.0.0.1:{server.add_insecure_port('127.0.0.1:0')}"
-    route = Route(str(uuid4()), str(uuid4()), endpoint, backend.app_id, str(uuid4()), None, True)
+    route = Route(
+        str(uuid4()),
+        str(uuid4()),
+        endpoint,
+        backend.app_id,
+        str(uuid4()),
+        None,
+        True,
+        time.monotonic() + POLICY.lease_seconds,
+    )
     store.bind.return_value = route
     store.begin.return_value = store.touch.return_value = time.monotonic() + POLICY.lease_seconds
 
@@ -142,7 +151,8 @@ def relay():
         store.bind.return_value = replace(bound, bootstrap=False, server_id=server_id)
 
     store.activate.side_effect = activate
-    add_proxy(proxy, store, {"batch": POLICY}, authenticate, max_streams=1)
+    auth = Mock(side_effect=authenticate)
+    add_proxy(proxy, store, {"batch": POLICY}, auth, max_streams=1)
     target = f"127.0.0.1:{proxy.add_insecure_port('127.0.0.1:0')}"
     server.start()
     proxy.start()
@@ -151,6 +161,7 @@ def relay():
             yield SimpleNamespace(
                 stub=rpc.SparkConnectServiceStub(channel),
                 backend=backend,
+                auth=auth,
                 store=store,
                 target=target,
                 session=route.session_id,
@@ -174,7 +185,9 @@ def test_first_plan_pins_identity_and_interrupt_routes_from_another_channel(rela
     assert next(stream).arrow_batch.data == b"first"
     relay.store.bind.side_effect = None
     relay.store.activate.assert_called_once_with(relay.route, relay.backend.server_id)
-    relay.store.begin.assert_called_once_with(relay.store.bind.return_value, request.operation_id)
+    relay.store.begin.assert_called_once_with(
+        relay.store.bind.return_value, request.operation_id, attempt_id=ANY, deadline=ANY
+    )
     with grpc.insecure_channel(relay.target) as channel:
         stub = rpc.SparkConnectServiceStub(channel)
         with pytest.raises(grpc.RpcError) as error:
@@ -200,7 +213,9 @@ def test_first_plan_pins_identity_and_interrupt_routes_from_another_channel(rela
     for message in (execution, interrupt):
         assert message.client_observed_server_side_session_id == relay.backend.server_id
         assert message.operation_id == request.operation_id
-    relay.store.finish.assert_any_call(relay.store.bind.return_value, request.operation_id, success=True)
+    relay.store.finish.assert_any_call(
+        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True
+    )
 
 
 def test_config_first_bootstraps_once_and_routes_followup_control_rpcs(relay):
@@ -367,9 +382,13 @@ def test_lost_or_inconsistent_result_is_never_replayed(relay, failure, code):
     assert error.value.code() == code
     assert "sensitive" not in error.value.details()
     assert not error.value.trailing_metadata()
-    relay.store.finish.assert_called_once_with(
-        relay.store.bind.return_value, request.operation_id, success=False
-    )
+    if failure == "changed":
+        relay.store.poison.assert_called_once_with(relay.store.bind.return_value)
+        relay.store.finish.assert_not_called()
+    else:
+        relay.store.finish.assert_called_once_with(
+            relay.store.bind.return_value, request.operation_id, deadline=ANY, success=False
+        )
     relay.store.begin.side_effect = GatewayError("conflict", "Already dispatched.")
     with pytest.raises(grpc.RpcError) as duplicate:
         list(relay.stub.ExecutePlan(request, metadata=AUTH, timeout=5))
@@ -404,12 +423,13 @@ def test_terminal_marker_follows_durable_completion(relay):
     assert next(responses).arrow_batch.data == b"first"
     assert next(responses).HasField("result_complete")
     relay.store.finish.assert_called_once_with(
-        relay.store.bind.return_value, request.operation_id, success=True
+        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True
     )
     assert list(responses) == []
 
 
-def test_pre_dispatch_failure_never_reaches_backend(relay):
+def test_pre_dispatch_failure_never_reaches_backend(relay, monkeypatch):
+    monkeypatch.setattr("spark_on_k8s_gateway.proxy._WRITE_SECONDS", 0.2)
     relay.store.begin.side_effect = GatewayError("unavailable", "Unavailable.")
     with pytest.raises(grpc.RpcError) as error:
         list(relay.stub.ExecutePlan(plan(relay), metadata=AUTH, timeout=5))
@@ -417,6 +437,31 @@ def test_pre_dispatch_failure_never_reaches_backend(relay):
     assert len(relay.backend.calls) == 1
     assert relay.backend.calls[0][0].operation.get.keys == ["spark.app.id"]
     relay.store.finish.assert_not_called()
+
+
+def test_grant_revoked_during_registration_prevents_dispatch(relay):
+    relay.auth.side_effect = [USER, GatewayError("unauthenticated", "Revoked")]
+    relay.store.begin.side_effect = [GatewayError("unavailable", "Outage"), time.monotonic() + 2]
+    with pytest.raises(grpc.RpcError) as error:
+        list(relay.stub.ExecutePlan(plan(relay), metadata=AUTH, timeout=5))
+    assert error.value.code() == grpc.StatusCode.UNAUTHENTICATED
+    assert relay.store.begin.call_count == 2
+    assert relay.store.finish.call_args.kwargs["success"] is False
+    assert [type(msg) for msg, _ in relay.backend.calls] == [pb.ConfigRequest]
+
+
+def test_unconfirmed_completion_withholds_terminal_marker_and_never_resends(relay, monkeypatch):
+    monkeypatch.setattr("spark_on_k8s_gateway.proxy._WRITE_SECONDS", 0.2)
+    relay.backend.failure = "complete"
+    relay.store.finish.side_effect = GatewayError("unavailable", "Outage")
+    stream = relay.stub.ExecutePlan(plan(relay), metadata=AUTH, timeout=5)
+    assert next(stream).arrow_batch.data == b"first"
+    with pytest.raises(grpc.RpcError) as error:
+        next(stream)
+    assert error.value.code() == grpc.StatusCode.UNAVAILABLE
+    assert "Verify write outcomes" in error.value.details()
+    assert relay.store.finish.call_count > 1
+    assert [type(msg) for msg, _ in relay.backend.calls] == [pb.ConfigRequest, pb.ExecutePlanRequest]
 
 
 def test_disconnect_propagates_to_blocked_backend(relay):

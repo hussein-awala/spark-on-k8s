@@ -43,6 +43,7 @@ class Route:
     session_id: str
     server_id: str | None
     bootstrap: bool
+    confirmed_until: float = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)

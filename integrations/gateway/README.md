@@ -57,7 +57,9 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv-gateway" uv sync \
 Build the gateway wheel separately. Install it in the runtime image. The
 `serve` process hosts two TLS listeners, gRPC on 15002 and HTTPS on 8443.
 Only `controller` needs Kubernetes API credentials. Run `migrate` once before
-starting workers. `check` verifies that the registry tables are readable.
+starting workers, including on upgrade. The migration adds a nullable
+`attempt_id` to existing operations. Older operations still block duplicates.
+`check` verifies that the required registry columns are readable.
 
 ```bash
 spark-on-k8s-gateway migrate --config /etc/gateway/config.json
@@ -261,8 +263,16 @@ In-flight calls retry a temporarily unavailable registry or identity file
 only within the last confirmed lease and credential lifetime. A revocation,
 changed grant, lost session or expiry stops the call. A missed check never
 extends that deadline. New calls still require live authorization and
-registry access. If final accounting cannot be confirmed, check the write
-outcome before retrying.
+registry access.
+
+After binding a session, the gateway allows up to three seconds each to
+retry registration and completion in PostgreSQL, bounded by the confirmed
+lease, credential and client deadline. Each incoming RPC gets a private
+attempt ID. If PostgreSQL committed registration but the reply was lost,
+only that handler can confirm its unfinished record and proceed. Completion
+is idempotent. Neither retry sends SQL to Spark. The gateway withholds the
+terminal response until it confirms completion. If confirmation still fails,
+the write may already have landed. Check the table before running it again.
 
 This service assumes trusted client code. It does not sandbox arbitrary Spark
 SQL or provide row-level authorization. Only gateway and controller Pods should

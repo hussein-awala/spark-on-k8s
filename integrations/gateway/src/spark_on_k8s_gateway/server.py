@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import signal
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +12,7 @@ from threading import Event
 
 import grpc
 import uvicorn
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from spark_on_k8s_gateway.api import make_app
@@ -26,6 +27,7 @@ _MAX_MESSAGE = 128 * 1024 * 1024
 
 def _app(store, policies, identities):
     app = make_app(store, policies, identities)
+    app.state.draining = False
     static = Path(__file__).parent / "static"
     if (static / "index.html").is_file():
         app.mount("/static", StaticFiles(directory=static), name="static")
@@ -36,7 +38,17 @@ def _app(store, policies, identities):
 
     @app.middleware("http")
     async def headers(request, call_next):
-        response = await call_next(request)
+        path = request.scope["path"].rstrip("/")
+        admitting = request.method == "POST" and (
+            path in {"/v1/leases", "/v1/named"}
+            or (path.startswith("/v1/named/") and path.endswith("/attach"))
+        )
+        if app.state.draining and (path == "/readyz" or admitting):
+            response = JSONResponse(
+                {"detail": "Server draining."}, 503, headers={"Cache-Control": "no-store", "Retry-After": "1"}
+            )
+        else:
+            response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
@@ -45,6 +57,22 @@ def _app(store, policies, identities):
         return response
 
     return app
+
+
+class _ManagementServer(uvicorn.Server):
+    def __init__(self, config, rpc):
+        super().__init__(config)
+        self.rpc = rpc
+
+    async def shutdown(self, sockets=None):
+        # Uvicorn may re-raise SIGTERM as soon as shutdown returns. Finish both
+        # listeners here, within the chart's 45-second termination budget.
+        self.config.app.state.draining = True
+        stopped = self.rpc.stop(grace=30)
+        # Keep health, renew and release available as endpoints propagate.
+        await asyncio.sleep(5)
+        await super().shutdown(sockets=sockets)
+        await asyncio.to_thread(stopped.wait)
 
 
 def _serve(store, policies, settings):
@@ -68,7 +96,7 @@ def _serve(store, policies, settings):
             raise RuntimeError("Cannot open the Spark listener")
         server.start()
         try:
-            uvicorn.run(
+            config = uvicorn.Config(
                 app,
                 host="0.0.0.0",
                 port=8443,
@@ -80,7 +108,9 @@ def _serve(store, policies, settings):
                 limit_concurrency=128,
                 timeout_graceful_shutdown=15,
             )
+            _ManagementServer(config, server).run()
         finally:
+            # Also stop on bind failures before the HTTP shutdown hook runs.
             server.stop(grace=15).wait()
 
 

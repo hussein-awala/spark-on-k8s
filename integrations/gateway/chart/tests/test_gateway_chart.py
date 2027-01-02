@@ -65,6 +65,12 @@ def test_private_service_targets_only_tls_servers_and_checks_https_health():
     }
     for probe, path in (("livenessProbe", "/healthz"), ("readinessProbe", "/readyz")):
         assert container[probe]["httpGet"] == {"scheme": "HTTPS", "port": "https", "path": path}
+    assert container["readinessProbe"]["failureThreshold"] == 1
+    assert container["readinessProbe"]["periodSeconds"] == 2
+    assert pods["serve"]["spec"]["terminationGracePeriodSeconds"] >= 45
+    for deployment in (doc["spec"] for doc in docs if doc["kind"] == "Deployment"):
+        assert deployment["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}
+        assert deployment["minReadySeconds"] >= 5
 
 
 def test_only_controller_gets_kubernetes_access_and_only_server_gets_credentials_and_tls():

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,3 +52,36 @@ def test_headers_and_readiness():
         assert response.headers["Cache-Control"] == "no-store"
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
         store.ping.assert_called_once()
+
+
+def test_shutdown_stops_admission_before_closing_listeners(monkeypatch):
+    store = Mock()
+    app = server._app(store, {}, Mock())
+    rpc = Mock()
+    http = server._ManagementServer(server.uvicorn.Config(app), rpc)
+    shutdown = AsyncMock()
+    monkeypatch.setattr(server.uvicorn.Server, "shutdown", shutdown)
+
+    async def during_drain(seconds):
+        assert seconds == 5
+        rpc.stop.assert_called_once_with(grace=30)
+        shutdown.assert_not_called()
+        with TestClient(app) as client:
+            assert client.get("/healthz").status_code == 200
+            assert client.get("/readyz").status_code == 503
+            store.ping.assert_not_called()
+            named = "/v1/named/00000000-0000-0000-0000-000000000001"
+            for path in ("/v1/leases", "/v1/named", f"{named}/attach"):
+                rejected = client.post(path)
+                assert rejected.status_code == 503 and rejected.headers["Retry-After"] == "1"
+            for action in ("renew", "detach", "end"):
+                assert client.post(f"{named}/{action}", json={}).status_code == 401
+            store.acquire.assert_not_called()
+            lease = "/v1/leases/00000000-0000-0000-0000-000000000001"
+            for action in ("renew", "release"):
+                assert client.post(f"{lease}/{action}", json={"success": True}).status_code == 401
+
+    monkeypatch.setattr(server, "asyncio", Mock(sleep=during_drain, to_thread=asyncio.to_thread))
+    asyncio.run(http.shutdown())
+    shutdown.assert_awaited_once()
+    rpc.stop.return_value.wait.assert_called_once()

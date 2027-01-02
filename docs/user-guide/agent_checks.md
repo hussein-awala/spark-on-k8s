@@ -6,10 +6,14 @@ offline and decide whether to run it in a temporary Spark Connect workspace.
 The [experimental example](https://github.com/hussein-awala/spark-on-k8s/tree/main/examples/agent_checks)
 uses two small synthetic snapshots and returns one aggregate. It never writes
 an index, calls a model or exposes a Spark session to the requester.
+For the installed CLI and Python API, including duplicate and null checks,
+see [named workspace checks](workspace-checks.md).
 
 ## Preview offline
 
-From a checkout with the base package installed, pass the request on stdin.
+Install the wheel built from the same checkout in a virtual environment.
+The example imports the workspace implementation from that installation.
+From the checkout, pass the request on stdin.
 The preview uses the SDK's resource planner without contacting Kubernetes,
 reading storage or starting Spark.
 
@@ -36,7 +40,7 @@ The operator must review the exact request, checkout and target before execution
 
 - Install `spark-on-k8s[connect]` and `pyspark-client==4.3.0` on Python 3.11–3.14.
   Review the pinned Spark image, `spark` namespace and `spark` driver service account
-  in `check.py`. The runner uses in-cluster credentials.
+  in `spark_on_k8s/workspace.py`. The runner uses in-cluster credentials.
 - Follow the [private server prerequisites](spark_connect_server.md#prerequisites).
   Restrict the plaintext ClusterIP to the runner. Any client with network access
   can execute Spark code with the server's data permissions.

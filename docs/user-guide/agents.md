@@ -45,6 +45,7 @@ that the report may be shared with the chosen assistant.
 - [Analyze stage attempts](stage-analysis.md) — Read selected stage metrics from a trusted Spark History Server.
 - [Review Spark resource changes](tuning.md) — Compare plans with incident evidence and explicit cost assumptions.
 - [Review a SparkJob in CI](review-action.md) — Review SparkJob profiles and budgets in GitHub Actions.
+- [Approved workspace checks](workspace-checks.md) — Plan named synthetic checks for separate operator execution.
 
 ### Preserve evidence on a CI failure
 
@@ -164,6 +165,7 @@ To investigate a driver that still exists, an operator can configure a
 separate [live read-only server](live-investigation.md) for specific saved
 receipts. For a known application and specific stage attempts, use a separate
 [History Server session](stage-analysis.md#let-an-agent-read-this-selection).
+To preview a named check offline, start a separate [planning session](workspace-checks.md#plan-with-an-agent).
 Keep credentials and receipt files outside the assistant's workspace.
 
 ## Connect a local host

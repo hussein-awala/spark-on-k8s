@@ -17,6 +17,8 @@ _INCIDENT_OPERATIONS = {
     "run_compare",
     "run_stages",
     "analyze_spark_resources",
+    "workspace_plan",
+    "workspace_execute",
 }
 
 output_option = click.option(

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Stage Performance"
+  short_description: "Find slow stages and test explanations for long tasks"
+  default_prompt: "Use $spark-performance-analysis to explain which stage attempt deserves attention and what to measure next."

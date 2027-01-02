@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Cost Optimization"
+  short_description: "Compare Spark requests, runtimes and observed costs"
+  default_prompt: "Use $spark-cost-optimization to check whether this resource change reduces cost without breaching our budget."

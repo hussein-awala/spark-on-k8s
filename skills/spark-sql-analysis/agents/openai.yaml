@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark SQL Analysis"
+  short_description: "Review Spark SQL semantics and failed statements"
+  default_prompt: "Use $spark-sql-analysis to check this query for row loss, duplicate matches and replay risks."

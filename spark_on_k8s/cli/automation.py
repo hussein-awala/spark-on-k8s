@@ -14,6 +14,8 @@ _INCIDENT_OPERATIONS = {
     "run_inspect",
     "run_capture",
     "run_review",
+    "run_reproduce",
+    "run_notification",
     "run_compare",
     "run_stages",
     "analyze_spark_resources",

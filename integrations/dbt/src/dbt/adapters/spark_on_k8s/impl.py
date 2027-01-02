@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from dbt.adapters.base import available
 from dbt.adapters.contracts.relation import RelationType
 from dbt.adapters.spark import SparkAdapter
 from dbt.adapters.spark_on_k8s.__version__ import version
 from dbt.adapters.spark_on_k8s.connections import SparkOnK8SConnectionManager
+from dbt.adapters.spark_on_k8s.sql_retry import GatewayRead
 from dbt_common.exceptions import DbtRuntimeError
 
 
@@ -37,6 +39,21 @@ def _relation_metadata(information: str | None) -> tuple[RelationType, str | Non
 
 class SparkOnK8SAdapter(SparkAdapter):
     ConnectionManager = SparkOnK8SConnectionManager
+
+    @available
+    def gateway_read(self, kind: str) -> list[tuple]:
+        """Run one fixed metadata command on the current dbt gateway connection."""
+        if type(kind) is not str or kind.upper() not in GatewayRead.__members__:
+            raise DbtRuntimeError("gateway_read expects catalogs, databases, tables or views")
+        command = GatewayRead[kind.upper()]
+        conn = self.connections.get_thread_connection()
+        if conn.credentials.gateway is None or conn.credentials.method not in ("connect", "adbc"):
+            raise DbtRuntimeError("gateway_read requires a Spark Connect or ADBC gateway profile")
+        # Pass the enum directly so ordinary SQL and SQL comments cannot opt into resubmission.
+        with self.connections.exception_handler(command.value):
+            cursor = conn.handle.cursor()
+            cursor.execute(command)
+            return cursor.fetchall()
 
     def list_relations_without_caching(self, schema_relation):
         relations = []

@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 
 
 @contextmanager
-def statement_timer(seconds: int | None, cancel: Callable[[], None]) -> Iterator[None]:
-    """Request interruption on expiry and wait for the callback before returning."""
+def statement_timer(seconds: int | None, cancel: Callable[[], None]) -> Iterator[float | None]:
+    """Yield the monotonic deadline. Request interruption on expiry and join the callback."""
     if seconds is None:
         yield
         return
@@ -37,7 +37,7 @@ def statement_timer(seconds: int | None, cancel: Callable[[], None]) -> Iterator
     timer.start()
     try:
         try:
-            yield
+            yield deadline
         finally:
             overdue = monotonic() >= deadline
             # cancel() alone can race a callback that already started.

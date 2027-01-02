@@ -452,7 +452,7 @@ def gateway(driver):
     lease = Mock(spec=GatewayLease)
     lease.id = "843ac7cf-1a97-402e-a381-46a81aebb709"
     lease.endpoint = "sc://spark.example.org:443"
-    lease.config = SimpleNamespace(ca_file=None)
+    lease.config = SimpleNamespace(ca_file=None, sql_retries=0)
     lease.channel.return_value = driver.channel
     lease.token.return_value = "synthetic-credential"
     return lease
@@ -629,4 +629,79 @@ def test_gateway_ambiguous_sql_result_still_invalidates(driver, gateway, defect)
     assert "synthetic-credential" not in str(caught.value)
     gateway.invalidate.assert_called_once_with()
     driver.statement.execute_query.assert_called_once_with()
+    cursor.close()
+
+
+def _native_unavailable():
+    from google.rpc import code_pb2, status_pb2
+
+    error = NativeError("IO: [spark] temporary")
+    raw = status_pb2.Status(code=code_pb2.UNAVAILABLE, message="temporary").SerializeToString()
+    error.details = [(b"spark.connect.grpc_status", raw)]
+    return error
+
+
+def test_gateway_adbc_preflight_and_typed_read_share_retries(driver, gateway, monkeypatch):
+    import grpc
+    from dbt.adapters.spark_on_k8s.sql_retry import GatewayRead
+
+    gateway.config.sql_retries = 2
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    status = driver.stub.GetStatus.side_effect
+    unavailable = grpc.RpcError()
+    unavailable.code = lambda: grpc.StatusCode.RESOURCE_EXHAUSTED
+
+    def first_busy(*args, **kwargs):
+        driver.stub.GetStatus.side_effect = status
+        raise unavailable
+
+    driver.stub.GetStatus.side_effect = first_busy
+    delay = Mock()
+    monkeypatch.setattr("dbt.adapters.spark_on_k8s.sql_retry.sleep", delay)
+    driver.statement.execute_query.side_effect = [_native_unavailable(), stream()]
+    cursor.execute(GatewayRead.DATABASES)
+    assert len(cursor.fetchall()) == 4
+    assert delay.call_count == 2 and driver.stub.GetStatus.call_count == 4
+    assert driver.statement.execute_query.call_count == 2
+    driver.statement.set_sql_query.assert_called_once_with("SHOW DATABASES")
+    gateway.invalidate.assert_not_called()
+    cursor.close()
+
+
+@pytest.mark.parametrize("scenario", ["write", "text", "malformed", "unknown", "sqlstate", "partial"])
+def test_gateway_adbc_refuses_unsafe_retries(driver, gateway, scenario):
+    from dbt.adapters.spark_on_k8s.sql_retry import GatewayRead
+
+    gateway.config.sql_retries = 2
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    error = _native_unavailable()
+    query = GatewayRead.TABLES
+    if scenario == "write":
+        query = "INSERT INTO t VALUES (1)"
+    elif scenario == "text":
+        query = "SHOW TABLES"
+    elif scenario == "malformed":
+        error.details = [(b"spark.connect.grpc_status", b"malformed")]
+    elif scenario == "unknown":
+        error.details = None
+    elif scenario == "sqlstate":
+        error.sqlstate = "42703"
+    if scenario == "partial":
+        batch = pa.record_batch([[1]], names=["id"])
+
+        def batches():
+            yield batch
+            raise error
+
+        driver.statement.execute_query.return_value = (
+            pa.RecordBatchReader.from_batches(batch.schema, batches()),
+            -1,
+        )
+    else:
+        driver.statement.execute_query.side_effect = error
+    with pytest.raises(DbtRuntimeError):
+        cursor.execute(query)
+    driver.statement.execute_query.assert_called_once()
+    assert cursor.fetchall() == []
+    gateway.invalidate.assert_called_once()
     cursor.close()

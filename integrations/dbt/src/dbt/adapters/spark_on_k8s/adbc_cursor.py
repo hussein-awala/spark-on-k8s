@@ -14,6 +14,7 @@ from uuid import uuid4
 from dbt.adapters.spark.connections import SparkConnectionWrapper
 from dbt.adapters.spark_on_k8s.connect_cursor import bind_sql, result_limit
 from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
+from dbt.adapters.spark_on_k8s.sql_retry import GatewayRead, checked_submit
 from dbt_common.exceptions import DbtRuntimeError
 
 if TYPE_CHECKING:
@@ -269,11 +270,12 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
     def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
         self.cursor()
         try:
-            with statement_timer(self._query_timeout, self.cancel):
+            with statement_timer(self._query_timeout, self.cancel) as deadline:
                 self._check_gateway()
-                self._status()
+                if not self._gateway or not self._gateway.config.sql_retries:
+                    self._status()
                 self._ensure_active()
-                table = self._execute(sql, bindings)
+                table = self._execute(sql, bindings, deadline)
             self._ensure_active()
             self._table = table
         except BaseException as error:
@@ -291,20 +293,37 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
                 ) from None
             raise
 
-    def _execute(self, sql, bindings):
+    def _execute(self, sql, bindings, deadline):
         import pyarrow as pa
         from adbc_driver_manager import AdbcStatement
 
         remaining = result_limit.get()
         batches = []
         with AdbcStatement(self._connection.adbc_connection) as statement:
+            read = type(sql) is GatewayRead and bindings is None
             if bindings is None:
-                statement.set_sql_query(sql)
+                statement.set_sql_query(sql.value if read else sql)
             else:
                 statement.set_options(**{"spark.query.logical_plan": _bound_plan(sql, bindings)})
-            self._check_gateway()
-            self._ensure_active()
-            stream, _ = statement.execute_query()
+
+            def submit():
+                self._check_gateway()
+                self._ensure_active()
+                return statement.execute_query()
+
+            if self._gateway and self._gateway.config.sql_retries:
+                stream, _ = checked_submit(
+                    submit,
+                    read=read,
+                    lease=self._gateway,
+                    check=self._ensure_active,
+                    get_status=self._stub.GetStatus,
+                    session_id=self._session_id,
+                    server_id=self._server_id,
+                    deadline=deadline,
+                )
+            else:
+                stream, _ = submit()
             with pa.RecordBatchReader.from_stream(stream) as reader:
                 schema = reader.schema
                 # Drain even after the requested prefix. Spark can report an error

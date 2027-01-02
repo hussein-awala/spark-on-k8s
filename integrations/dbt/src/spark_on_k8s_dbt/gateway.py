@@ -36,6 +36,7 @@ class GatewayConfig:
     slots: int = 4
     startup_timeout: int = 180
     ca_file: str | None = None
+    sql_retries: int = 0
 
     @classmethod
     def parse(cls, method, values):
@@ -65,6 +66,8 @@ class GatewayConfig:
             raise DbtRuntimeError("gateway.slots must be a positive integer")
         if type(cfg.startup_timeout) is not int or not 1 <= cfg.startup_timeout <= 3600:
             raise DbtRuntimeError("gateway.startup_timeout must be 1 to 3600 whole seconds")
+        if type(cfg.sql_retries) is not int or not 0 <= cfg.sql_retries <= 3:
+            raise DbtRuntimeError("gateway.sql_retries must be a whole number from 0 to 3")
         if method == "adbc" and cfg.ca_file:
             raise DbtRuntimeError("ADBC requires a system-trusted certificate. Use Connect for ca_file.")
         return cfg

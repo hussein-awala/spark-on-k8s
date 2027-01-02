@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
 from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
+from dbt.adapters.spark_on_k8s.sql_retry import GatewayRead, checked_submit
+from spark_on_k8s_dbt.gateway import GatewayLease
 
 if TYPE_CHECKING:
-    from spark_on_k8s_dbt.gateway import GatewayLease
-
     from spark_on_k8s.connect import ConnectProfile
 
 
@@ -104,6 +104,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         expected_app_id: str,
         query_timeout: int | None = None,
     ):
+        self._gateway = profile if isinstance(profile, GatewayLease) and profile.config.sql_retries else None
         self._query_timeout = query_timeout
         self._closed = False
         self._cancelled = False
@@ -112,6 +113,8 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         self._context = profile.session(expected_app_id=expected_app_id)
         self._session = self._context.__enter__()
         try:
+            if self._gateway:
+                self._server_id = self._session.client._server_session_id
             for key, value in (parameters or {}).items():
                 self._session.conf.set(key, value)
         except BaseException as error:
@@ -137,22 +140,39 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
     def execute(self, sql: str, bindings: Sequence[Any] | None = None) -> None:
         self._ensure_can_execute()
         self.cursor()
-        with statement_timer(self._query_timeout, self.cancel):
-            results, description = self._execute(sql, bindings)
+        with statement_timer(self._query_timeout, self.cancel) as deadline:
+            results, description = self._execute(sql, bindings, deadline)
         self._ensure_can_execute()
         self._description = description
         self._rows = results
 
-    def _execute(self, sql, bindings):
-        if bindings is None:
+    def _execute(self, sql, bindings, deadline):
+        read = type(sql) is GatewayRead and bindings is None
+        query = sql.value if read else sql
+        if bindings is not None:
+            query, values = bind_sql(sql, bindings)
+
+        def submit():
             self._ensure_can_execute()
-            frame = self._session.sql(sql)
+            if bindings is None:
+                return self._session.sql(query)
+            return self._session.sql(query, args=values)
+
+        if self._gateway:
+            frame = checked_submit(
+                submit,
+                read=read,
+                lease=self._gateway,
+                check=self._ensure_can_execute,
+                get_status=self._session.client._stub.GetStatus,
+                session_id=self._session.session_id,
+                server_id=self._server_id,
+                deadline=deadline,
+            )
         else:
-            sql, values = bind_sql(sql, bindings)
-            self._ensure_can_execute()
-            frame = self._session.sql(sql, args=values)
-        # Iterate in batches and drain even after the requested prefix. Late
-        # executor failures must reach dbt before the statement reports success.
+            frame = submit()
+        # Drain the iterator even after the requested prefix so late errors
+        # reach dbt before the statement reports success.
         self._ensure_can_execute()
         limit = result_limit.get()
         results = deque()

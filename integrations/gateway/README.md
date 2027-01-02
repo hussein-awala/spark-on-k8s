@@ -45,3 +45,155 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv-gateway" uv sync \
 # Export GATEWAY_TEST_DSN from the local test environment first.
 .venv-gateway/bin/python -I -m pytest integrations/gateway/tests
 ```
+
+## Start the services
+
+Build the gateway wheel separately. Install it in the runtime image. The
+`serve` process hosts two TLS listeners, gRPC on 15002 and HTTPS on 8443.
+Only `controller` needs Kubernetes API credentials. Run `migrate` once before
+starting workers. `check` verifies that the registry tables are readable.
+
+```bash
+spark-on-k8s-gateway migrate --config /etc/gateway/config.json
+spark-on-k8s-gateway check --config /etc/gateway/config.json
+# Start these as independent processes in the cluster.
+spark-on-k8s-gateway serve --config /etc/gateway/config.json
+spark-on-k8s-gateway controller --config /etc/gateway/config.json
+```
+
+A minimal configuration follows. Choose resources, a shared catalog and
+warehouse appropriate to your workload. The example alone is suitable for
+simple SQL checks. Every client of a profile runs as its Spark service account.
+Keep unrelated trust domains in separate deployments.
+
+```json
+{
+  "database_file": "/etc/gateway/secrets/database",
+  "identity_file": "/etc/gateway/secrets/identities.json",
+  "cert_file": "/etc/gateway/tls/tls.crt",
+  "key_file": "/etc/gateway/tls/tls.key",
+  "profiles": {
+    "analytics": {
+      "revision": "1",
+      "max_drivers": 4,
+      "max_sessions": 8,
+      "startup_seconds": 180,
+      "lease_seconds": 120,
+      "idle_seconds": 300,
+      "compute": {
+        "namespace": "spark",
+        "service_account": "spark-driver",
+        "image": "apache/spark:4.3.0-scala2.13-java21-python3-ubuntu",
+        "server_jar": "local:///opt/spark/jars/spark-connect_2.13-4.3.0.jar",
+        "max_runtime": 3600
+      }
+    }
+  }
+}
+```
+
+Use the same profile revision on every worker and edge. Drain before changing
+policy. Bump the revision whenever identity, compute, credentials, permissions,
+catalog or resource settings change. A lease does not extend the driver's hard
+runtime limit. Allocate enough time for startup, the run, cleanup and idle.
+
+The database file contains a PostgreSQL DSN. Use verified TLS to a single
+writable primary. Mount the identity file as a private Secret. Replace these
+placeholders with distinct random bearer credentials (at least 32 printable
+ASCII characters, no spaces or commas) and real expiration times with a time
+zone. Generate at least 32 random bytes per credential. Never commit them.
+
+```json
+{"identities":[
+  {"name":"dbt-ci","profile":"analytics","token":"<workload-secret>","expires_at":"2030-01-01T00:00:00Z"},
+  {"name":"platform","operator":true,"token":"<operator-secret>","expires_at":"2030-01-01T00:00:00Z"}
+]}
+```
+
+Distribute only the individual token to its client. Operators can inspect
+and drain compute but cannot run Spark requests. Workloads cannot use
+operator endpoints. The server reads the identity file again on every call
+and periodically on long streams. To rotate a key, briefly publish two
+tokens for the same name and grant, move clients, then remove the older one.
+Update the whole file atomically. Allow for Secret propagation across Pods.
+Do not recycle identity names. Restart to reload the certificate or DSN.
+
+## Client and operator contract
+
+A native Spark Connect 4.3 client uses the gateway's TLS address and a
+bearer token. The first eligible RPC acquires compute for that session.
+A cold start can outlast short client deadlines. Use a longer deadline or
+make an explicit reservation before opening worker sessions.
+
+```python
+from pathlib import Path
+from urllib.parse import quote
+
+from pyspark.sql.connect.session import SparkSession
+
+token = Path("/run/identity/spark-token").read_text().strip()
+address = "sc://gw-analytics.spark-gateway.svc:15002/"
+with SparkSession.builder.remote(address + ";use_ssl=true;token=" + quote(token, safe="")).create() as spark:
+    print(spark.sql("SELECT sum(id) FROM range(1000)").first())
+```
+
+Use a trusted certificate. Never log the connection URL. Foundry ADBC uses
+the Spark driver's Connect backend (`spark.api=connect`) over TLS. Clients
+must supply canonical session UUIDs and stable ExecutePlan operation UUIDs.
+Artifact upload and session cloning are disabled.
+
+For Spark 4.3 JDBC, use `org.apache.spark:spark-connect-client-jdbc_2.13:4.3.0`
+and driver `org.apache.spark.sql.connect.client.jdbc.SparkConnectDriver`.
+Provide the same authenticated `sc://` URI through `SPARK_REMOTE` in a
+dedicated process and open `jdbc:sc://gw-analytics.spark-gateway.svc:15002/;use_ssl=true`
+with `DriverManager`. Fix both endpoints to the same trusted host. Keep
+the URI private and out of logs. Configure the JVM truststore and use
+`--add-opens=java.base/java.nio=ALL-UNNAMED` with JDK 21. Use plain statements
+and auto-commit. Prepared statements and transactions are unsupported.
+HiveServer2 JDBC and PyHive require a separate service such as Kyuubi.
+
+Every business API call requires `Authorization: Bearer <token>`. The
+management API returns no backend addresses or credentials.
+
+| Request | Contract |
+|---|---|
+| `POST /v1/leases` | Send a fresh UUID `request_id` and positive integer `slots`. Retry acquisition with the same inputs to resolve an uncertain reply. A 429 indicates temporary saturation. |
+| `GET /v1/leases/{id}` | Poll under the original identity up to the startup deadline. Wait for `ready` and verify the returned `app_id` through each physical session. |
+| `POST /v1/leases/{id}/renew` | Renew before expiry. Send the lease UUID as `x-spark-reservation` alongside authorization on all Spark RPCs, including interruption and release. |
+| `POST /v1/leases/{id}/release` | Close every physical session first. Send `{"success":true}` only after a fully clean run. Send false after failure. Verify the returned state. |
+| `GET /v1/overview` | Operator view of active totals and at most 100 recent records per resource, including history. |
+| `POST /v1/drivers/{id}/drain` | Operator request to retire the generation after the current run. The controller confirms deletion separately. |
+| `GET /metrics` | Operator-only aggregate driver, lease and session gauges. |
+| `GET /healthz`, `GET /readyz` | Public process liveness and registry availability. Neither proves Spark or Kubernetes readiness. |
+
+## Scale and recovery
+
+Scale edge replicas for concurrent streams and network traffic. Each instance
+accepts up to 32 simultaneous RPCs and admits at most 16 concurrent startup
+and streaming calls to leave room for control requests. Each message is
+limited to 128 MiB. Size memory against actual Arrow batch sizes. Scale
+controllers for parallel startup and retirement. Each controller processes
+one claimed task at a time. Budget up to eight PostgreSQL connections per
+process plus migration and operational headroom.
+
+When capacity is full, admission waits only within the configured gRPC
+budget or returns an HTTP overload response. There is no durable waiting
+queue or prewarmed floor. Scale Spark executors separately from driver count.
+A driver is reusable only by its previous principal and compatible profile.
+Track cold-start time, failed admissions, idle cost and quarantine count.
+Test the slowest jobs and burst arrivals against your own targets.
+
+All replicas resolve the same durable session binding. On an edge loss,
+a compatible client may reattach to retained results on the original Spark
+application. On driver loss, end the session. A new driver cannot recover
+its temporary objects. Control calls cannot provision replacement compute.
+The gateway never resends an execution to recover a missing result. A new
+operation ID is a new request. Verify table commits independently before
+retrying any interrupted write. SQL, plans and Arrow bytes are never stored
+in the registry. The proxy sanitizes backend errors and strips their trailers,
+so detailed troubleshooting may require private driver logs.
+
+This service assumes trusted client code. It does not sandbox arbitrary Spark
+SQL or provide row-level authorization. Only gateway and controller Pods should
+reach the private driver port. Require enforced network policy and restrict
+port forwarding and direct access to driver Services.

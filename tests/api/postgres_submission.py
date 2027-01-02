@@ -160,6 +160,7 @@ def test_failed_dispatch_never_reopens_key(server, ledger, monkeypatch, failure)
             raise LedgerError(503, "ledger_unavailable", "Unavailable")
 
         monkeypatch.setattr(SubmissionLedger, "record", fail)
+        monkeypatch.setattr("spark_on_k8s.api.submission_ledger._RECEIPT_SECONDS", 0.25)
     response = client.post(SUBMIT, headers=key, json=job)
     assert response.status_code >= 500 and "private" not in response.text
     for route in (LOOKUP, SUBMIT):
@@ -186,7 +187,8 @@ def test_database_loss_cannot_fall_back_to_unkeyed_submission(server, ledger):
     api.create_namespaced_pod.assert_not_called()
 
 
-def test_completion_requires_exact_immutable_identity(ledger):
+@pytest.mark.parametrize("accepted", [False, True])
+def test_completion_requires_exact_immutable_identity(ledger, accepted):
     from spark_on_k8s.utils.run import RunHandle
 
     key = str(uuid4())
@@ -196,7 +198,92 @@ def test_completion_requires_exact_immutable_identity(ledger):
     for invalid in [plan, replace(run, namespace="other"), replace(run, driver_pod="other")]:
         with pytest.raises(LedgerError):
             ledger.record(key, "content", invalid, accepted=True)
-    ledger.record(key, "content", run, accepted=True)
-    with pytest.raises(LedgerError):
-        ledger.record(key, "content", replace(run, driver_uid="new"), accepted=True)
-    assert ledger.resolve(key, "content") == run
+    ledger.record(key, "content", run, accepted=accepted)
+    # A second confirmation may read an identical receipt but cannot rewrite it.
+    with ledger._transaction() as db:
+        initial = db.execute("SELECT xmin::text AS version FROM remote_submission_v1").fetchone()
+    ledger.persist(key, "content", run, accepted=accepted)
+    for store, identity, document, attempt, outcome in (
+        (ledger, key, "content", run, not accepted),
+        (ledger, key, "content", replace(run, driver_uid="new"), accepted),
+        (ledger, key, "content", replace(run, namespace="other"), accepted),
+        (ledger, key, "content", replace(run, app_id="other"), accepted),
+        (ledger, key, "content", replace(run, driver_pod="other"), accepted),
+        (ledger, key, "other", run, accepted),
+        (ledger, str(uuid4()), "content", run, accepted),
+        (replace(ledger, principal="other"), key, "content", run, accepted),
+    ):
+        with pytest.raises(LedgerError) as error:
+            store.persist(identity, document, attempt, accepted=outcome)
+        assert not error.value.retryable
+    with ledger._transaction() as db:
+        assert db.execute("SELECT xmin::text AS version FROM remote_submission_v1").fetchone() == initial
+    if accepted:
+        assert ledger.resolve(key, "content") == run
+    else:
+        with pytest.raises(LedgerError) as error:
+            ledger.resolve(key, "content")
+        assert error.value.attempt == run.to_dict()
+
+
+@pytest.mark.parametrize("committed", [False, True], ids=["before_commit", "lost_ack"])
+@pytest.mark.parametrize("partial", [False, True], ids=["accepted", "service_failed"])
+def test_failed_first_receipt_write_recovers_original_uid(server, ledger, monkeypatch, committed, partial):
+    client, api, _, _ = server
+    key, job = headers(), job_document()
+    if partial:
+        api.create_namespaced_service.side_effect = ApiException(status=500, reason="private")
+    record = SubmissionLedger.record
+    writes = []
+
+    def fail_once(store, **kwargs):
+        writes.append(kwargs)
+        if len(writes) > 1 or committed:
+            record(store, **kwargs)
+        if len(writes) == 1:
+            raise LedgerError(503, "ledger_unavailable", "Lost database response")
+
+    monkeypatch.setattr(SubmissionLedger, "record", fail_once)
+    result = client.post(SUBMIT, headers=key, json=job)
+    # A new worker must see the exact driver even if the original HTTP reply was lost.
+    submission_ledger.cache_clear()
+    assert submission_ledger() is not ledger
+    lookup = client.post(LOOKUP, headers=key, json=job)
+    replay = client.post(SUBMIT, headers=key, json=job)
+    if partial:
+        assert result.status_code == 502
+        for response in (lookup, replay):
+            assert response.status_code == 503 and "run" not in response.json()
+            assert response.json()["attempt"]["driver_uid"] == "driver-uid"
+    else:
+        assert result.status_code == replay.status_code == 201
+        assert lookup.status_code == 200 and lookup.json()["run"]["driver_uid"] == "driver-uid"
+        assert result.json()["run"] == lookup.json()["run"] == replay.json()["run"]
+    assert len(writes) == 2 and writes[0] == writes[1]
+    api.create_namespaced_pod.assert_called_once()
+    api.create_namespaced_service.assert_called_once()
+
+
+def test_database_rolls_back_first_write_then_recovers(server, ledger):
+    # Sequence values survive rollback. Inject a real serialization failure
+    # inside the UPDATE, then let PostgreSQL commit the second transaction.
+    with ledger._transaction() as db:
+        db.execute("""
+            CREATE SEQUENCE writes;
+            CREATE FUNCTION interrupt_first() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF nextval('writes') = 1 THEN
+                    RAISE serialization_failure;
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER interrupt BEFORE UPDATE ON remote_submission_v1
+            FOR EACH ROW EXECUTE FUNCTION interrupt_first()
+        """)
+    client, api, _, _ = server
+    key, job = headers(), job_document()
+    result = client.post(SUBMIT, headers=key, json=job)
+    assert result.status_code == 201 and result.json()["run"]["driver_uid"] == "driver-uid"
+    with ledger._transaction() as db:
+        assert db.execute("SELECT last_value FROM writes").fetchone()["last_value"] == 2
+    api.create_namespaced_pod.assert_called_once()

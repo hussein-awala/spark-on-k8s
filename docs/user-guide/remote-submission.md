@@ -448,8 +448,17 @@ and application inputs consistent across replicas.
 
 The server validates a plan, then commits the unique key and planned identity in PostgreSQL
 before calling Kubernetes. Only the successful inserter may launch. The server records
-acceptance only after submission returns with a matching UID-bearing handle. If the worker
-exits between these steps, the reservation remains uncertain indefinitely. No worker takes
+acceptance only after submission returns with a matching UID-bearing handle. For transient
+database errors the worker retries only the receipt write, with exponential backoff and
+a five-second retry window. A blocked connection may take longer to return. A lost commit
+reply counts as confirmed only if PostgreSQL already holds the same key, operator,
+document fingerprint, run identity including the UID, and acceptance state. A partial
+submission can never be promoted to accepted by this retry. It never repeats the
+Kubernetes launch.
+
+If the worker exits between reservation and receipt storage, or exhausts the retry window,
+use lookup. A committed receipt may still be available. Without one, the reservation
+remains uncertain indefinitely. No worker takes
 it over, even if the driver seems absent. Inspect the original target, audit log and output
 state before authorizing a new attempt. A driver created before a later Service failure
 can have a known UID and still be an incomplete submission.

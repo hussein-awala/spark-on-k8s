@@ -1112,3 +1112,29 @@ def test_database_configuration_requires_both_settings(monkeypatch):
     submission_ledger.cache_clear()
     with pytest.raises(ValueError, match="both"):
         submission_ledger()
+
+
+def test_receipt_outage_has_a_fixed_retry_budget(monkeypatch):
+    from spark_on_k8s.api import submission_ledger as module
+    from spark_on_k8s.utils.run import RunHandle
+
+    now = 100.0
+    attempts = []
+
+    def advance(delay):
+        nonlocal now
+        now += delay
+
+    def unavailable(store, **kwargs):
+        attempts.append((now, kwargs["deadline"]))
+        raise module.LedgerError(503, "ledger_unavailable", "Unavailable")
+
+    monkeypatch.setattr(module, "monotonic", lambda: now)
+    monkeypatch.setattr(module, "sleep", advance)
+    monkeypatch.setattr(module.SubmissionLedger, "record", unavailable)
+    run = RunHandle(namespace="analytics", app_id="app", driver_pod="app-driver", driver_uid="uid")
+    with pytest.raises(module.LedgerError):
+        module.SubmissionLedger("", "operator").persist(str(uuid4()), "document", run, accepted=True)
+    assert 1 < len(attempts) < 12
+    assert all(start < deadline == 105.0 for start, deadline in attempts)
+    assert 104.0 <= now < 105.0

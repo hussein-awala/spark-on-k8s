@@ -8,9 +8,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from time import monotonic, sleep
 
 from spark_on_k8s.utils.run import RunHandle, valid_driver_uid
 
+_RECEIPT_SECONDS = 5.0
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS remote_submission_v1 (
     request_id uuid PRIMARY KEY,
@@ -30,18 +32,20 @@ CREATE TABLE IF NOT EXISTS remote_submission_v1 (
 class LedgerError(Exception):
     """Only these sanitized diagnostics may be passed to the caller."""
 
-    def __init__(self, status, code, message, attempt=None):
+    def __init__(self, status, code, message, attempt=None, *, retryable=True):
         super().__init__(message)
         self.status = status
         self.code = code
         self.attempt = attempt
+        self.retryable = retryable and code == "ledger_unavailable"
 
 
-def _unavailable():
+def _unavailable(*, retryable=False):
     return LedgerError(
         503,
         "ledger_unavailable",
         "Submission record unavailable. Check the original request before taking further action.",
+        retryable=retryable,
     )
 
 
@@ -51,7 +55,7 @@ class SubmissionLedger:
     principal: str
 
     @contextmanager
-    def _transaction(self):
+    def _transaction(self, *, deadline=None):
         try:
             import psycopg
             from psycopg.rows import dict_row
@@ -59,11 +63,31 @@ class SubmissionLedger:
             raise RuntimeError("The remote submission ledger requires psycopg 3.") from None
 
         try:
-            with psycopg.connect(self.dsn, connect_timeout=5, row_factory=dict_row) as db:
-                db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL synchronous_commit = on")
+            # libpq has a minimum connection timeout of two seconds. Limit
+            # individual receipt attempts so one stalled connection can recover.
+            timeout = 5 if deadline is None else 2
+            with psycopg.connect(self.dsn, connect_timeout=timeout, row_factory=dict_row) as db:
+                ms = 5000 if deadline is None else min(1000, int((deadline - monotonic()) * 1000))
+                if ms < 1:
+                    raise _unavailable()
+                db.execute(
+                    "SELECT set_config('statement_timeout', %s, true), "
+                    "set_config('synchronous_commit','on',true)",
+                    (str(ms),),
+                )
                 yield db
-        except psycopg.Error:
-            raise _unavailable() from None
+        except psycopg.Error as error:
+            # Retry a lost connection, serialization failure, deadlock, exhausted
+            # connections, lock/statement timeout or database restart. Authentication,
+            # schema and integrity errors require intervention.
+            state = error.sqlstate
+            transient = (
+                isinstance(error, psycopg.OperationalError)
+                if state is None
+                else state.startswith("08")
+                or state in {"40001", "40P01", "53300", "55P03", "57014", "57P01", "57P02", "57P03"}
+            )
+            raise _unavailable(retryable=transient) from None
 
     def migrate(self):
         with self._transaction() as db:
@@ -113,26 +137,59 @@ class SubmissionLedger:
             raise _unavailable()
         return run
 
-    def record(self, request_id, fingerprint, run: RunHandle, *, accepted: bool):
-        if not valid_driver_uid(run.driver_uid):
+    def persist(self, request_id, fingerprint, run: RunHandle, *, accepted: bool):
+        """Retry only this worker's receipt. Never reopen admission or invoke Kubernetes."""
+        deadline = monotonic() + _RECEIPT_SECONDS
+        delay = 0.1
+        while True:
+            try:
+                self.record(
+                    request_id=request_id,
+                    fingerprint=fingerprint,
+                    run=run,
+                    accepted=accepted,
+                    deadline=deadline,
+                )
+                return
+            except LedgerError as error:
+                if not error.retryable or monotonic() + delay >= deadline:
+                    raise
+                sleep(delay)
+                if monotonic() >= deadline:
+                    raise
+                delay = min(1.0, delay * 2)
+
+    def record(self, request_id, fingerprint, run: RunHandle, *, accepted: bool, deadline=None):
+        if not valid_driver_uid(run.driver_uid) or type(accepted) is not bool:
             raise _unavailable()
-        with self._transaction() as db:
-            # Matching the original plan also fences a delayed or misdirected writer.
-            if not db.execute(
+        with self._transaction(deadline=deadline) as db:
+            # A zero-row update can mean our previous commit succeeded. Confirm
+            # every field without rewriting a partial or accepted receipt.
+            values = (
+                run.driver_uid,
+                accepted,
+                request_id,
+                self.principal,
+                fingerprint,
+                run.namespace,
+                run.app_id,
+                run.driver_pod,
+            )
+            updated = db.execute(
                 """UPDATE remote_submission_v1 SET driver_uid=%s,accepted=%s
                    WHERE request_id=%s AND principal=%s AND fingerprint=%s AND namespace=%s
                    AND app_id=%s AND driver_pod=%s AND driver_uid IS NULL AND NOT accepted""",
-                (
-                    run.driver_uid,
-                    accepted,
-                    request_id,
-                    self.principal,
-                    fingerprint,
-                    run.namespace,
-                    run.app_id,
-                    run.driver_pod,
-                ),
-            ).rowcount:
+                values,
+            ).rowcount
+            if (
+                not updated
+                and not db.execute(
+                    """SELECT 1 FROM remote_submission_v1 WHERE driver_uid=%s AND accepted=%s
+                   AND request_id=%s AND principal=%s AND fingerprint=%s AND namespace=%s
+                   AND app_id=%s AND driver_pod=%s""",
+                    values,
+                ).fetchone()
+            ):
                 raise _unavailable()
 
 

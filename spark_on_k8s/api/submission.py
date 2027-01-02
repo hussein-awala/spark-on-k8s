@@ -166,10 +166,10 @@ def _execute(document, preview, *, request_id=None, lookup=False):
         if (created := client.last_submitted_run) is not None:
             note(driver_pod=created.driver_pod, driver_uid=created.driver_uid)
             if ledger is not None:
-                ledger.record(**binding, run=created, accepted=False)
+                ledger.persist(**binding, run=created, accepted=False)
         raise
     if ledger is not None:
-        ledger.record(**binding, run=run, accepted=True)
+        ledger.persist(**binding, run=run, accepted=True)
     return _receipt(run, **binding)
 
 

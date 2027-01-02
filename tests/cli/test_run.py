@@ -63,7 +63,7 @@ def document(result, code, command):
 
 def test_run_group_registered_and_read_only():
     assert run_cli in _commands()
-    assert set(run_cli.commands) == {*COMMANDS, "link", "inspect", "capture", "review", "compare"}
+    assert set(run_cli.commands) == {*COMMANDS, "link", "inspect", "capture", "review", "compare", "stages"}
 
 
 @pytest.mark.parametrize(("command", "code"), [("status", 0), ("wait", 3)])

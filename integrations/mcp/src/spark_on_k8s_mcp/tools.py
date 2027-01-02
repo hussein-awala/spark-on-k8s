@@ -19,6 +19,7 @@ class Tool:
     output_schema: dict
     invoke: Callable[[dict], Awaitable[BaseModel]]
     slots: tuple[str, ...] = ()
+    remote: bool = False
 
     def definition(self, name: str) -> types.Tool:
         schema = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -32,7 +33,10 @@ class Tool:
             inputSchema=schema,
             outputSchema=self.output_schema,
             annotations=types.ToolAnnotations(
-                readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=bool(self.slots)
+                readOnlyHint=True,
+                destructiveHint=False,
+                idempotentHint=True,
+                openWorldHint=self.remote or bool(self.slots),
             ),
         )
 

@@ -92,6 +92,7 @@ release that knows it.
 | API image version tags | Stable | An exact version tag identifies a release; `X.Y` and `latest` move as the [release runbook](../releases.md#implementation-and-dry-run) describes. Pin a digest to fix the contents |
 | API image contents, base image and file layout | Internal | Rebuilt for each release |
 | [Capture and compare run evidence](evidence.md) | Experimental | Save private evidence and compare two attempts after the drivers have gone away. |
+| [Analyze stage attempts](stage-analysis.md) | Experimental | Read selected stage metrics from a trusted Spark History Server. |
 | [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter with operator-selected [live inspection](live-investigation.md). Tool names, accepted inputs and projections may change. |
 | `dbt-spark-on-k8s` adapter: profile fields, commands and Python modules | Experimental | Separate distribution with its own versions from 0.1.0; any release may change it; [managed dbt](dbt.md) |
 | Examples, starters and test fixtures | Internal | Copy and adapt them; their assertions describe what was tested |

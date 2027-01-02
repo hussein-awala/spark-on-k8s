@@ -42,6 +42,7 @@ that the report may be shared with the chosen assistant.
 ## More workflows
 
 - [Capture and compare run evidence](evidence.md) — Save private evidence and compare two attempts after the drivers have gone away.
+- [Analyze stage attempts](stage-analysis.md) — Read selected stage metrics from a trusted Spark History Server.
 
 ### Preserve evidence on a CI failure
 
@@ -108,8 +109,9 @@ options and path. Check skipped documents even when `migration_ready` is true.
 ## Select and preview MCP inputs
 
 Install from a reviewed source checkout with uv and Python 3.11–3.14. The
-adapter has its own environment and lockfile. It needs no Spark or Kubernetes
-package. The following commands run from the repository root.
+adapter has its own environment and lockfile. Basic report and plan review
+requires no SDK. To compare bundles or use a live reader, install the matching
+[checkout SDK](live-investigation.md) in the adapter environment. The following commands run from the repository root.
 
 ```bash
 uv sync --project integrations/mcp --python 3.12 --locked --no-editable
@@ -118,12 +120,13 @@ adapter="$PWD/integrations/mcp/.venv/bin/spark-on-k8s-mcp"
 ```
 
 `--preview` prints exactly the results available to the host and exits. Choose
-either or both inputs. Any invalid selection stops startup.
+one or more complete file selections. Any invalid selection stops startup.
 
 | Operator selection | Tool available to the assistant | Accepted files |
 | --- | --- | --- |
 | `--report incident.json` | `inspect_spark_run()` | One `run_inspect` v1 result, including an inspection error, or a 0.14 [redacted summary](diagnostics.md#export-a-summary-from-the-cli-or-python). Up to 64 KiB and 256 incident finding groups. |
 | `--baseline base.json --candidate proposed.json` | `compare_spark_plans()` | Two v1 JSON previews with the same positive CPU and memory ceilings. Up to 1 MiB per plan. |
+| `--before-bundle a.json --after-bundle b.json` | `compare_spark_runs()` | Two [private captures](evidence.md). Requires a matching SDK. |
 
 Use regular, UTF-8 JSON files in a private directory under operator control.
 The adapter rejects symlink inputs, duplicate keys and unknown report fields.
@@ -156,7 +159,9 @@ storage and accelerators.
 
 To investigate a driver that still exists, an operator can configure a
 separate [live read-only server](live-investigation.md) for specific saved
-receipts. Keep credentials and receipt files outside the assistant's workspace.
+receipts. For a known application and specific stage attempts, use a separate
+[History Server session](stage-analysis.md#let-an-agent-read-this-selection).
+Keep credentials and receipt files outside the assistant's workspace.
 
 ## Connect a local host
 

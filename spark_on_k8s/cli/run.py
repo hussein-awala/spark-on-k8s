@@ -80,6 +80,29 @@ def wait(receipt, timeout, poll_interval, output):
             click.echo(f"App {run.app_id} has terminated with status {result['status'].value}")
 
 
+@run_cli.command()
+@receipt_argument
+@click.option("--history-url", required=True, help="Trusted Spark History Server base URL.")
+@click.option("--stage", multiple=True, required=True, help="Exact ID:ATTEMPT pair. Repeat up to ten times.")
+@click.option("--application-attempt-id", help="Select one Spark application attempt when multiple exist.")
+@click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+@_timeout(maximum=30)
+def stages(receipt, history_url, stage, application_attempt_id, output, timeout):
+    """Analyze selected Spark stage attempts without reading task lists (experimental)."""
+    from spark_on_k8s.stage_analysis import analyze_stages, parse_stage
+
+    with execution("run_stages", "", output) as result:
+        result.update(
+            analyze_stages(
+                read_receipt(receipt),
+                history_url=history_url,
+                stages=tuple(parse_stage(value) for value in stage),
+                application_attempt_id=application_attempt_id,
+                timeout=timeout,
+            )
+        )
+
+
 @run_cli.command(name="wait-deleted")
 @receipt_argument
 @output_option

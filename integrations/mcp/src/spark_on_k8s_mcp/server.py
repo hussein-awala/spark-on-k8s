@@ -118,6 +118,35 @@ async def _serve_live(args) -> None:
         await serve(tools)
 
 
+def _history_tools(args) -> dict[str, Tool]:
+    from spark_on_k8s.utils.run import RunHandle
+
+    from spark_on_k8s_mcp.stages import StageReport, bind_stages
+
+    path = args.receipt[0]
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Invalid receipt file")
+    read = bind_stages(
+        RunHandle.from_receipt(path),
+        history_url=args.history_url,
+        stages=args.stage,
+        application_attempt_id=args.application_attempt_id,
+    )
+
+    async def invoke(_args):
+        return await read()
+
+    return {
+        "analyze_spark_stages": Tool(
+            "Read selected stage metrics from one approved Spark History Server. "
+            "Correlation by application and attempt does not verify driver UID or output.",
+            StageReport.model_json_schema(),
+            invoke,
+            remote=True,
+        )
+    }
+
+
 def main() -> None:
     parser = _Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--report", type=Path, help="Saved inspection or 0.14 redacted report")
@@ -131,10 +160,33 @@ def main() -> None:
     live.add_argument("--kubeconfig", type=Path, help="Trusted static kubeconfig with embedded credentials")
     live.add_argument("--context", help="Exact kubeconfig context")
     live.add_argument("--namespace", help="Required namespace for all approved receipts")
-    live.add_argument("--receipt", type=Path, action="append", help="Approved receipt, repeat up to 10 times")
+    parser.add_argument(
+        "--receipt", type=Path, action="append", help="Approved receipt, repeat up to 10 times"
+    )
+    history = parser.add_argument_group("history mode (one receipt, separate from Kubernetes)")
+    history.add_argument("--history-url", help="Trusted Spark History Server base URL")
+    history.add_argument("--stage", action="append", help="Stage ID:attempt ID, repeat up to 10 times")
+    history.add_argument("--application-attempt-id", help="Exact Spark application attempt, if present")
     args = parser.parse_args()
     live_args = (args.kubeconfig, args.context, args.namespace, args.receipt)
     saved = any((args.report, args.baseline, args.candidate, args.before_bundle, args.after_bundle))
+    if any(v is not None for v in (args.history_url, args.stage, args.application_attempt_id)):
+        if (
+            saved
+            or args.preview
+            or args.live
+            or not args.history_url
+            or not args.stage
+            or any(v is not None for v in live_args[:-1])
+            or len(args.receipt or []) != 1
+        ):
+            parser.error("Use exactly one receipt with History Server inputs.")
+        try:
+            tools = _history_tools(args)
+        except (ImportError, OSError, ValueError, TypeError, RecursionError, OverflowError):
+            parser.error("Check the installed SDK and approved stage inputs.")
+        asyncio.run(serve(tools))
+        return
     if args.live:
         if not all(live_args) or saved or args.preview:
             parser.error("Live mode requires its own inputs.")

@@ -72,13 +72,20 @@ reserving compute. Kubernetes checks are skipped. The wrapper requests capacity
 on the first connection. `slots` defaults to 4 and must cover workers and any
 concurrent metadata or hook sessions. `startup_timeout` defaults to 180 seconds
 and accepts whole seconds from 1 through 3600. A full pool can reject a request
-with HTTP 429. Schedule later work in CI. A failed acquisition never switches
-to a private driver.
+with HTTP 429. The wrapper retries that admission request with the same
+request ID and bounded backoff until cancellation or the startup deadline.
+It never falls back to private compute or retries a SQL plan.
 
 The wrapper renews the reservation while dbt runs and requests release after
-the last command. Only exit 0 with confirmed cleanup can qualify for warm
-reuse. A failed test or model, cancellation, lost renewal or uncertain release
-can retire the driver. If a process dies, the gateway expires its reservation.
+the last command. A temporary renewal outage can recover only within the
+last confirmed lease. A revoked credential or changed lease identity ends
+access immediately. A definite Spark SQL error fails the statement and
+allows dbt to keep building independent models. Keep client logs private
+because Spark's diagnostics can include SQL. Only exit 0 with confirmed
+cleanup can qualify for warm reuse. The gateway currently retires the driver
+even when dbt handles a missing schema and exits successfully. A failed test
+or model, cancellation, lost renewal or uncertain release can retire the
+driver. If a process dies, the gateway expires its reservation.
 Check the private receipt's request, lease and driver IDs in the gateway
 console. The managed `cleanup` command cannot delete a gateway driver.
 An expired reservation or missing reply leaves write outcomes uncertain.

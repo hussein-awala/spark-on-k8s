@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -74,13 +75,20 @@ def owner(tmp_path):
 @pytest.fixture
 def api(monkeypatch):
     state = SimpleNamespace(
-        lease_id=str(uuid4()), driver_id=str(uuid4()), calls=[], first="ready", status=200
+        lease_id=str(uuid4()),
+        driver_id=str(uuid4()),
+        calls=[],
+        first="ready",
+        status=200,
+        overrides={},
+        timeouts=[],
     )
 
     class Client:
         def __init__(self, host, port, *, timeout, context):
             assert host == "gateway.test" and port == 8443
             assert 0 < timeout <= 5 and context.check_hostname
+            state.timeouts.append(timeout)
 
         def request(self, method, path, *, body, headers):
             payload = json.loads(body) if body else {}
@@ -93,6 +101,8 @@ def api(monkeypatch):
                 self.value = "released" if payload["success"] else "failed"
 
         def getresponse(self):
+            if isinstance(state.status, Exception):
+                raise state.status
             return SimpleNamespace(status=state.status, read=self.read)
 
         def read(self, size):
@@ -105,6 +115,7 @@ def api(monkeypatch):
                     "app_id": "dbt-test",
                     "state": self.value,
                     "expires_at": (datetime.now(UTC) + timedelta(seconds=90)).isoformat(),
+                    **state.overrides,
                 }
             ).encode()
 
@@ -149,14 +160,141 @@ def test_one_lease_for_parallel_workers_and_sequences(api, settings, owner, exit
 
 
 def test_failed_acquisition_cannot_start_another_driver(api, settings, owner):
-    api.status = 429
-    with pytest.raises(DbtRuntimeError, match="HTTP 429"):
+    api.status = 403
+    with pytest.raises(DbtRuntimeError, match="HTTP 403"):
         owner.ensure_gateway("connect", settings)
     with pytest.raises(RuntimeError, match="already failed"):
         owner.ensure_gateway("connect", settings)
     with pytest.raises(RuntimeError, match="cleanup failed"):
         owner.close(dbt_exit_code=1)
     assert len(api.calls) == 1
+
+
+def test_busy_admission_reuses_the_original_request(api, settings, owner, monkeypatch):
+    api.status = 429
+
+    def available(delay):
+        assert delay == 1
+        api.status = 200
+
+    monkeypatch.setattr(owner._cancelled, "wait", available)
+    lease = owner.ensure_gateway("connect", settings).connect_profile
+    assert len(api.calls) == 2 and api.calls[0] == api.calls[1]
+    assert api.calls[0][:3] == ("POST", "/v1/leases", {"request_id": lease.request_id, "slots": 4})
+    owner.close(dbt_exit_code=0)
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_busy_admission_respects_cancellation_and_startup_budget(api, settings, owner, monkeypatch, cancel):
+    api.status = 429
+    delays = []
+    monkeypatch.setattr(gateway, "time", SimpleNamespace(monotonic=lambda: sum(delays)))
+
+    def wait(delay):
+        delays.append(delay)
+        if cancel:
+            owner.cancel()
+
+    monkeypatch.setattr(owner._cancelled, "wait", wait)
+    with pytest.raises(DbtRuntimeError, match="cancelled" if cancel else "timed out"):
+        owner.ensure_gateway("connect", {**settings, "startup_timeout": 6})
+    assert delays == ([1] if cancel else [1, 2, 3])
+    assert len(api.calls) == len(delays)
+    assert all(call == api.calls[0] for call in api.calls)
+    assert api.timeouts == ([5] if cancel else [5, 5, 3])
+
+
+@pytest.fixture
+def manual_lease(api, settings, monkeypatch):
+    # Exercise the renewal loop deterministically without starting a background thread.
+    lease = gateway.GatewayLease(GatewayConfig.parse("connect", settings))
+    monkeypatch.setattr(gateway, "threading", SimpleNamespace(Thread=Mock()))
+    lease.acquire(Mock(is_set=lambda: False), Mock())
+    lease._thread.is_alive.return_value = False
+    return lease
+
+
+@pytest.mark.parametrize("failure", [503, 502, 504, 429, TimeoutError(), ConnectionResetError()])
+def test_renewal_survives_brief_outage(api, manual_lease, monkeypatch, failure):
+    lease = manual_lease
+    original = lease._expires
+    api.status = failure
+    delays = []
+
+    def wait(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            assert lease._expires == original
+            lease.require_active()
+            api.status = 200
+        return len(delays) == 3
+
+    monkeypatch.setattr(lease._stop, "wait", wait)
+    lease._renew()
+    lease.require_active()
+    assert delays[1] == 0.25 and delays[2] > 28
+    assert len(api.calls) == 3 and api.calls[1] == api.calls[2]
+    assert api.calls[1][:2] == ("POST", f"/v1/leases/{lease.id}/renew")
+    assert lease.release(True) == "released"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        401,
+        403,
+        410,
+        ssl.SSLCertVerificationError(),
+        {"app_id": "wrong"},
+        {"slots": 4.0},
+        {"state": "expired"},
+        {"expires_at": "bad"},
+    ],
+)
+def test_renewal_fails_closed_on_definitive_loss_or_malformed_reply(api, manual_lease, monkeypatch, failure):
+    lease = manual_lease
+    if isinstance(failure, dict):
+        api.overrides = failure
+    else:
+        api.status = failure
+    wait = Mock(side_effect=[False, True])
+    monkeypatch.setattr(lease._stop, "wait", wait)
+    lease._renew()
+    with pytest.raises(DbtRuntimeError, match="lost"):
+        lease.require_active()
+    wait.assert_called_once()
+    assert len(api.calls) == 2
+
+
+def test_renewal_stops_retry_at_last_confirmed_expiry(api, manual_lease, monkeypatch):
+    lease = manual_lease
+    api.status = 503
+    lease._expires = 3.0
+    delays = []
+    monkeypatch.setattr(gateway, "time", SimpleNamespace(monotonic=lambda: sum(delays)))
+    monkeypatch.setattr(lease._stop, "wait", delays.append)
+    lease._renew()
+    assert lease._failed.is_set()
+    assert delays == [1, 0.25, 0.5, 1, 0.25]
+    assert api.timeouts[1:] == [2, 1.75, 1.25, 0.25]
+    assert lease._expires == 3.0
+
+
+def test_successful_renewal_received_too_late_cannot_revive_lease(api, manual_lease, monkeypatch):
+    lease = manual_lease
+    original = lease._expires
+    renew = lease._call
+
+    def late(*args, **kwargs):
+        reply = renew(*args, **kwargs)
+        monkeypatch.setattr(gateway, "time", SimpleNamespace(monotonic=lambda: original))
+        return reply
+
+    monkeypatch.setattr(lease, "_call", late)
+    monkeypatch.setattr(lease._stop, "wait", Mock(side_effect=[False, True]))
+    lease._renew()
+    assert lease._expires == original and lease._failed.is_set()
+    assert len(api.calls) == 2
 
 
 def test_cancellation_while_waiting_releases_pending_lease(api, settings, owner, monkeypatch):

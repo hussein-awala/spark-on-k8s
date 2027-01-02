@@ -264,6 +264,10 @@ def run(receipt_dir, keep_going, deadline, dbt_args):
                     sequence.stop(f"the {deadline:g}s deadline passed")
                     break
                 result = dbtRunner().invoke(list(args))
+                # dbtRunner can return the interruption instead of raising it.
+                if isinstance(result.exception, KeyboardInterrupt):
+                    interrupted = interrupted or signal.SIGINT
+                    owner.cancel()
                 code = 0 if result.success else 2 if result.exception is not None else 1
                 if result.exception is not None:
                     click.echo(f"dbt failed: {result.exception}", err=True)

@@ -182,7 +182,7 @@ def test_registry_errors_are_not_retried(client, store, code, status):
 def test_overview_redacts_private_fields_and_drain_targets_one_driver(client, store):
     response = client.get("/v1/overview", headers=OPERATOR_AUTH)
     assert response.status_code == 200 and "private" not in response.text
-    store.snapshot.assert_called_once_with(limit=100)
+    store.snapshot.assert_called_once_with(limit=100, policies={"small": POLICY})
     overview = response.json()
     assert overview["leases"][0]["id"] == overview["sessions"][0]["lease_id"]
     assert overview["drivers"][0]["id"] == overview["leases"][0]["driver_id"]
@@ -196,7 +196,7 @@ def test_overview_redacts_private_fields_and_drain_targets_one_driver(client, st
 def test_metrics_only_include_aggregate_counts(client, store):
     response = client.get("/metrics", headers=OPERATOR_AUTH)
     assert response.status_code == 200
-    store.snapshot.assert_called_once_with(limit=1)
+    store.snapshot.assert_called_once_with(limit=1, policies={"small": POLICY})
     assert "spark_gateway_drivers 8" in response.text
     assert "spark_gateway_leases 6" in response.text
     assert "spark_gateway_sessions 3" in response.text

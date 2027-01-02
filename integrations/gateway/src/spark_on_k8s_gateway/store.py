@@ -18,8 +18,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolClosed
+from spark_on_k8s.client import PodResources
 
-from spark_on_k8s_gateway import handoff
+from spark_on_k8s_gateway import handoff, telemetry
 from spark_on_k8s_gateway.contracts import GatewayError, Policy, Principal, Route, Task
 
 _DELETE_ATTEMPTS = 5
@@ -288,6 +289,7 @@ def _session(db, route, states=("active",)):
 
 class Store:
     def __init__(self, dsn: str):
+        self._next_prune = 0.0
         self._pool = ConnectionPool(
             dsn,
             min_size=0,
@@ -324,9 +326,10 @@ class Store:
             db.execute(
                 """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
                           reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
-                          slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended
+                          slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended,
+                          requested_cores,requested_mib,gateway_demand.busy,gateway_observations.event
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations,
-                        gateway_handoff_operations
+                        gateway_handoff_operations, gateway_demand, gateway_observations
                    LIMIT 0"""
             )
 
@@ -421,15 +424,25 @@ class Store:
                     (policy.name,),
                 ).fetchone()["n"]
                 if used >= policy.max_drivers:
+                    # No capacity was allocated. Persist only the refusal so
+                    # a later success under the same ID counts as one attempt.
+                    db.execute(
+                        """INSERT INTO gateway_demand(principal,request_id,busy)
+                           VALUES (%s,%s,true) ON CONFLICT DO NOTHING""",
+                        (principal.name, request_id),
+                    )
+                    db.commit()
                     raise GatewayError("busy", "No compatible driver capacity is available.")
                 # The DB timestamp precedes Pod submission, so this deadline is
                 # conservative even when startup is queued behind other work.
                 private = policy.isolation in ("session", "dedicated")
+                resources = PodResources(**policy.compute.get("driver_resources", {}))
                 driver = db.execute(
                     """INSERT INTO gateway_drivers(id,principal,profile,revision,state,lease_id,idle_seconds,
-                                                   isolation,team,runtime_until,grant_floor,slot_limit)
+                                                   isolation,team,runtime_until,grant_floor,slot_limit,
+                                                   requested_cores,requested_mib)
                        VALUES (%s,%s,%s,%s,'pending',%s,%s,%s,%s,
-                               clock_timestamp()+%s*interval '1 second',%s,%s)
+                               clock_timestamp()+%s*interval '1 second',%s,%s,%s,%s)
                        RETURNING id,app_id,isolation""",
                     (
                         str(uuid4()),
@@ -443,6 +456,8 @@ class Store:
                         policy.compute.get("max_runtime"),
                         policy.grant_floor,
                         policy.max_sessions,
+                        resources.cpu,
+                        resources.memory + resources.memory_overhead,
                     ),
                 ).fetchone()
                 state, ttl = "starting", policy.startup_seconds
@@ -711,6 +726,10 @@ class Store:
 
     def next_task(self):
         """Claim at most one external action. Never resubmit an uncertain create."""
+        if time.monotonic() >= self._next_prune:
+            self._next_prune = time.monotonic() + 10
+            with self._db() as db:
+                telemetry.prune(db)
         with self._db() as db:
             driver = db.execute(
                 """SELECT d.* FROM gateway_drivers d
@@ -932,7 +951,7 @@ class Store:
                 "next_after": sessions[99]["id"] if len(sessions) > 100 else None,
             }
 
-    def snapshot(self, limit: int = 100):
+    def snapshot(self, limit: int = 100, *, policies=None):
         """Bound each list, expose active totals and omit control material."""
         limit = max(1, min(100, limit))
         with self._db() as db:
@@ -966,6 +985,7 @@ class Store:
             for item in drivers + sessions:
                 item["created_at"] = _iso(item["created_at"])
             return {
+                "telemetry": telemetry.observe(db, policies).model_dump() if policies is not None else None,
                 "counts": counts,
                 "drivers": drivers,
                 "sessions": sessions,

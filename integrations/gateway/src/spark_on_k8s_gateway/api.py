@@ -16,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Valida
 
 from spark_on_k8s_gateway.contracts import GatewayError, Principal
 from spark_on_k8s_gateway.named import install_named
+from spark_on_k8s_gateway.placement import Placement, placement
+from spark_on_k8s_gateway.telemetry import Fleet
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -166,6 +168,7 @@ class _Overview(BaseModel):
     leases: list[_OperatorLease]
     sessions: list[_Session]
     counts: _Counts
+    telemetry: Fleet | None = None
 
 
 def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[str], Principal]) -> FastAPI:
@@ -230,7 +233,12 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
     @router.get("/v1/overview", response_model=_Overview)
     def overview(request: Request):
         authorize(request, operator=True)
-        return store.snapshot(limit=100)
+        return store.snapshot(limit=100, policies=policies)
+
+    @router.get("/v1/drivers/{driver_id}/placement", response_model=Placement)
+    def inspect_placement(request: Request, driver_id: UUID):
+        authorize(request, operator=True)
+        return placement(store, policies, str(driver_id))
 
     @router.post("/v1/drivers/{driver_id}/drain", status_code=204)
     def drain(request: Request, driver_id: UUID):
@@ -257,9 +265,12 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
     @router.get("/metrics")
     def metrics(request: Request):
         authorize(request, operator=True)
-        counts = _Counts.model_validate(store.snapshot(limit=1)["counts"])
+        snapshot = store.snapshot(limit=1, policies=policies)
+        values = _Counts.model_validate(snapshot["counts"]).model_dump()
+        if snapshot.get("telemetry") is not None:
+            values.update(Fleet.model_validate(snapshot["telemetry"]).model_dump(exclude_none=True))
         lines = []
-        for field, value in counts.model_dump().items():
+        for field, value in values.items():
             name = f"spark_gateway_{field}"
             lines.extend([f"# TYPE {name} gauge", f"{name} {value}"])
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")

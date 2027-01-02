@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import logging
 import signal
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -17,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from spark_on_k8s_gateway.api import make_app
 from spark_on_k8s_gateway.config import Identities, load_settings
+from spark_on_k8s_gateway.contracts import GatewayError
 from spark_on_k8s_gateway.controller import Controller, KubernetesBackend
 from spark_on_k8s_gateway.dispatch import Scheduler, work
 from spark_on_k8s_gateway.proxy import add_proxy
@@ -133,13 +135,35 @@ def _reconcile(store, policies):
             stop.wait(2)
 
 
+def _wait_for_scheduler(store, settings):
+    # The migration Job configures batch admission *after* the registry
+    # becomes readable. Wait in init without creating or changing any policy.
+    if settings.scheduler is None:
+        raise ValueError("Missing scheduler configuration")
+    queue = Scheduler(store, settings.scheduler)
+    deadline = time.monotonic() + 45
+    while True:
+        try:
+            store.ping()
+            queue.check()
+            return
+        except GatewayError as error:
+            remaining = deadline - time.monotonic()
+            if error.code != "unavailable" or remaining <= 0:
+                raise
+            time.sleep(min(1.0, remaining))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "role", choices=("migrate", "check", "serve", "controller", "scheduler", "scheduler-configure")
     )
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--wait-scheduler", action="store_true", help="Wait for the configured batch policy")
     args = parser.parse_args()
+    if args.wait_scheduler and args.role != "check":
+        parser.error("--wait-scheduler requires check")
     logging.basicConfig(level=logging.INFO)
     try:
         settings = load_settings(args.config)
@@ -148,6 +172,9 @@ def main():
             raise ValueError("Missing connection settings")
         store = Store(dsn)
         try:
+            if args.wait_scheduler:
+                _wait_for_scheduler(store, settings)
+                return
             if args.role == "migrate":
                 store.migrate()
                 return

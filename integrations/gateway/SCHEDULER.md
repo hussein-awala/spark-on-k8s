@@ -140,6 +140,12 @@ Use namespace quotas and admission controls to enforce physical limits.
 Accounting uses planned maximum requests. Admission webhooks, orphaned
 executors, retained completed Pods and other workloads can affect actual use.
 
+When scheduling is enabled, the server and scheduler init containers run
+`check --wait-scheduler`. They retry for up to 45 seconds while the migration
+Job creates the registry and applies the matching scheduler policy. Kubernetes
+can restart the init check if the policy is still unavailable. Controllers
+can continue to retire Connect drivers independently of the batch migration.
+
 Run `scheduler-configure` for every manifest change, then roll servers and
 workers. This transaction fences old admission and marks queued jobs with
 removed revisions or grants as blocked. Already dispatched jobs can finish.

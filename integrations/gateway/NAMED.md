@@ -103,10 +103,15 @@ An ordinary Spark `ReleaseSession` ends the reservation. Closing only the
 local channel and explicitly detaching permits a handoff. HTTP 409 can
 indicate an active holder, outstanding calls or a draining driver. A
 previously detached peer can still reconnect to finish while draining,
-but cannot detach again. If a reattachable plan's initial stream ends before
-Spark sends its completion marker, the gateway drains the driver even when
-`strict_handoff` is disabled. The current holder may finish reading the
-result but must end the session instead of detaching.
+but cannot detach again.
+
+A long result can span several response streams. The holder can renew and
+use `ReattachExecute` through any gateway replica. Detach returns HTTP 409
+until Spark reports completion for **each** pending operation and all calls
+have finished. Ending the session with a result still pending retires the
+driver after its last reservation. These checks also apply when
+`strict_handoff` is disabled. Drain previous gateway versions before the
+migration. Older servers cannot enforce the pending-result check.
 
 Check status before taking another action. Never detach after a failed or
 ambiguous write. If a client crashes with an outstanding call, or the

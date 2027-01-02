@@ -113,10 +113,12 @@ def _change(store, user, policy, lease_id, action, holder=None):
         if (
             action != "renew"
             and db.execute(
-                "SELECT 1 FROM gateway_operations WHERE lease_id=%s AND NOT finished LIMIT 1", (lease_id,)
+                """SELECT 1 FROM gateway_operations WHERE lease_id=%s
+                   AND (NOT finished OR (%s AND awaiting_result)) LIMIT 1""",
+                (lease_id, action != "end"),
             ).fetchone()
         ):
-            raise GatewayError("conflict", "A Spark call is still outstanding.")
+            raise GatewayError("conflict", "A Spark call or result is still outstanding.")
         if action == "detach":
             if not db.execute(
                 """UPDATE gateway_leases SET holder_hash=NULL,

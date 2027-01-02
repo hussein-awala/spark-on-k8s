@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS gateway_operations (
 );
 -- Existing rows have no recoverable dispatch attempt and stay fenced.
 ALTER TABLE gateway_operations ADD COLUMN IF NOT EXISTS attempt_id text;
+-- A successful transport EOF can precede the logical Spark result by several RPCs.
+ALTER TABLE gateway_operations ADD COLUMN IF NOT EXISTS awaiting_result boolean NOT NULL DEFAULT false;
 
 -- Keep the physical driver ID after retiring the private receipt. An older
 -- release may already have removed it. Never guess an end time from expiry.
@@ -205,5 +207,5 @@ BEGIN
 END;
 $$;
 CREATE OR REPLACE TRIGGER gateway_observe_unconfirmed
-AFTER DELETE ON gateway_operations FOR EACH ROW WHEN (NOT OLD.finished)
+AFTER DELETE ON gateway_operations FOR EACH ROW WHEN (NOT OLD.finished OR OLD.awaiting_result)
 EXECUTE FUNCTION gateway_observe_unconfirmed();

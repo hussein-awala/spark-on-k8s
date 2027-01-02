@@ -344,6 +344,12 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             # replica. Reattachment is a new transport call to the original plan.
             call_id = request.operation_id if method == "ExecutePlan" else str(uuid4())
             attempt_id = str(uuid4())
+            handoff = policy.strict_handoff or route.holder_id is not None
+            await_result = (
+                handoff
+                and method == "ExecutePlan"
+                and any(option.reattach_options.reattachable for option in request.request_options)
+            )
             bound_until = min(route.confirmed_until, user.valid_until)
             confirmed_until = _registry_write(
                 context,
@@ -354,6 +360,7 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                     attempt_id=attempt_id,
                     deadline=deadline,
                     retain=policy.strict_handoff and method == "ExecutePlan",
+                    await_result=await_result,
                 ),
             )
             success = False
@@ -395,17 +402,9 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                             request.operation_id,
                         ):
                             raise GatewayError("lost", "Unexpected operation release response.")
-                # A reattachable stream can end before delivery of the terminal
-                # marker. Server-side close alone cannot prove it was read.
-                incomplete = (
-                    method == "ExecutePlan"
-                    and terminal is None
-                    and any(option.reattach_options.reattachable for option in request.request_options)
-                )
-                # Named detach can transfer control before a driver is returned
-                # to the pool, even when strict pool verification is disabled.
-                handoff = policy.strict_handoff or route.holder_id is not None
-                success = not handoff or (context.is_active() and not incomplete)
+                # Spark can end a healthy stream at its duration or byte limit.
+                # Completing this RPC does not complete the logical plan.
+                success = not handoff or context.is_active()
             except grpc.RpcError as error:
                 if route.holder_id and (
                     error.code() == grpc.StatusCode.UNAVAILABLE
@@ -436,7 +435,13 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                         context,
                         latest() if latest else bound_until,
                         lambda deadline: self.store.finish(
-                            route, call_id, success=success, deadline=deadline
+                            route,
+                            call_id,
+                            success=success,
+                            deadline=deadline,
+                            completed_plan=request.operation_id
+                            if handoff and success and terminal is not None
+                            else None,
                         ),
                         finishing=True,
                     )

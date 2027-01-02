@@ -324,7 +324,7 @@ class Store:
     def ping(self):
         with self._db() as db:
             db.execute(
-                """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
+                """SELECT awaiting_result,driver_uid,ended_at,namespace_uid,delete_attempts,
                           reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
                           slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended,
                           requested_cores,requested_mib,gateway_demand.busy,gateway_observations.event
@@ -651,19 +651,26 @@ class Store:
             return _confirmed_until(db, route.lease_id)
 
     def begin(
-        self, route: Route, operation_id: str, *, attempt_id=None, deadline=None, retain=False
+        self,
+        route: Route,
+        operation_id: str,
+        *,
+        attempt_id=None,
+        deadline=None,
+        retain=False,
+        await_result=False,
     ) -> float:
         with self._db(deadline) as db:
             _, lease = _session(db, route)
             # Only the original handler can resolve a lost commit reply before
             # dispatch. A different RPC (or an old row with NULL) cannot match.
             if not db.execute(
-                """INSERT INTO gateway_operations(lease_id,session_id,id,attempt_id)
-                   VALUES (%s,%s,%s,%s)
+                """INSERT INTO gateway_operations(lease_id,session_id,id,attempt_id,awaiting_result)
+                   VALUES (%s,%s,%s,%s,%s)
                    ON CONFLICT (lease_id,session_id,id) DO UPDATE SET attempt_id=EXCLUDED.attempt_id
                    WHERE gateway_operations.attempt_id=EXCLUDED.attempt_id
                      AND NOT gateway_operations.finished""",
-                (route.lease_id, route.session_id, _uuid(operation_id), attempt_id),
+                (route.lease_id, route.session_id, _uuid(operation_id), attempt_id, await_result),
             ).rowcount:
                 raise GatewayError("conflict", "This operation is already registered.")
             if retain:
@@ -672,7 +679,7 @@ class Store:
                 )
             return _confirmed_until(db, route.lease_id)
 
-    def finish(self, route: Route, operation_id: str, *, success: bool, deadline=None):
+    def finish(self, route: Route, operation_id: str, *, success: bool, deadline=None, completed_plan=None):
         with self._db(deadline) as db:
             _session(db, route, ("active", "closing"))
             first = db.execute(
@@ -682,6 +689,15 @@ class Store:
             ).rowcount
             if first and not success:
                 db.execute("UPDATE gateway_drivers SET draining=true WHERE id=%s", (route.driver_id,))
+            elif first and completed_plan is not None:
+                # The transport and plan have different IDs on ReattachExecute.
+                # Only a verified marker for this exact lease/session/plan can
+                # satisfy it. Never undo a concurrent failure or operator drain.
+                db.execute(
+                    """UPDATE gateway_operations SET awaiting_result=false
+                       WHERE lease_id=%s AND session_id=%s AND id=%s AND awaiting_result""",
+                    (route.lease_id, route.session_id, _uuid(completed_plan)),
+                )
 
     def closing(self, route: Route):
         with self._db() as db:
@@ -696,11 +712,16 @@ class Store:
             driver, lease = _session(db, route, ("active", "closing"))
             key = (route.lease_id, route.session_id)
             pending = db.execute(
-                """SELECT 1 FROM gateway_operations WHERE lease_id=%s AND session_id=%s
-                   AND NOT finished LIMIT 1""",
+                """SELECT bool_or(NOT finished) AS active, bool_or(awaiting_result) AS incomplete
+                   FROM gateway_operations WHERE lease_id=%s AND session_id=%s""",
                 key,
             ).fetchone()
-            clean = success and not pending
+            clean = success and not pending["active"]
+            if pending["incomplete"] and not driver["draining"]:
+                # An explicit close can abandon a pending result. Allow the
+                # session to end but prevent both new peers and warm return.
+                db.execute("UPDATE gateway_drivers SET draining=true WHERE id=%s", (route.driver_id,))
+                driver["draining"] = True
             db.execute(
                 "UPDATE gateway_sessions SET state=%s WHERE lease_id=%s AND id=%s",
                 ("closed" if clean else "failed", *key),

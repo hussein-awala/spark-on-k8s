@@ -106,7 +106,10 @@ class Spark(rpc.SparkConnectServiceServicer):
             self.stopped.set()
 
     def ReattachExecute(self, request, context):
-        yield self.reply(request, context, operation_id=request.operation_id)
+        response = self.reply(request, context, operation_id=request.operation_id)
+        if self.failure == "complete":
+            response.result_complete.SetInParent()
+        yield response
 
     def Interrupt(self, request, context):
         self.resume.set()
@@ -186,7 +189,12 @@ def test_first_plan_pins_identity_and_interrupt_routes_from_another_channel(rela
     relay.store.bind.side_effect = None
     relay.store.activate.assert_called_once_with(relay.route, relay.backend.server_id)
     relay.store.begin.assert_called_once_with(
-        relay.store.bind.return_value, request.operation_id, attempt_id=ANY, deadline=ANY, retain=False
+        relay.store.bind.return_value,
+        request.operation_id,
+        attempt_id=ANY,
+        deadline=ANY,
+        retain=False,
+        await_result=False,
     )
     with grpc.insecure_channel(relay.target) as channel:
         stub = rpc.SparkConnectServiceStub(channel)
@@ -214,7 +222,7 @@ def test_first_plan_pins_identity_and_interrupt_routes_from_another_channel(rela
         assert message.client_observed_server_side_session_id == relay.backend.server_id
         assert message.operation_id == request.operation_id
     relay.store.finish.assert_any_call(
-        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True
+        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True, completed_plan=None
     )
 
 
@@ -387,7 +395,11 @@ def test_lost_or_inconsistent_result_is_never_replayed(relay, failure, code):
         relay.store.finish.assert_not_called()
     else:
         relay.store.finish.assert_called_once_with(
-            relay.store.bind.return_value, request.operation_id, deadline=ANY, success=False
+            relay.store.bind.return_value,
+            request.operation_id,
+            deadline=ANY,
+            success=False,
+            completed_plan=None,
         )
     relay.store.begin.side_effect = GatewayError("conflict", "Already dispatched.")
     with pytest.raises(grpc.RpcError) as duplicate:
@@ -423,7 +435,7 @@ def test_terminal_marker_follows_durable_completion(relay):
     assert next(responses).arrow_batch.data == b"first"
     assert next(responses).HasField("result_complete")
     relay.store.finish.assert_called_once_with(
-        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True
+        relay.store.bind.return_value, request.operation_id, deadline=ANY, success=True, completed_plan=None
     )
     assert list(responses) == []
 
@@ -499,4 +511,8 @@ def test_strict_handoff_requires_terminal_marker_for_reattachable_plans(relay, t
     request.request_options.add().reattach_options.reattachable = True
     list(relay.stub.ExecutePlan(request, metadata=AUTH, timeout=5))
     assert relay.store.begin.call_args.kwargs["retain"] is True
-    assert relay.store.finish.call_args.kwargs["success"] is terminal
+    assert relay.store.begin.call_args.kwargs["await_result"] is True
+    assert relay.store.finish.call_args.kwargs["success"] is True
+    assert relay.store.finish.call_args.kwargs["completed_plan"] == (
+        request.operation_id if terminal else None
+    )

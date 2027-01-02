@@ -26,8 +26,12 @@ the client session UUID, principal, lease and each ExecutePlan UUID in the
 dispatch transaction. Control calls and reattachment do not count as new
 executions. The existing session checks still require the pinned Spark
 server session identity. A failed or unconfirmed call prevents a warm return.
-A reattachable execution ending without its terminal marker also disqualifies
-the driver, even if a later call retrieves the result.
+The registry tracks each reattachable execution across stream boundaries.
+A normal stream ending leaves that result pending. Only a completion marker
+for the same lease, session and operation can clear it, including on another
+gateway replica. Closing with a pending result prevents reuse. To exercise
+stream rotation on a local Spark 4.3 server, follow the instructions in
+[`tests/spark_reattach.py`](tests/spark_reattach.py).
 
 After all reservations finish, the controller compares **every** expected
 session and operation for the driver, including previous runs, against

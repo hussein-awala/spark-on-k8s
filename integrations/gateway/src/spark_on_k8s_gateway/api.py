@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
 from spark_on_k8s_gateway.contracts import GatewayError, Principal
+from spark_on_k8s_gateway.named import install_named
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -263,5 +264,6 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
             lines.extend([f"# TYPE {name} gauge", f"{name} {value}"])
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
+    install_named(router, store, policies, authorize, _body)
     app.include_router(router)
     return app

@@ -7,6 +7,7 @@ transaction spans a Spark or Kubernetes call. The database clock owns expiry.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from contextlib import contextmanager
 from datetime import UTC
@@ -28,6 +29,10 @@ def _uuid(value):
         return str(UUID(str(value)))
     except ValueError:
         raise GatewayError("invalid", "Expected a UUID.") from None
+
+
+def _holder_hash(holder_id):
+    return hashlib.sha256(holder_id.encode("ascii")).hexdigest() if holder_id is not None else None
 
 
 def _lost():
@@ -80,11 +85,11 @@ def _lease(db, lease_id):
     ).fetchone()
 
 
-def _owned(db, principal, lease_id, *, implicit=False):
+def _owned(db, principal, lease_id, *, implicit=False, named=False):
     key = db.execute(
         """SELECT driver_id FROM gateway_leases
-           WHERE id=%s AND principal=%s AND profile=%s AND implicit=%s""",
-        (lease_id, principal.name, principal.profile, implicit),
+           WHERE id=%s AND principal=%s AND profile=%s AND implicit=%s AND (named_name IS NOT NULL)=%s""",
+        (lease_id, principal.name, principal.profile, implicit, named),
     ).fetchone()
     if principal.operator or not key:
         raise _lost()
@@ -269,6 +274,8 @@ def _session(db, route, states=("active",)):
     ).fetchone()
     if (
         lease["expired"]
+        or lease["holder_hash"] != _holder_hash(route.holder_id)
+        or bool(lease["named_name"]) != bool(route.holder_id)
         or lease["state"] != "ready"
         or not session
         or session["state"] not in states
@@ -316,7 +323,7 @@ class Store:
             db.execute(
                 """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
                           reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
-                          slot_limit,shared_driver
+                          slot_limit,shared_driver,named_name,named_team,holder_hash,named_ended
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -327,8 +334,21 @@ class Store:
             db.execute("SELECT pg_advisory_xact_lock(71648211)")
             db.execute(ddl)
 
-    def acquire(self, principal: Principal, policy: Policy, request_id: str, slots: int, *, implicit=False):
+    def acquire(
+        self,
+        principal: Principal,
+        policy: Policy,
+        request_id: str,
+        slots: int,
+        *,
+        implicit=False,
+        named_name=None,
+    ):
         _authorize(principal, policy)
+        if named_name is not None and (
+            not policy.named_detach_seconds or not named_name or implicit or slots != 1
+        ):
+            raise GatewayError("forbidden", "Named sessions are unavailable.")
         private_session = policy.isolation == "session"
         if (
             type(slots) is not int
@@ -344,14 +364,26 @@ class Store:
                 (principal.name, request_id),
             ).fetchone()
             if existing:
-                driver, lease = _owned(db, principal, existing["id"], implicit=implicit)
+                driver, lease = _owned(
+                    db, principal, existing["id"], implicit=implicit, named=named_name is not None
+                )
                 if (
                     lease["slots"] != slots
                     or driver["revision"] != policy.revision
                     or driver["isolation"] != policy.isolation
+                    or lease["named_name"] != named_name
                 ):
                     raise GatewayError("conflict", "Reservation inputs changed.")
                 return _public(lease, driver)
+            if (
+                named_name
+                and db.execute(
+                    """SELECT 1 FROM gateway_leases WHERE principal=%s AND profile=%s AND named_name=%s
+                       AND named_team IS NOT DISTINCT FROM %s AND state <> 'released' AND NOT named_ended""",
+                    (principal.name, policy.name, named_name, principal.team),
+                ).fetchone()
+            ):
+                raise GatewayError("conflict", "This name is reserved.")
             if (
                 implicit
                 and db.execute(
@@ -395,7 +427,8 @@ class Store:
                     """INSERT INTO gateway_drivers(id,principal,profile,revision,state,lease_id,idle_seconds,
                                                    isolation,team,runtime_until,grant_floor,slot_limit)
                        VALUES (%s,%s,%s,%s,'pending',%s,%s,%s,%s,
-                               clock_timestamp()+%s*interval '1 second',%s,%s) RETURNING id,app_id""",
+                               clock_timestamp()+%s*interval '1 second',%s,%s)
+                       RETURNING id,app_id,isolation""",
                     (
                         str(uuid4()),
                         principal.name,
@@ -413,8 +446,9 @@ class Store:
                 state, ttl = "starting", policy.startup_seconds
             lease = db.execute(
                 """INSERT INTO gateway_leases(id,principal,profile,request_id,driver_id,state,
-                                              implicit,slots,lease_seconds,expires_at,shared_driver)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second',%s)
+                                              implicit,slots,lease_seconds,expires_at,shared_driver,
+                                              named_name,named_team)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second',%s,%s,%s)
                    RETURNING *""",
                 (
                     lease_id,
@@ -428,8 +462,20 @@ class Store:
                     policy.lease_seconds,
                     ttl,
                     policy.isolation in ("user", "team"),
+                    named_name,
+                    principal.team if named_name else None,
                 ),
             ).fetchone()
+            if named_name:
+                # Fencing the client UUID here also prevents an implicit lease
+                # or a different reservation from claiming it before attachment.
+                session_id = str(uuid4())
+                _check_session_id(db, driver, session_id, lease_id)
+                db.execute(
+                    """INSERT INTO gateway_sessions(principal,id,lease_id,state)
+                       VALUES (%s,%s,%s,'opening')""",
+                    (principal.name, session_id, lease_id),
+                )
             return _public(lease, driver)
 
     def get(self, principal: Principal, lease_id: str):
@@ -493,10 +539,12 @@ class Store:
                 (operator.name, namespace_uid, driver["id"]),
             )
 
-    def bind(self, principal, policy, session_id, lease_id, *, create, observed=None):
+    def bind(self, principal, policy, session_id, lease_id, *, create, observed=None, holder_id=None):
         _authorize(principal, policy)
         session_id = _uuid(session_id)
         implicit = lease_id is None
+        if holder_id is not None and (implicit or not policy.named_detach_seconds):
+            raise _lost()
         if implicit:
             with self._db() as db:
                 previous = db.execute(
@@ -513,8 +561,12 @@ class Store:
             lease_id = self.acquire(principal, policy, session_id, 1, implicit=True)["id"]
         lease_id = _uuid(lease_id)
         with self._db() as db:
-            driver, lease = _owned(db, principal, lease_id, implicit=implicit)
-            if driver["revision"] != policy.revision or driver["isolation"] != policy.isolation:
+            driver, lease = _owned(db, principal, lease_id, implicit=implicit, named=holder_id is not None)
+            if (
+                driver["revision"] != policy.revision
+                or driver["isolation"] != policy.isolation
+                or lease["holder_hash"] != _holder_hash(holder_id)
+            ):
                 raise _lost()
             if lease["state"] == "starting" and create and not observed:
                 raise GatewayError("busy", "Driver startup in progress.")
@@ -532,7 +584,7 @@ class Store:
                 if session["state"] != "active":
                     raise _lost()
             else:
-                if not create or observed:
+                if not create or observed or holder_id is not None:
                     raise _lost()
                 _check_session_id(db, driver, session_id, lease_id)
                 used = db.execute(
@@ -548,7 +600,7 @@ class Store:
                     "INSERT INTO gateway_sessions(principal,id,lease_id,state) VALUES (%s,%s,%s,'opening')",
                     (principal.name, session_id, lease_id),
                 )
-            if implicit:
+            if implicit or holder_id is not None:
                 _extend(db, lease)
             return Route(
                 driver["id"],
@@ -559,6 +611,7 @@ class Store:
                 session["server_id"] if session else None,
                 session is None,
                 _confirmed_until(db, lease_id),
+                holder_id=holder_id,
             )
 
     def activate(self, route: Route, server_id: str):
@@ -575,7 +628,7 @@ class Store:
     def touch(self, route: Route) -> float:
         with self._db() as db:
             _, lease = _session(db, route)
-            if lease["implicit"]:
+            if lease["implicit"] or lease["named_name"]:
                 _extend(db, lease)
 
             return _confirmed_until(db, route.lease_id)
@@ -630,7 +683,7 @@ class Store:
                 ("closed" if clean else "failed", *key),
             )
             db.execute("DELETE FROM gateway_operations WHERE lease_id=%s AND session_id=%s", key)
-            if lease["implicit"]:
+            if lease["implicit"] or lease["named_name"]:
                 _complete(db, driver, lease, clean)
             elif not clean:
                 db.execute("UPDATE gateway_drivers SET draining=true WHERE id=%s", (driver["id"],))
@@ -639,7 +692,13 @@ class Store:
         with self._db() as db:
             driver = _driver(db, route.driver_id)
             lease = _lease(db, route.lease_id)
-            if lease and lease["driver_id"] == driver["id"] and lease["state"] == "ready":
+            if (
+                lease
+                and lease["driver_id"] == driver["id"]
+                and lease["state"] == "ready"
+                and bool(lease["named_name"]) == bool(route.holder_id)
+                and lease["holder_hash"] == _holder_hash(route.holder_id)
+            ):
                 _retire(db, driver, member=route.lease_id)
 
     def next_task(self):

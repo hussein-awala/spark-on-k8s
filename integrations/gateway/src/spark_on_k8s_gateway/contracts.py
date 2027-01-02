@@ -38,6 +38,7 @@ class Policy:
     compute: dict = field(repr=False)
     isolation: Isolation = "exclusive"
     min_remaining_seconds: int = 0
+    named_detach_seconds: int = 0
 
     @property
     def grant_floor(self) -> int:
@@ -54,6 +55,7 @@ class Route:
     server_id: str | None
     bootstrap: bool
     confirmed_until: float = field(repr=False, compare=False)
+    holder_id: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

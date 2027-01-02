@@ -605,6 +605,9 @@ def test_dbt_rejects_python_before_hooks_or_materialization(tmp_path, monkeypatc
 @pytest.mark.parametrize(
     "key",
     [
+        "spark.sql.",
+        "spark.sql. a",
+        "spark.sql.setting\t",
         "spark.sql.warehouse.dir",
         "spark.sql.catalogImplementation",
         "spark.sql.defaultCatalog",
@@ -879,3 +882,59 @@ def test_query_timeout_accepts_templated_integer(method):
         {"schema": "test", "method": method, "compute": {"image": "test"}, "query_timeout": "30"}
     )
     assert profile.query_timeout == 30
+
+
+@pytest.mark.parametrize("key", ["query_retries", "connect_retries", "poll_interval", "connect_timeout"])
+@pytest.mark.parametrize("value", [False, 0.75])
+def test_rendered_retry_and_poll_settings_never_truncate(key, value):
+    with pytest.raises(DbtRuntimeError, match=key):
+        SparkOnK8SCredentials.from_dict(
+            {"schema": "test", "method": "thrift", "compute": {"image": "test"}, key: value}
+        )
+
+
+@pytest.mark.parametrize("value", [None, ["private"], {"private": "details"}])
+def test_invalid_sql_parameter_values_do_not_become_strings(value):
+    with pytest.raises(DbtRuntimeError, match="non-null scalars") as error:
+        SparkOnK8SCredentials.from_dict(
+            {
+                "schema": "test",
+                "method": "connect",
+                "compute": {"image": "test"},
+                "server_side_parameters": {"spark.sql.shuffle.partitions": value},
+            }
+        )
+    assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("method", ["connect", "thrift", "adbc"])
+def test_rendered_numeric_strings_and_scalar_sql_settings_remain_supported(method):
+    profile = SparkOnK8SCredentials.from_dict(
+        {
+            "method": method,
+            "schema": "test",
+            "compute": {"image": "test"},
+            "query_timeout": "30",
+            "query_retries": "0",
+            "server_side_parameters": {"spark.sql.shuffle.partitions": 8, "spark.sql.ansi.enabled": False},
+        }
+    )
+    assert profile.query_timeout == 30 and profile.query_retries == 0
+    assert profile.server_side_parameters["spark.sql.shuffle.partitions"] == "8"
+    assert profile.server_side_parameters["spark.sql.ansi.enabled"].lower() == "false"
+
+
+@pytest.mark.parametrize("fetch, limit, expected", [(False, 3, 0), (True, 1, 1), (True, 0, None)])
+def test_connect_manager_forwards_fetch_policy_until_execute_returns(monkeypatch, fetch, limit, expected):
+    from dbt.adapters.spark.connections import SparkConnectionManager
+    from dbt.adapters.spark_on_k8s.connect_cursor import result_limit
+
+    def execute(self, sql, **kwargs):
+        assert result_limit.get() == expected
+        raise RuntimeError("late failure")
+
+    monkeypatch.setattr(SparkConnectionManager, "execute", execute)
+    wrapper = manager(credentials(method="connect"), owner_mock())
+    with pytest.raises(RuntimeError, match="late failure"):
+        wrapper.execute("SELECT id", fetch=fetch, limit=limit)
+    assert result_limit.get() is None

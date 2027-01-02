@@ -512,3 +512,41 @@ def test_failed_statement_is_still_reported_when_close_operation_also_fails():
     wrapper.close()
     assert client.calls == ["execute", "poll", "close_operation"]
     transport.close.assert_called_once()
+
+
+def test_statement_timeout_cancels_the_operation_once_without_replaying():
+    client = FakeClient()
+    transport = Mock()
+    wrapper = module.ManagedPyhiveConnectionWrapper(
+        FakeConnection(client, transport), poll_interval=0.005, query_timeout=0.1, query_retries=0
+    ).cursor()
+    with pytest.raises(DbtRuntimeError, match="Query exceeded timeout"):
+        wrapper.execute("INSERT INTO t VALUES (1)")
+    wrapper.cancel()
+    wrapper.close()
+    with pytest.raises(DbtRuntimeError, match="cancelled"):
+        wrapper.execute("INSERT INTO t VALUES (1)")
+    assert client.calls.count("execute") == 1
+    assert "poll" in client.calls and client.calls[-1] == "cancel"
+    assert client.calls.count("cancel") == 1
+    assert client.max_active == 1
+    transport.close.assert_called_once_with()
+
+
+def test_concurrent_interrupt_and_timer_share_a_single_cancel_exchange():
+    client = FakeClient("cancel")
+    wrapper, transport = wrapper_for(client)
+    client.state = ttypes.TOperationState.FINISHED_STATE
+    wrapper.execute("select 1")
+    failures = []
+    first = start_thread(wrapper.cancel, failures)
+    try:
+        assert client.entered.wait(1)
+        wrapper.cancel()
+        transport.close.assert_not_called()
+    finally:
+        client.release.set()
+        first.join(3)
+    assert not failures and not first.is_alive()
+    assert client.calls == ["execute", "poll", "cancel"]
+    transport.close.assert_called_once_with()

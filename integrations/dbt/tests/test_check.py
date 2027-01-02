@@ -445,3 +445,100 @@ def test_wrapper_reports_its_version_and_accepts_short_help():
 
     assert CliRunner().invoke(main, ["--version"]).output.strip().endswith(version("dbt-spark-on-k8s"))
     assert CliRunner().invoke(main, ["-h"]).exit_code == 0
+
+
+@pytest.mark.parametrize("method", ["thrift", "connect", "adbc"])
+def test_local_only_needs_no_cluster_or_installed_kubeconfig(tmp_path, cluster, monkeypatch, method):
+    driver = Mock()
+    monkeypatch.setattr("dbt.adapters.spark_on_k8s.adbc_cursor.check_adbc_driver", driver)
+    monkeypatch.setattr("spark_on_k8s_dbt.check._check_kubectl", Mock(side_effect=AssertionError))
+    if method == "adbc":
+        # The base test environment intentionally omits the native driver manager.
+        import sys
+
+        monkeypatch.setitem(sys.modules, "adbc_driver_manager.dbapi", Mock())
+    output = {"type": "spark_on_k8s", "method": method, "schema": "analytics"}
+    directory = write_project(tmp_path, output=output, kube_config_file="/unmounted/config")
+    result, doc = check_json(directory, "--local-only")
+    assert result.exit_code == 0, doc
+    assert doc["scope"] == "local" and doc["status"] == "pass"
+    assert list(statuses(doc)) == list(CHECK_IDS)
+    assert list(statuses(doc).values()) == ["pass"] * 3 + ["skip"] * (len(CHECK_IDS) - 3)
+    assert not cluster.managers
+    assert driver.call_count == int(method == "adbc")
+
+
+def test_local_only_text_distinguishes_skipped_cluster_access(tmp_path, cluster):
+    result = check(write_project(tmp_path), "--local-only")
+    assert result.exit_code == 0 and "Local checks only" in result.stdout
+    assert "Kubernetes access and kubectl were not checked" in result.stdout
+    assert not cluster.managers
+
+
+def test_local_only_reports_missing_adbc_driver(tmp_path, cluster, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "adbc_driver_manager.dbapi", Mock())
+    monkeypatch.setattr(
+        "dbt.adapters.spark_on_k8s.adbc_cursor.check_adbc_driver",
+        Mock(side_effect=RuntimeError("missing driver")),
+    )
+    output = {"type": "spark_on_k8s", "method": "adbc", "schema": "analytics"}
+    result, doc = check_json(write_project(tmp_path, output=output), "--local-only")
+    assert result.exit_code == 1 and statuses(doc)["client_libraries"] == "fail"
+    assert "dbc install" in doc["checks"][2]["remediation"]
+    assert not cluster.managers
+
+
+@pytest.mark.parametrize("key", ["kube_config_file", "kube_context"])
+def test_local_only_requires_explicit_nonblank_cluster_selection(tmp_path, cluster, key):
+    result, doc = check_json(write_project(tmp_path, **{key: "  "}), "--local-only")
+    assert result.exit_code == 1 and statuses(doc)["compute"] == "fail"
+    assert "explicit" in doc["checks"][1]["message"]
+    assert not cluster.managers
+
+
+def test_directory_is_not_a_kubeconfig(tmp_path, cluster):
+    result, doc = check_json(write_project(tmp_path, kube_config_file=str(tmp_path)))
+    assert result.exit_code == 1 and statuses(doc)["compute"] == "fail"
+    assert "must point to a file" in doc["checks"][1]["message"]
+    assert not cluster.managers
+
+
+@pytest.mark.parametrize("value", ["  ", ", ,"])
+def test_empty_metastore_list_is_rejected_locally(tmp_path, cluster, value):
+    directory = write_project(
+        tmp_path,
+        spark_conf={
+            "spark.sql.catalogImplementation": "hive",
+            "spark.sql.warehouse.dir": "hdfs://h/warehouse",
+            "spark.hadoop.hive.metastore.uris": value,
+        },
+    )
+    result, doc = check_json(directory, "--local-only")
+    assert result.exit_code == 1 and statuses(doc)["compute"] == "fail"
+    assert not cluster.managers
+
+
+@pytest.mark.parametrize("field", ["startup_timeout", "cleanup_timeout", "poll_interval"])
+def test_oversized_duration_has_a_field_specific_error(tmp_path, cluster, field):
+    result, doc = check_json(write_project(tmp_path, **{field: 10**400}), "--local-only")
+    assert result.exit_code == 1 and field in doc["checks"][1]["message"]
+    assert not cluster.managers
+
+
+@pytest.mark.parametrize("value", [True, 2.8])
+def test_check_rejects_lossy_yaml_deadlines(tmp_path, cluster, value):
+    output = {"type": "spark_on_k8s", "method": "connect", "schema": "analytics", "query_timeout": value}
+    result, doc = check_json(write_project(tmp_path, output=output))
+    assert result.exit_code == 1 and statuses(doc)["profile"] == "fail"
+    assert "query_timeout" in doc["checks"][0]["message"]
+    assert not cluster.managers
+
+
+def test_invalid_profile_field_reports_the_key_without_echoing_its_value(tmp_path, cluster):
+    output = {"type": "spark_on_k8s", "method": "connect", "schema": "analytics", "query_timeout": "private"}
+    result, doc = check_json(write_project(tmp_path, output=output), "--local-only")
+    assert result.exit_code == 1 and "query_timeout" in doc["checks"][0]["message"]
+    assert "private" not in result.stdout
+    assert not cluster.managers

@@ -7,7 +7,9 @@ seeds and materializations, not for streaming large SELECT results to Python.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
@@ -17,6 +19,12 @@ if TYPE_CHECKING:
     from spark_on_k8s_dbt.gateway import GatewayLease
 
     from spark_on_k8s.connect import ConnectProfile
+
+
+# dbt communicates its fetch policy to execute(), but not to cursor.execute().
+# Context-local so nested manager calls and parallel workers cannot affect each other.
+# None retains all rows for direct cursors and add_query callers.
+result_limit: ContextVar[int | None] = ContextVar("spark_result_limit", default=None)
 
 
 def bind_sql(sql: str, bindings: Sequence[Any]) -> tuple[str, list[Any]]:
@@ -99,8 +107,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         self._query_timeout = query_timeout
         self._closed = False
         self._cancelled = False
-        self._rows: list[tuple] = []
-        self._offset = 0
+        self._rows: deque[tuple] = deque()
         self._description = None
         self._context = profile.session(expected_app_id=expected_app_id)
         self._session = self._context.__enter__()
@@ -118,8 +125,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
 
     def cursor(self) -> ConnectConnectionWrapper:
         self._ensure_open()
-        self._rows = []
-        self._offset = 0
+        self._rows.clear()
         self._description = None
         return self
 
@@ -145,18 +151,22 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
             sql, values = bind_sql(sql, bindings)
             self._ensure_can_execute()
             frame = self._session.sql(sql, args=values)
-        # Spark Connect issues separate requests for sql() and collect().
-        # An interrupt of the first request cannot stop a later one.
+        # Iterate in batches and drain even after the requested prefix. Late
+        # executor failures must reach dbt before the statement reports success.
         self._ensure_can_execute()
-        rows = frame.collect()
-        # A cancelled collect can still return rows. Reading an uncached schema
-        # starts a separate analysis request on the pinned Connect client.
+        limit = result_limit.get()
+        results = deque()
+        for row in frame.toLocalIterator():
+            self._ensure_can_execute()
+            if limit is None or len(results) < limit:
+                results.append(tuple(row))
+        # Reading an uncached schema can start a separate analysis request.
         self._ensure_can_execute()
         description = [
             (field.name, field.dataType.simpleString(), None, None, None, None, field.nullable)
             for field in frame.schema.fields
         ]
-        return [tuple(row) for row in rows], description
+        return results, description
 
     @property
     def description(self):
@@ -171,12 +181,10 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         size = self.arraysize if size is None else size
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
             raise ValueError("fetchmany size must be a non-negative integer")
-        rows = self._rows[self._offset : self._offset + size]
-        self._offset += len(rows)
-        return rows
+        return [self._rows.popleft() for _ in range(min(size, len(self._rows)))]
 
     def fetchall(self) -> list[tuple]:
-        return self.fetchmany(len(self._rows) - self._offset)
+        return self.fetchmany(len(self._rows))
 
     def cancel(self) -> None:
         # dbt cancels from its main thread while the worker is executing SQL.
@@ -189,7 +197,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
         if self._closed:
             return
         self._closed = True
-        self._rows = []
+        self._rows.clear()
         self._description = None
         self._context.__exit__(None, None, None)
 

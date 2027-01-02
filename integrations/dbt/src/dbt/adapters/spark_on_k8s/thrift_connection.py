@@ -11,6 +11,7 @@ from typing import Any
 from dbt.adapters.events.logging import AdapterLogger
 from dbt.adapters.exceptions import FailedToConnectError
 from dbt.adapters.spark.connections import PyhiveConnectionWrapper, _is_retryable_error
+from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 from dbt_common.exceptions import DbtRuntimeError
 from pyhive import hive
 from TCLIService.ttypes import TCloseSessionReq
@@ -61,7 +62,10 @@ class _RpcGuard:
 
     def begin_cancel(self):
         with self._state_lock:
+            if self.cancelled.is_set() or self.broken.is_set():
+                return False
             self.cancelled.set()
+            return True
 
     def close_unless_cancelling(self):
         # Atomically transfer local closure ownership to the cancelling thread.
@@ -162,6 +166,11 @@ class ManagedPyhiveConnectionWrapper(PyhiveConnectionWrapper):
 
     def __init__(self, handle, *args, transport=None, lock_timeout=SOCKET_TIMEOUT_SECONDS, **kwargs):
         super().__init__(handle, *args, **kwargs)
+        # For positive deadlines one timer owns cancellation from submission
+        # through polling. Preserve dbt-spark's legacy polling behavior for zero.
+        self._statement_timeout = self.query_timeout or None
+        if self._statement_timeout is not None:
+            self.query_timeout = None
         self._guard = _RpcGuard(transport if transport is not None else handle._transport, lock_timeout)
         handle._client = _SerializedClient(handle.client, self._guard)
 
@@ -183,7 +192,8 @@ class ManagedPyhiveConnectionWrapper(PyhiveConnectionWrapper):
         return self
 
     def cancel(self):
-        self._guard.begin_cancel()
+        if not self._guard.begin_cancel():
+            return
         try:
             if self._cursor is not None:
                 self._cursor.cancel()
@@ -221,7 +231,8 @@ class ManagedPyhiveConnectionWrapper(PyhiveConnectionWrapper):
     def execute(self, sql, bindings=None):
         if self._guard.cancelled.is_set():
             raise DbtRuntimeError("The managed dbt connection was cancelled")
-        super().execute(sql, bindings)
+        with statement_timer(self._statement_timeout, self.cancel):
+            super().execute(sql, bindings)
 
     @classmethod
     def _fix_binding(cls, value: Any) -> Any:

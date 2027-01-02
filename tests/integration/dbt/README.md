@@ -47,7 +47,9 @@ receives namespaced Pod, Service, and ConfigMap permissions. Every fixture endpo
 is private; the managed wrapper owns its loopback tunnel.
 
 Before its first invocation, each transport runs `spark-on-k8s-dbt check --output json`
-against the generated profile. Every check must pass, and the runner then verifies
+against the generated profile, first with `--local-only` for the profile, compute
+settings and libraries and then with cluster access. Every check must pass in
+the full check. The runner then verifies
 that no compute or other unexpected resource exists in the fixture namespace.
 
 Each transport uses two dbt threads and checks separate invocations of:
@@ -66,7 +68,7 @@ Each transport uses two dbt threads and checks separate invocations of:
    active task on an owned executor. The invocation's second command must not
    start. Another persisted-table assertion follows.
 
-For Connect and ADBC, an additional invocation sets `query_timeout: 20` for a
+For all three transports, an additional invocation sets `query_timeout: 20` for a
 long, read-only SQL probe. Spark must show a running job on an owned executor
 and then a single failed execution with the same SQL execution ID. Under
 `--keep-going`, the timeout must produce the expected error and exit code 1
@@ -79,7 +81,10 @@ one observed driver despite concurrent connections and every command of a
 sequence, the number of dbt commands that started, a fresh driver UID, and actual
 absence of compute resources. A multi-command invocation must report exactly one
 server-ready and one compute-deleted progress line and its sequence summary. The
-warehouse/metastore Pod UIDs must remain stable.
+warehouse/metastore Pod UIDs must remain stable. The runner also compares each
+`--write-report` command status and invocation ID with the expected sequence.
+For seed and build it verifies the final ID and status counts against dbt's
+`run_results.json`.
 It also retries the installed recovery CLI after the seed and verifies that it
 preserves the fixture. The runner removes inherited `DBT_*` environment overrides
 and requires two actual worker thread IDs in each successful 13-node build.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import sys
 from contextlib import ExitStack
-from contextvars import ContextVar
 from hashlib import sha256
 from threading import Event, Lock
 from typing import TYPE_CHECKING
@@ -13,7 +12,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from dbt.adapters.spark.connections import SparkConnectionWrapper
-from dbt.adapters.spark_on_k8s.connect_cursor import bind_sql
+from dbt.adapters.spark_on_k8s.connect_cursor import bind_sql, result_limit
 from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 from dbt_common.exceptions import DbtRuntimeError
 
@@ -27,10 +26,6 @@ if TYPE_CHECKING:
 
 _INSTALL = "Install dbt-spark-on-k8s[adbc] and run dbc install spark=0.5.0 in the active environment."
 _RPC_TIMEOUT = 5
-
-# The manager sets a per-execution retention limit. Even ignored rows must be
-# drained so dbt can observe errors arriving in the last Arrow batch.
-result_limit: ContextVar[int | None] = ContextVar("result_limit", default=None)
 
 
 def _options(host: str, port: int) -> dict[str, str]:

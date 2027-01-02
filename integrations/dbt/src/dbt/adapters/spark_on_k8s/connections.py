@@ -8,8 +8,8 @@ from threading import Event
 from dbt.adapters.contracts.connection import ConnectionState
 from dbt.adapters.events.logging import AdapterLogger
 from dbt.adapters.spark.connections import SparkConnectionManager
-from dbt.adapters.spark_on_k8s.adbc_cursor import AdbcConnectionWrapper, result_limit
-from dbt.adapters.spark_on_k8s.connect_cursor import ConnectConnectionWrapper
+from dbt.adapters.spark_on_k8s.adbc_cursor import AdbcConnectionWrapper
+from dbt.adapters.spark_on_k8s.connect_cursor import ConnectConnectionWrapper, result_limit
 from dbt.adapters.spark_on_k8s.thrift_connection import (
     ManagedPyhiveConnectionWrapper as ManagedPyhiveConnectionWrapper,
     open_thrift_connection,
@@ -36,7 +36,7 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
             )
 
     def execute(self, sql, auto_begin=False, fetch=False, limit=None):
-        if self.profile.credentials.method != "adbc":
+        if self.profile.credentials.method == "thrift":
             return super().execute(sql, auto_begin=auto_begin, fetch=fetch, limit=limit)
         # dbt only passes SQL and bindings to the cursor. Drain every batch for
         # late failures, but retain only rows that dbt will ask for (0 means all).

@@ -97,6 +97,7 @@ class CheckReport:
     namespace: str | None = None
     checks: list[Check] = field(default_factory=list)
     error: dict[str, str] | None = None
+    local_only: bool = False
 
     @property
     def status(self) -> str:
@@ -117,6 +118,7 @@ class CheckReport:
         return {
             "schema_version": SCHEMA_VERSION,
             "operation": "dbt_check",
+            **({"scope": "local"} if self.local_only else {}),
             "status": self.status,
             "profile": self.profile,
             "target": self.target,
@@ -190,10 +192,20 @@ def _check_profile(report, project_dir, profiles_dir, profile_name, target, cli_
         with dbt_events_on_stderr():
             profile = load_profile(project_dir, profiles_dir, profile_name, target, cli_vars)
     except Exception as error:
+        from dbt_common.dataclass_schema import ValidationError
+
+        # dbt's schema validator includes the rejected value but loses the
+        # field name in the outer profile exception. Never repeat the value.
+        cause = error.__cause__
+        if isinstance(cause, ValidationError) and cause.path:
+            field = cause.path[0]
+            message = f"Invalid profile field {field}. Check its type and allowed values."
+        else:
+            message = _message(error)
         report.add(
             "profile",
             "fail",
-            _message(error),
+            message,
             "Pass --project-dir/--profiles-dir/--profile/--target as you pass them to dbt, "
             "and fix the selected output.",
         )
@@ -222,7 +234,9 @@ def _check_compute(report, credentials):
     from spark_on_k8s_dbt.config import ComputeConfig
 
     try:
-        config = ComputeConfig.parse(credentials.method, credentials.compute)
+        config = ComputeConfig.parse(
+            credentials.method, credentials.compute, resolve_kubeconfig=not report.local_only
+        )
         if credentials.method == "thrift":
             from spark_on_k8s_dbt.thrift_server import ThriftServer
 
@@ -513,6 +527,9 @@ def run_checks(
     _check_client_libraries(report, credentials.method)
     if config is None:
         report.skip_remaining("the compute settings are invalid")
+        return report
+    if report.local_only:
+        report.skip_remaining("local checks only, cluster access was not verified")
         return report
     _check_kubectl(report, config)
     _check_cluster(report, config, timeout)

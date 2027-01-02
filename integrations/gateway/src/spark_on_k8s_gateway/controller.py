@@ -122,32 +122,71 @@ def _routable(client, handle, deadline):
     return ready
 
 
-def _dependents(client, handle, known, deadline):
-    """Follow owner UIDs across paged inventories, including executor-owned ConfigMaps."""
-    resources = {}
+def _inventory(client, namespace, deadline):
+    """Read each page of every resource kind the SDK can create for this server."""
     with client.k8s_client_manager.client() as raw:
         api = k8s.CoreV1Api(raw)
         for kind in ("pod", "service", "config_map"):
             cursor = None
             while True:
                 page = getattr(api, f"list_namespaced_{kind}")(
-                    handle.run.namespace, limit=200, _continue=cursor, **deadline.request_options()
+                    namespace, limit=200, _continue=cursor, **deadline.request_options()
                 )
                 for item in page.items:
-                    meta = item.metadata
-                    if not meta.uid:
+                    if not item.metadata.uid:
                         raise RuntimeError("Incomplete Kubernetes inventory")
-                    resources[meta.uid] = {ref.uid for ref in meta.owner_references or []}
-                    if (meta.labels or {}).get("spark-app-id") == handle.run.app_id:
-                        known.add(meta.uid)
+                    yield item.metadata
                 cursor = page.metadata._continue
                 if not cursor:
                     break
+
+
+def _dependents(client, handle, known, deadline):
+    """Follow owner UIDs across paged inventories, including executor-owned ConfigMaps."""
+    resources = {}
+    for meta in _inventory(client, handle.run.namespace, deadline):
+        resources[meta.uid] = {ref.uid for ref in meta.owner_references or []}
+        if (meta.labels or {}).get("spark-app-id") == handle.run.app_id:
+            known.add(meta.uid)
     while True:
         found = {uid for uid, owners in resources.items() if not owners.isdisjoint(known)} - known
         if not found:
             return not known.isdisjoint(resources)
         known.update(found)
+
+
+def _marker(driver_id: str) -> str:
+    # Preserve the marker even after SDK truncation of the app name to 22 characters.
+    return UUID(driver_id).hex[:16]
+
+
+class DriverNotCreated(RuntimeError):
+    """The backend proved that this attempt did not create a driver."""
+
+
+def _rejected_submission(error: ConnectServerCreateError, client: SparkOnK8S) -> bool:
+    # SDK 0.14 wraps failures from *all* phases, including Service creation
+    # after a Pod exists. Even a successful rollback request is not absence.
+    if (
+        error.phase != "driver_submission"
+        or error.handle is not None
+        or error.run is None
+        or error.run.driver_uid is not None
+        or client.last_submitted_run is not None
+        or error.cleanup.get("status") != "not_attempted"
+    ):
+        return False
+    if client.last_submission_phase == "preparing":
+        return True
+    # Preserve uncertainty on transport failures, request timeouts, conflicts
+    # with an existing object, and failed rollback of pre-driver dependencies.
+    cause = error.__cause__
+    return (
+        client.last_submission_phase == "creating_resources"
+        and isinstance(cause, k8s.ApiException)
+        and cause.status in {400, 401, 403, 404, 405, 413, 415, 422, 429}
+        and not getattr(cause, "__notes__", ())
+    )
 
 
 class KubernetesBackend:
@@ -169,19 +208,34 @@ class KubernetesBackend:
             return self.client_factory()
         return SparkOnK8S(k8s_client_manager=_Manager(deadline))
 
-    def create(self, policy: Policy, driver_id: str, persist: Callable[[dict], None]) -> tuple[str, str]:
-        deadline = WaitDeadline(policy.startup_seconds)
-        client = self._client(deadline)
-        config = server_config(policy.compute)
-        # A correlation hint for investigating an uncertain create. A name is never a receipt.
-        prefix = config.app_name[:5].rstrip("-")
-        config = replace(config, app_name=f"{prefix}-{UUID(driver_id).hex[:16]}")
-        uid = _namespace(client, config.namespace, deadline)
+    def create(
+        self,
+        policy: Policy,
+        driver_id: str,
+        persist: Callable[[dict], None],
+        *,
+        submitting: Callable[[str], None],
+    ) -> tuple[str, str]:
+        try:
+            deadline = WaitDeadline(policy.startup_seconds)
+            client = self._client(deadline)
+            config = server_config(policy.compute)
+            # A correlation hint for investigating an uncertain create. A name is never a receipt.
+            prefix = config.app_name[:5].rstrip("-")
+            config = replace(config, app_name=f"{prefix}-{_marker(driver_id)}")
+            uid = _namespace(client, config.namespace, deadline)
+        except Exception as error:
+            # Even a timeout here precedes the first mutating Kubernetes call.
+            raise DriverNotCreated("Driver submission did not start") from error
+        # A failed or unacknowledged registry write must prevent submission.
+        submitting(uid)
         try:
             handle = client.create_connect_server(config)
         except ConnectServerCreateError as error:
             if error.handle is not None:
                 persist({"namespace_uid": uid, "server": error.handle.to_dict()})
+            elif _rejected_submission(error, client):
+                raise DriverNotCreated("Driver submission was rejected") from error
             raise
         persist({"namespace_uid": uid, "server": handle.to_dict()})
         # The SDK probes Spark with a real query and checks app ID and all resource UIDs.
@@ -238,6 +292,29 @@ class KubernetesBackend:
             deadline.sleep(0.5)
         self._check(client, handle, uid, deadline, policy.lease_seconds + policy.idle_seconds)
         return self.resolve(handle), handle.run.app_id
+
+    def verify_absent(self, policy: Policy, driver_id: str, namespace_uid: str | None) -> None:
+        """Veto an operator's absence confirmation if any matching resource survives.
+
+        The operator must first quiesce the original submitter and settle any
+        in-flight create. A marker match never grants authority to delete.
+        """
+        if not namespace_uid:
+            raise RuntimeError("Missing original namespace identity")
+        namespace = policy.compute["namespace"]
+        marker = _marker(driver_id)
+        deadline = WaitDeadline(self.cleanup_seconds)
+        client = self._client(deadline)
+        _namespace(client, namespace, deadline, namespace_uid)
+        for meta in _inventory(client, namespace, deadline):
+            if not meta.name:
+                raise RuntimeError("Incomplete Kubernetes inventory")
+            names = [meta.name, *(meta.labels or {}).values()]
+            names.extend(ref.name for ref in meta.owner_references or [])
+            if any(marker in name.lower() for name in names):
+                raise RuntimeError("Possible driver resources remain")
+        _namespace(client, namespace, deadline, namespace_uid)
+        deadline.remaining()
 
     def delete(self, receipt: dict) -> None:
         deadline = WaitDeadline(self.cleanup_seconds)
@@ -298,9 +375,14 @@ class Controller:
         try:
             if task.action == "delete":
                 self.backend.delete(task.receipt)
+            elif task.action == "verify_absent" and task.receipt is None:
+                self.backend.verify_absent(policy, task.driver_id, task.namespace_uid)
             elif task.action == "create" and task.receipt is None:
                 result = self.backend.create(
-                    policy, task.driver_id, lambda receipt: self._persist(task, receipt)
+                    policy,
+                    task.driver_id,
+                    lambda receipt: self._persist(task, receipt),
+                    submitting=lambda uid: self.store.submitting(task, uid),
                 )
             elif task.action == "verify":
                 result = self.backend.verify(policy, task.receipt)
@@ -313,9 +395,10 @@ class Controller:
             _LOG.warning(
                 "Gateway %s failed for driver %s (%s)", task.action, task.driver_id, type(error).__name__
             )
-            self.store.failed(task, uncertain=True)
+            absent = task.action == "create" and isinstance(error, DriverNotCreated)
+            self.store.failed(task, uncertain=not absent)
             return
-        if task.action == "delete":
+        if task.action in {"delete", "verify_absent"}:
             self.store.deleted(task)
         else:
             self.store.ready(task, *result)

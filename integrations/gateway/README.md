@@ -21,11 +21,13 @@ trusted workload identity. A profile caps all drivers across principals,
 including pending, deleting and quarantined generations.
 
 If creation is ambiguous, the controller never resubmits that generation.
-A delayed receipt permits cleanup only. A missing receipt or failed delete
-can leave a quarantined driver consuming capacity. Investigate with the
-operator's original cluster and ownership evidence. Never adopt or delete a
-same-name replacement. The driver's Kubernetes runtime limit is a final
-backstop independent of lease renewal.
+Only a proven rejection before creation releases the slot immediately.
+A delayed receipt permits cleanup only. Failed UID-checked deletes retry
+after 2, 4, 8 and 16 seconds. After five attempts, quarantine holds the
+slot until an operator requests another verified cleanup. Missing receipts
+require a separate absence check after fencing the original submitter.
+Never adopt or delete a same-name replacement. The driver's Kubernetes
+runtime limit is a final backstop independent of lease renewal.
 
 Keep terminal request and session records to reject delayed retries. Monitor
 PostgreSQL size and back it up. A restored or lagging database cannot safely

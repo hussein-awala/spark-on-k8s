@@ -324,3 +324,155 @@ def test_ambiguous_publication_must_not_send_competing_transitions(cluster):
         cluster.runner.step()
     cluster.store.failed.assert_not_called()
     cluster.client.delete_connect_server.assert_not_called()
+
+
+def test_namespace_read_timeout_releases_capacity_before_any_create(cluster):
+    create = task("create")
+    cluster.store.next_task.return_value = create
+    cluster.core.read_namespace.side_effect = TimeoutError()
+    cluster.runner.step()
+    cluster.client.create_connect_server.assert_not_called()
+    cluster.store.failed.assert_called_once_with(create, uncertain=False)
+
+
+@pytest.mark.parametrize(
+    ("status", "uncertain"),
+    [(403, False), (422, False), (429, False), (408, True), (409, True), (500, True), (504, True)],
+)
+def test_sdk_pod_rejection_preserves_ambiguous_failures(cluster, status, uncertain, caplog):
+    # Exercise the actual SDK wrapping a Kubernetes API rejection, not just
+    # a fabricated phase or receipt.
+    sdk = controller.SparkOnK8S(k8s_client_manager=MagicMock())
+    cluster.backend.client_factory = lambda: sdk
+    rejection = k8s.ApiException(status=status, reason="private quota details")
+    cluster.core.create_namespaced_pod.side_effect = rejection
+    create = task("create")
+    cluster.store.next_task.return_value = create
+    cluster.runner.step()
+    cluster.core.create_namespaced_pod.assert_called_once()
+    cluster.store.created.assert_not_called()
+    cluster.store.ready.assert_not_called()
+    cluster.store.failed.assert_called_once_with(create, uncertain=uncertain)
+    assert "private quota details" not in caplog.text
+
+
+def test_sdk_service_rejection_after_pod_creation_is_uncertain(cluster):
+    sdk = controller.SparkOnK8S(k8s_client_manager=MagicMock())
+    sdk.cancel_run = Mock()
+    cluster.backend.client_factory = lambda: sdk
+    cluster.core.create_namespaced_pod.return_value = k8s.V1Pod(
+        metadata=k8s.V1ObjectMeta(name="pod", uid="driver-uid")
+    )
+    cluster.core.create_namespaced_service.side_effect = k8s.ApiException(status=403)
+    create = task("create")
+    cluster.store.next_task.return_value = create
+    cluster.runner.step()
+    cluster.core.create_namespaced_service.assert_called_once()
+    cluster.store.ready.assert_not_called()
+    cluster.store.failed.assert_called_once_with(create, uncertain=True)
+
+
+def test_namespace_identity_is_recorded_before_pod_creation(cluster):
+    create = task("create")
+    cluster.store.next_task.return_value = create
+
+    def submit(config):
+        cluster.store.submitting.assert_called_once_with(create, "namespace")
+        return HANDLE
+
+    cluster.client.create_connect_server.side_effect = submit
+    cluster.runner.step()
+    cluster.store.ready.assert_called_once()
+
+
+def test_unconfirmed_submission_permission_prevents_creation(cluster):
+    cluster.store.next_task.return_value = task("create")
+    cluster.store.submitting.side_effect = GatewayError("unavailable", "unknown")
+    with pytest.raises(GatewayError):
+        cluster.runner.step()
+    cluster.client.create_connect_server.assert_not_called()
+    cluster.store.created.assert_not_called()
+    cluster.store.ready.assert_not_called()
+
+
+def test_operator_check_only_confirms_absence_after_full_inventory(cluster):
+    check = task("verify_absent", receipt=None, namespace_uid="namespace")
+    cluster.store.next_task.return_value = check
+    unrelated = k8s.V1Pod(metadata=k8s.V1ObjectMeta(name="other-driver", uid="other"))
+    cluster.core.list_namespaced_pod.side_effect = [page([unrelated], cursor="more"), page()]
+    cluster.runner.step()
+    assert cluster.core.list_namespaced_pod.call_args_list[1].kwargs["_continue"] == "more"
+    cluster.core.list_namespaced_service.assert_called_once()
+    cluster.core.list_namespaced_config_map.assert_called_once()
+    assert cluster.core.read_namespace.call_count == 2
+    cluster.client.delete_connect_server.assert_not_called()
+    cluster.store.failed.assert_not_called()
+    cluster.store.deleted.assert_called_once_with(check)
+
+
+@pytest.mark.parametrize("kind", ["pod", "service", "config_map"])
+@pytest.mark.parametrize("match", ["name", "label", "owner"])
+def test_operator_check_vetoes_possible_match_without_deleting_it(cluster, kind, match):
+    check = task("verify_absent", receipt=None, namespace_uid="namespace")
+    cluster.store.next_task.return_value = check
+    meta = k8s.V1ObjectMeta(name="other", uid="unknown")
+    marker = "spark-baffcafebefe40b0-abcd"
+    if match == "name":
+        meta.name = marker + "-driver"
+    elif match == "label":
+        meta.labels = {"spark-app-id": marker.upper()}
+    else:
+        meta.owner_references = [k8s.V1OwnerReference(api_version="v1", kind="Pod", name=marker, uid="pod")]
+    listing = getattr(cluster.core, f"list_namespaced_{kind}")
+    listing.side_effect = [page(cursor="more"), page([SimpleNamespace(metadata=meta)])]
+    cluster.runner.step()
+    cluster.client.delete_connect_server.assert_not_called()
+    cluster.store.deleted.assert_not_called()
+    cluster.store.failed.assert_called_once_with(check, uncertain=True)
+
+
+@pytest.mark.parametrize(
+    "failure", ["no-uid", "wrong-uid", "namespace-replaced", "incomplete", "timeout", "revision", "receipt"]
+)
+def test_operator_check_rejects_uncertain_absence(cluster, failure):
+    check = task("verify_absent", receipt=None, namespace_uid="namespace")
+    if failure == "no-uid":
+        check = replace(check, namespace_uid=None)
+    elif failure == "wrong-uid":
+        check = replace(check, namespace_uid="other")
+    elif failure == "namespace-replaced":
+        cluster.core.read_namespace.side_effect = [
+            k8s.V1Namespace(metadata=k8s.V1ObjectMeta(uid="namespace")),
+            k8s.V1Namespace(metadata=k8s.V1ObjectMeta(uid="other")),
+        ]
+    elif failure == "incomplete":
+        cluster.core.list_namespaced_pod.return_value = page([k8s.V1Pod(metadata=k8s.V1ObjectMeta())])
+    elif failure == "timeout":
+        cluster.core.list_namespaced_config_map.side_effect = TimeoutError()
+    elif failure == "revision":
+        check = replace(check, revision="v0")
+    else:
+        check = replace(check, receipt=RECEIPT)
+    cluster.store.next_task.return_value = check
+    cluster.runner.step()
+    cluster.client.delete_connect_server.assert_not_called()
+    cluster.store.deleted.assert_not_called()
+    cluster.store.failed.assert_called_once_with(check, uncertain=True)
+
+
+def test_rejected_driver_with_failed_configmap_rollback_stays_uncertain(cluster):
+    sdk = controller.SparkOnK8S(k8s_client_manager=MagicMock())
+    cluster.backend.client_factory = lambda: sdk
+    cluster.runner.policies["ci"] = replace(
+        POLICY, compute={**POLICY.compute, "executor_tolerations": [{"operator": "Exists"}]}
+    )
+    cluster.core.create_namespaced_config_map.return_value = k8s.V1ConfigMap(
+        metadata=k8s.V1ObjectMeta(name="template", uid="template-uid")
+    )
+    cluster.core.create_namespaced_pod.side_effect = k8s.ApiException(status=403)
+    cluster.core.delete_namespaced_config_map.side_effect = TimeoutError()
+    create = task("create")
+    cluster.store.next_task.return_value = create
+    cluster.runner.step()
+    cluster.core.delete_namespaced_config_map.assert_called_once()
+    cluster.store.failed.assert_called_once_with(create, uncertain=True)

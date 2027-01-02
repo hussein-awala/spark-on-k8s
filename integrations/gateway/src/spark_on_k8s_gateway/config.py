@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -125,10 +127,11 @@ class Identities:
             raise GatewayError("unavailable", "Identity service unavailable.") from None
         match = None
         if header.startswith("Bearer ") and header.isascii() and len(header) <= 4103:
+            observed = time.monotonic()
             now = datetime.now(UTC)
             for token, expires_at, principal in entries:
                 if hmac.compare_digest(token, header[7:]) and now < expires_at:
-                    match = principal
+                    match = replace(principal, valid_until=observed + (expires_at - now).total_seconds())
         if match is None:
             raise GatewayError("unauthenticated", "A valid bearer credential is required.")
         return match

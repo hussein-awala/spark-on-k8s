@@ -171,7 +171,9 @@ class _Overview(BaseModel):
     telemetry: Fleet | None = None
 
 
-def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[str], Principal]) -> FastAPI:
+def make_app(
+    store: Store, policies: dict[str, Policy], authenticate: Callable[[str], Principal], *, scheduler=None
+) -> FastAPI:
     """Expose the lease lifecycle and operator views independently of the SQL listener."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     router = APIRouter(route_class=_ControlRoute)
@@ -276,5 +278,10 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
     install_named(router, store, policies, authorize, _body)
+    if scheduler is not None:
+        from spark_on_k8s_gateway.dispatch_api import mount
+
+        mount(router, scheduler, authorize, _body)
+
     app.include_router(router)
     return app

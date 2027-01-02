@@ -9,7 +9,11 @@ spec:
   ttlSecondsAfterFinished: 3600
   template:
     {{- include "gateway.pod" (dict "command" "migrate" "root" .) | nindent 4 }}
-{{- range $command := list "serve" "controller" }}
+{{- $roles := list "serve" "controller" }}
+{{- if .Values.scheduler.enabled }}
+{{- $roles = append $roles "scheduler" }}
+{{- end }}
+{{- range $command := $roles }}
 {{- $context := dict "command" $command "root" $ }}
 ---
 apiVersion: apps/v1

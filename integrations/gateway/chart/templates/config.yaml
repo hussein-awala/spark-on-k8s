@@ -19,6 +19,36 @@
   {{- end -}}
   {{- $_ := set $compute "spark_conf" (set $conf "spark.driver.blockManager.port" "7078") -}}
 {{- end -}}
+{{- $scheduler := .Values.scheduler -}}
+{{- if not (kindIs "bool" $scheduler.enabled) -}}
+  {{- fail "scheduler.enabled must be a boolean" -}}
+{{- end -}}
+{{- $policy := deepCopy $scheduler.policy -}}
+{{- if $scheduler.enabled -}}
+  {{- $batch := required "scheduler.namespace is required" $scheduler.namespace -}}
+  {{- $driver := required "scheduler.serviceAccount is required" $scheduler.serviceAccount -}}
+  {{- if or (eq $batch .Release.Namespace) (eq $batch $namespace) -}}
+    {{- fail "scheduler.namespace must be separate from gateway and Connect compute namespaces" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^[1-9][0-9]*$" (toString $scheduler.replicas)) -}}
+    {{- fail "scheduler.replicas must be a positive integer" -}}
+  {{- end -}}
+  {{- if not $policy.templates -}}
+    {{- fail "scheduler.policy.templates is required" -}}
+  {{- end -}}
+  {{- range $name, $template := $policy.templates -}}
+    {{- if not (hasKey $profiles $template.profile) -}}
+      {{- fail (printf "Unknown profile in scheduler template %s" $name) -}}
+    {{- end -}}
+    {{- $spec := required "scheduler template requires a job spec" $template.job.spec -}}
+    {{- if or (hasKey $spec "namespace") (hasKey $spec "service_account") -}}
+      {{- fail "scheduler namespace and service account are controlled by the chart" -}}
+    {{- end -}}
+    {{- $_ := set $spec "namespace" $batch -}}
+    {{- $_ := set $spec "service_account" $driver -}}
+    {{- $_ := required "scheduler jobs require max_runtime" $spec.max_runtime -}}
+  {{- end -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,5 +61,8 @@ data:
       "identity_file": "/etc/gateway/secrets/identities.json",
       "cert_file": "/etc/gateway/tls/tls.crt",
       "key_file": "/etc/gateway/tls/tls.key",
+      {{- if $scheduler.enabled }}
+      "scheduler": {{ $policy | mustToJson }},
+      {{- end }}
       "profiles": {{ $profiles | mustToJson }}
     }

@@ -148,6 +148,9 @@ jobs:
           )
           "${smoke[@]}" --drop-delete-reply
           "${smoke[@]}" --dbt-errors
+          .venv-gateway/bin/python -I integrations/gateway/tests/kind_dispatch.py \
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
+            --artifacts "$RUNNER_TEMP/dispatch-results"
           .venv-gateway/bin/python -I integrations/gateway/tests/kind_recovery.py \
             --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
             --artifacts "$RUNNER_TEMP/gateway-results"

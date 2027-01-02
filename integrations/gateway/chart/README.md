@@ -23,11 +23,15 @@ kubectl -n spark create rolebinding spark-driver \
 
 The installer must also be able to create RBAC and NetworkPolicy in the compute namespace
 and a ClusterRole and binding for the controller to read that namespace's UID.
-Only the controller gets a Kubernetes token in this chart. It creates and retires Pods and
+By default only the controller gets a Kubernetes token. It creates and retires Pods and
 Services, lists dependent ConfigMaps and EndpointSlices, and reads Spark activity via
 `pods/proxy`. Executor tolerations also require creating, patching and deleting generated
 ConfigMaps. Access to create Pods can indirectly grant access to mounted Secrets and
 other service accounts in that namespace. Keep gateway credentials out of compute.
+
+The optional [batch scheduler](../SCHEDULER.md) adds separate workers, an
+identity Secret mount and a dedicated Kubernetes account with limited Pod and
+Service privileges in a third namespace. It is disabled by default.
 
 Use a network plugin that enforces ingress NetworkPolicy. Spark's private driver
 connection is plaintext. The chart allows port 15002 only from this release's server
@@ -74,7 +78,7 @@ kubectl -n spark-gateway get deployments,jobs,services
 ```
 
 The migration Job runs on each Helm revision. Migrations are idempotent and serialized
-in PostgreSQL. Both Deployments run `check` before starting and retry until the registry
+in PostgreSQL. Deployments run `check` before starting and retry until the registry
 is available. A ClusterIP Service exposes HTTPS on 8443, including `/healthz` and
 `/readyz`, and Spark Connect over TLS on 15002. No driver URL is required on clients.
 

@@ -71,7 +71,7 @@ def test_shutdown_stops_admission_before_closing_listeners(monkeypatch):
             assert client.get("/readyz").status_code == 503
             store.ping.assert_not_called()
             named = "/v1/named/00000000-0000-0000-0000-000000000001"
-            for path in ("/v1/leases", "/v1/named", f"{named}/attach"):
+            for path in ("/v1/leases", "/v1/named", f"{named}/attach", "/v1/jobs", "/v1/jobs/series"):
                 rejected = client.post(path)
                 assert rejected.status_code == 503 and rejected.headers["Retry-After"] == "1"
             for action in ("renew", "detach", "end"):
@@ -85,3 +85,34 @@ def test_shutdown_stops_admission_before_closing_listeners(monkeypatch):
     asyncio.run(http.shutdown())
     shutdown.assert_awaited_once()
     rpc.stop.return_value.wait.assert_called_once()
+
+
+def test_scheduler_init_waits_for_matching_revision_without_configuring(monkeypatch, tmp_path):
+    path = tmp_path / "database"
+    path.write_text("test-dsn")
+    store = Mock()
+    queue = Mock()
+    store.ping.side_effect = [server.GatewayError("unavailable", "migrating"), None, None]
+    queue.check.side_effect = [server.GatewayError("unavailable", "old policy"), None]
+    monkeypatch.setattr(server, "load_settings", lambda _: Mock(database_file=path, scheduler=Mock()))
+    monkeypatch.setattr(server, "Store", lambda _: store)
+    monkeypatch.setattr(server, "Scheduler", lambda *_: queue)
+    monkeypatch.setattr(server, "time", Mock(monotonic=Mock(return_value=1)))
+    monkeypatch.setattr(sys, "argv", ["gateway", "check", "--config", "config.json", "--wait-scheduler"])
+    server.main()
+    assert queue.check.call_count == 2 and server.time.sleep.call_count == 2
+    store.close.assert_called_once()
+    queue.configure.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["unavailable", "conflict"])
+def test_scheduler_init_never_admits_on_timeout_or_conflict(monkeypatch, reason):
+    queue = Mock()
+    queue.check.side_effect = server.GatewayError(reason, "not ready")
+    clock = Mock(monotonic=Mock(side_effect=[0, 1, 45]))
+    monkeypatch.setattr(server, "time", clock)
+    monkeypatch.setattr(server, "Scheduler", lambda *_: queue)
+    with pytest.raises(server.GatewayError):
+        server._wait_for_scheduler(Mock(), Mock())
+    assert clock.sleep.call_count == int(reason == "unavailable")
+    queue.configure.assert_not_called()

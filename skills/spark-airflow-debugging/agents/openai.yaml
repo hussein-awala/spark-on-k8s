@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark in Airflow"
+  short_description: "Explain task, driver and cleanup outcomes per attempt"
+  default_prompt: "Use $spark-airflow-debugging to explain why the Airflow task and Spark disagree and what a retry would risk."

@@ -19,7 +19,8 @@ def strict_reader(spark):
     return spark.read.options(mode="FAILFAST", ignoreMissingFiles=False, ignoreCorruptFiles=False)
 
 
-def snapshot(spark, directory):
+def load_snapshot(spark, directory):
+    """Read and validate the complete source before deriving document or chunk links."""
     base = directory.rstrip("/")
     manifests = strict_reader(spark).schema(MANIFEST).json(f"{base}/manifest.json").take(2)
     if len(manifests) != 1:
@@ -37,9 +38,9 @@ def snapshot(spark, directory):
     eligible = F.coalesce(F.col("policy").isin(*POLICIES), F.lit(False))
     valid = (
         (F.col("snapshot") == manifest.snapshot)
-        & F.col("tenant").rlike(r"\S")
-        & F.col("doc").rlike(r"\S")
-        & (~eligible | F.col("body").rlike(r"\S"))
+        & F.col("tenant").rlike(r"(?U)\S")
+        & F.col("doc").rlike(r"(?U)\S")
+        & (~eligible | F.col("body").rlike(r"(?U)\S"))
     )
     counts = documents.agg(
         F.count("*").alias("records"),
@@ -48,6 +49,11 @@ def snapshot(spark, directory):
     ).first()
     if any(n != manifest.records for n in counts):
         raise ValueError("Snapshot records are invalid, duplicated or incomplete")
+    return manifest, documents.withColumn("eligible", eligible)
+
+
+def snapshot(spark, directory):
+    manifest, documents = load_snapshot(spark, directory)
     return manifest, documents.select(
         "tenant",
         "doc",
@@ -55,7 +61,7 @@ def snapshot(spark, directory):
         F.lit(manifest.model).alias("model"),
         F.lit(manifest.chunker).alias("chunker"),
         F.sha2("body", 256).alias("digest"),
-        eligible.alias("eligible"),
+        "eligible",
     )
 
 

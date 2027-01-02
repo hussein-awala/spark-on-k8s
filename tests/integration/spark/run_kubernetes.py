@@ -256,6 +256,19 @@ def run_case(api, submitter: SparkOnK8S, args, namespace: str, scenario: str):
         assert "UNRESOLVED_COLUMN" in logs and "SQL statement" in logs, f"Unexpected failure: {logs[-4000:]}"
         assert "SHOULD_NOT_RUN" not in logs, "SQL runner continued after the first failed statement"
         verify_failed_run_cli(args, receipt_path, saved, tail)
+        if args.mcp_python:
+            subprocess.run(
+                [
+                    str(args.mcp_python),
+                    "-I",
+                    str(fixtures / "check_live_mcp.py"),
+                    args.kubeconfig,
+                    args.context,
+                    str(receipt_path),
+                ],
+                check=True,
+                timeout=120,
+            )
     else:
         assert pod.status.phase == "Succeeded", f"{scenario} failed: {logs[-4000:]}"
         assert marker in logs, f"Expected actual execution marker {marker}"
@@ -614,6 +627,7 @@ def main():
     parser.add_argument("--spark-version", required=True)
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--mcp-python", type=Path, help="Also test the installed live MCP adapter")
     args = parser.parse_args()
     assert re.fullmatch(r"\d+\.\d+\.\d+", args.spark_version), "Use an explicit Spark release"
     contexts, _ = config.list_kube_config_contexts(config_file=args.kubeconfig)

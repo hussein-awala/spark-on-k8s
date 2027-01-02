@@ -119,6 +119,15 @@ nav:
       - Integrate and automate:
           - CLI automation and recovery: user-guide/automation.md
           - Review evidence with an agent: user-guide/agents.md
+          - Live Spark investigation: user-guide/live-investigation.md
+          - Capture and compare run evidence: user-guide/evidence.md
+          - Analyze stage attempts: user-guide/stage-analysis.md
+          - Review Spark resource changes: user-guide/tuning.md
+          - Review a SparkJob in CI: user-guide/review-action.md
+          - Approved workspace checks: user-guide/workspace-checks.md
+          - Specialist skills and evaluation: user-guide/investigation-skills.md
+          - Reproduction and notifications: user-guide/reproduction.md
+          - AI workload templates: user-guide/ai-workloads.md
           - Ecosystem recipes: user-guide/recipes.md
           - Spark Connect: user-guide/spark_connect.md
           - Connect server setup: user-guide/spark_connect_server.md

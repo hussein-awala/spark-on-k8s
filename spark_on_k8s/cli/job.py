@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import click
@@ -108,6 +109,56 @@ def plan(file, profile, output, max_cpu, max_memory_mib):
 
     if result.get("budget", {}).get("passed") is False:
         raise click.exceptions.Exit(1)
+
+
+def _comparison_input(path):
+    from spark_on_k8s.jobs import _reject_json_constant, _unique_json_object
+
+    def finite(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite number")
+        return number
+
+    limit = 2 * 1024 * 1024
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular file.")
+    with path.open("rb") as source:
+        data = source.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Expected an input of at most 2 MiB.")
+    result = json.loads(
+        data.decode(),
+        object_pairs_hook=_unique_json_object,
+        parse_float=finite,
+        parse_constant=_reject_json_constant,
+    )
+    if not isinstance(result, dict):
+        raise ValueError("Expected a JSON object.")
+    return result
+
+
+@job_cli.command(name="compare")
+@click.argument("baseline")
+@click.argument("candidate")
+@click.option("--incident", metavar="FILE", help="Optional baseline run inspect JSON.")
+@click.option("--costs", metavar="FILE", help="Optional USD costs or pricing assumptions JSON.")
+@click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+def compare(baseline, candidate, incident, costs, output):
+    """Compare two saved job plan JSON files offline (experimental)."""
+    from spark_on_k8s.cli.automation import execution
+    from spark_on_k8s.tuning import analyze_spark_resources
+
+    with execution("analyze_spark_resources", "", output) as result:
+        result.update(
+            analyze_spark_resources(
+                _comparison_input(baseline),
+                _comparison_input(candidate),
+                incident=_comparison_input(incident) if incident is not None else None,
+                costs=_comparison_input(costs) if costs is not None else None,
+            )
+        )
 
 
 @job_cli.command(name="submit")

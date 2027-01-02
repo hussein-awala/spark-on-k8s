@@ -13,6 +13,10 @@ on:
       - "!spark_on_k8s/api/webserver/static/ui/console.js"
       - "!spark_on_k8s/api/webserver/static/ui/licenses.md"
       - "tests/integration/spark/**"
+      - "integrations/mcp/src/spark_on_k8s_mcp/live.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/worker.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/server.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/tools.py"
       - "examples/python/**"
       - "examples/java/**"
       - "examples/starters/**"
@@ -27,6 +31,10 @@ on:
     paths:
       - "spark_on_k8s/**"
       - "tests/integration/spark/**"
+      - "integrations/mcp/src/spark_on_k8s_mcp/live.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/worker.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/server.py"
+      - "integrations/mcp/src/spark_on_k8s_mcp/tools.py"
       - "examples/python/**"
       - "examples/java/**"
       - "examples/starters/**"
@@ -94,6 +102,13 @@ jobs:
           UV_PROJECT_ENVIRONMENT="$GITHUB_WORKSPACE/.venv" uv sync --locked --no-default-groups --extra sql
           uv build --wheel --out-dir "$RUNNER_TEMP/spark-wheel"
           uv pip install --python .venv/bin/python --no-deps --reinstall "$RUNNER_TEMP"/spark-wheel/*.whl
+      - name: Install live investigation tools for the Spark 4.3 driver check
+        if: matrix.spark == '4.3.0'
+        run: |
+          UV_PROJECT_ENVIRONMENT="$GITHUB_WORKSPACE/.venv-mcp" uv sync \
+            --project integrations/mcp --python 3.11 --locked --group test --no-editable
+          uv pip install --python .venv-mcp/bin/python --no-deps --reinstall "$RUNNER_TEMP"/spark-wheel/*.whl
+          uv pip check --python .venv-mcp/bin/python
       - uses: ./.github/actions/install-kind
       - name: Create the disposable cluster
         run: |
@@ -114,7 +129,11 @@ jobs:
           kind load docker-image --name spark-compat "spark-compat:$SPARK_VERSION"
       - name: Execute Python, SQL, failure, and Java jobs through the installed client
         run: |
-          .venv/bin/python -I tests/integration/spark/run_kubernetes.py \
+          flags=()
+          if [[ "$SPARK_VERSION" == 4.3.0 ]]; then
+            flags+=(--mcp-python "$GITHUB_WORKSPACE/.venv-mcp/bin/python")
+          fi
+          .venv/bin/python -I tests/integration/spark/run_kubernetes.py "${flags[@]}" \
             --kubeconfig "$RUNNER_TEMP/spark-kubeconfig" --image "spark-compat:$SPARK_VERSION" \
             --spark-version "$SPARK_VERSION" --artifacts "$RUNNER_TEMP/spark-compat-results"
       - name: Check ETL output and replay in the actual runtime image
@@ -143,6 +162,21 @@ jobs:
             /opt/spark/work-dir/check.py --case retrieval \
             --project /opt/spark/work-dir/starters --work-dir /tmp/starter-check \
             --spark-version "$SPARK_VERSION" 2>&1 | tee "$RUNNER_TEMP/starter-results/retrieval.log"
+      - name: Verify AI workload outputs and replay on Spark 4.3
+        timeout-minutes: 5
+        if: matrix.spark == '4.3.0'
+        run: |
+          set -euo pipefail
+          docker build --build-arg "SPARK_IMAGE=$SPARK_IMAGE" -f examples/starters/ai/Dockerfile \
+            -t "starter-ai:$SPARK_VERSION" .
+          mkdir -p "$RUNNER_TEMP/starter-results"
+          docker run --rm --network none --memory 2g --cpus 2 -e SPARK_LOCAL_IP=127.0.0.1 \
+            --mount "type=bind,source=$PWD/tests/integration/starters/check_ai.py,target=/opt/spark/work-dir/check_ai.py,readonly" \
+            --entrypoint /opt/spark/bin/spark-submit "starter-ai:$SPARK_VERSION" \
+            --master 'local[2]' --conf spark.ui.enabled=false --conf spark.driver.host=127.0.0.1 \
+            /opt/spark/work-dir/check_ai.py --project /opt/spark/work-dir/starters \
+            --work-dir /tmp/starter-check --spark-version "$SPARK_VERSION" \
+            2>&1 | tee "$RUNNER_TEMP/starter-results/ai.log"
       - name: Cache the pinned Spark 4.0 Iceberg runtime
         if: matrix.spark == '4.0.5'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

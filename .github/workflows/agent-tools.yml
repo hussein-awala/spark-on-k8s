@@ -9,6 +9,9 @@ on:
       - "spark_on_k8s/**/*.py"
       - "pyproject.toml"
       - "docs/user-guide/agents.md"
+      - "docs/user-guide/investigation-skills.md"
+      - "docs/user-guide/review-action.md"
+      - ".github/actions/review-spark-job/**"
       - ".github/workflows/agent-tools.yml"
   push:
     branches: [main]
@@ -18,6 +21,9 @@ on:
       - "spark_on_k8s/**/*.py"
       - "pyproject.toml"
       - "docs/user-guide/agents.md"
+      - "docs/user-guide/investigation-skills.md"
+      - "docs/user-guide/review-action.md"
+      - ".github/actions/review-spark-job/**"
       - ".github/workflows/agent-tools.yml"
 
 permissions:
@@ -28,6 +34,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  review-action:
+    name: SparkJob action smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/review-spark-job
+        id: review
+        with:
+          file: integrations/mcp/examples/job.yaml
+          max-memory-mib: "5120"
+          enforce: "false"
+      - name: Verify the named profile exceeded the memory budget
+        env:
+          STATUS: ${{ steps.review.outputs.status }}
+        run: test "$STATUS" = budget_failed
+
   offline:
     name: Agent tools / Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
@@ -57,6 +82,7 @@ jobs:
           uv sync --project integrations/mcp --locked --no-editable --group test
           uv pip check --python .venv-mcp/bin/python
           .venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
+          .venv-mcp/bin/python -I .github/actions/review-spark-job/test_review.py
       - name: Replay against the checkout wheel including any new inspection API
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/wheels"

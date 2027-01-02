@@ -676,3 +676,32 @@ def test_remote_client_submit_run_cannot_invent_identity(http_server, changes):
     assert caught.value.code == "invalid_response"
     assert "before retrying" in str(caught.value) and TOKEN not in str(caught.value)
     assert len(requests) == 1
+
+
+def test_timeout_after_submission_on_an_already_closed_socket_requires_investigation(monkeypatch):
+    from unittest.mock import Mock
+
+    connection = Mock()
+    connection.sock.shutdown.side_effect = OSError("private transport detail")
+    timer = Mock()
+    monkeypatch.setattr("spark_on_k8s.remote.http.client.HTTPSConnection", Mock(return_value=connection))
+    monkeypatch.setattr("spark_on_k8s.remote.threading.Timer", timer)
+
+    reset = ConnectionResetError("private peer detail")
+
+    def interrupted_response():
+        # Expire after the POST, just as the peer closes without providing the run identity.
+        timer.call_args.args[1]()
+        raise reset
+
+    connection.getresponse.side_effect = interrupted_response
+    with pytest.raises(RemoteError) as caught:
+        RemoteClient("https://example.test", TOKEN).submit_run(DOCUMENT)
+    assert caught.value.code == "timeout"
+    assert caught.value.__cause__ is reset
+    assert "inspect existing runs before retrying" in str(caught.value)
+    assert "private" not in str(caught.value)
+    connection.request.assert_called_once()
+    connection.sock.shutdown.assert_called_once()
+    connection.close.assert_called_once()
+    timer.return_value.cancel.assert_called_once()

@@ -1,7 +1,7 @@
-"""Transactional placement, dispatch and cleanup for an exclusive-run gateway.
+"""Transactional placement, dispatch and cleanup for profile-scoped Spark drivers.
 
 Admission takes a short transaction lock per profile. All changes to a driver,
-its lease, sessions and operations serialize on the same driver row. No SQL
+its leases, sessions and operations serialize on the same driver row. No SQL
 transaction spans a Spark or Kubernetes call. The database clock owns expiry.
 """
 
@@ -63,7 +63,8 @@ def _operator_lease(row):
 
 def _driver(db, driver_id):
     driver = db.execute(
-        """SELECT *, claim_until <= clock_timestamp() AS stale
+        """SELECT *, claim_until <= clock_timestamp() AS stale,
+                  runtime_until <= clock_timestamp()+grant_floor*interval '1 second' AS too_old
            FROM gateway_drivers WHERE id=%s FOR UPDATE""",
         (driver_id,),
     ).fetchone()
@@ -88,10 +89,12 @@ def _owned(db, principal, lease_id, *, implicit=False):
     if principal.operator or not key:
         raise _lost()
     driver = _driver(db, key["driver_id"])
+    if driver["team"] != principal.team:
+        raise _lost()
     # Take a fresh snapshot after acquiring the driver lock.
     lease = _lease(db, lease_id)
     if lease["state"] in ("starting", "ready") and lease["expired"]:
-        _retire(db, driver, expired=True)
+        _retire(db, driver, expired=True, member=lease_id)
         lease["state"] = "expired"
     return driver, lease
 
@@ -106,9 +109,28 @@ def _transition(db, driver, state, *, preserve_claim=False):
     )
 
 
-def _retire(db, driver, *, expired=False, absent=False):
-    """Retirement never permits warm reuse, even if a late session closes."""
-    lease_id = driver["lease_id"]
+def _keep_peers(db, driver, *, drain: bool):
+    """Keep accepted peers attached. Only the last member can return a driver."""
+    if driver["isolation"] not in ("user", "team"):
+        return False
+    member = db.execute(
+        """SELECT id FROM gateway_leases WHERE driver_id=%s AND state='ready'
+           ORDER BY created_at,id LIMIT 1""",
+        (driver["id"],),
+    ).fetchone()
+    if not member:
+        return False
+    db.execute(
+        """UPDATE gateway_drivers SET lease_id=%s, draining=draining OR %s,
+           updated_at=clock_timestamp() WHERE id=%s""",
+        (member["id"], drain, driver["id"]),
+    )
+    return True
+
+
+def _retire(db, driver, *, expired=False, absent=False, member=None):
+    """On a member failure drain after its peers finish. Never permit warm reuse."""
+    lease_id = member or driver["lease_id"]
     if lease_id:
         db.execute(
             """UPDATE gateway_leases SET state=%s,ended_at=clock_timestamp()
@@ -120,6 +142,8 @@ def _retire(db, driver, *, expired=False, absent=False):
             (lease_id,),
         )
         db.execute("DELETE FROM gateway_operations WHERE lease_id=%s", (lease_id,))
+        if _keep_peers(db, driver, drain=True):
+            return
     if driver["receipt"] is not None:
         _transition(db, driver, "deleting")
     elif absent or driver["state"] == "pending":
@@ -136,11 +160,13 @@ def _complete(db, driver, lease, success):
         (lease["id"],),
     ).fetchone()
     if not success or unclosed or lease["state"] != "ready":
-        _retire(db, driver)
+        _retire(db, driver, member=lease["id"])
         return
     db.execute(
         "UPDATE gateway_leases SET state='released',ended_at=clock_timestamp() WHERE id=%s", (lease["id"],)
     )
+    if _keep_peers(db, driver, drain=False):
+        return
     if driver["draining"] or not driver["idle_seconds"]:
         _transition(db, driver, "deleting")
     else:
@@ -171,15 +197,72 @@ def _confirmed_until(db, lease_id: str) -> float:
 
 
 def _authorize(principal, policy):
-    if principal.operator or principal.profile != policy.name:
+    if (
+        principal.operator
+        or principal.profile != policy.name
+        or (policy.isolation == "team") != bool(principal.team)
+    ):
         raise GatewayError("forbidden", "This profile is not available.")
+
+
+def _place(db, principal, policy, slots):
+    """Reserve full lease budgets, not the current count of open sessions."""
+    if policy.isolation in ("session", "dedicated"):
+        return None
+    return db.execute(
+        """SELECT d.id,d.app_id,d.isolation FROM gateway_drivers d
+           WHERE d.profile=%s AND d.revision=%s AND d.isolation=%s
+             AND (d.isolation='team' OR d.principal=%s) AND d.team IS NOT DISTINCT FROM %s
+             AND NOT d.draining AND d.slot_limit IS NOT NULL
+             AND ((d.runtime_until IS NULL AND %s) OR
+                  d.runtime_until > clock_timestamp()+greatest(d.grant_floor,%s)*interval '1 second')
+             AND ((d.state='idle' AND d.idle_until > clock_timestamp()) OR
+                  (d.state='active' AND d.isolation IN ('user','team') AND NOT EXISTS (
+                      SELECT 1 FROM gateway_leases l WHERE l.driver_id=d.id AND l.state='ready'
+                        AND l.expires_at <= clock_timestamp())))
+             AND %s + (SELECT coalesce(sum(l.slots), 0) FROM gateway_leases l
+                       WHERE l.driver_id=d.id AND l.state IN ('starting','ready'))
+                 <= least(d.slot_limit,%s)
+           ORDER BY d.state,d.updated_at,d.id LIMIT 1 FOR UPDATE OF d""",
+        (
+            policy.name,
+            policy.revision,
+            policy.isolation,
+            principal.name,
+            principal.team,
+            policy.compute.get("max_runtime") is None,
+            policy.grant_floor,
+            slots,
+            policy.max_sessions,
+        ),
+    ).fetchone()
+
+
+def _check_session_id(db, driver, session_id, lease_id):
+    # Spark and its monitoring layer can address a session by UUID. Under
+    # the driver lock, reject even a closed sibling's ID or a pending native
+    # connection's reserved ID. The trusted group never confers ownership.
+    if (
+        driver["isolation"] == "team"
+        and db.execute(
+            """SELECT 1 FROM gateway_leases l
+               WHERE l.driver_id=%s AND l.id<>%s AND (
+                   (l.implicit AND l.request_id=%s) OR
+                   EXISTS (SELECT 1 FROM gateway_sessions s WHERE s.lease_id=l.id AND s.id=%s))
+               LIMIT 1""",
+            (driver["id"], lease_id, session_id, session_id),
+        ).fetchone()
+    ):
+        raise _lost()
 
 
 def _session(db, route, states=("active",)):
     driver = _driver(db, route.driver_id)
-    if driver["lease_id"] != route.lease_id or driver["state"] != "active":
+    if driver["state"] != "active":
         raise _lost()
     lease = _lease(db, route.lease_id)
+    if not lease or lease["driver_id"] != route.driver_id:
+        raise _lost()
     session = db.execute(
         "SELECT state, server_id FROM gateway_sessions WHERE lease_id=%s AND id=%s",
         (route.lease_id, route.session_id),
@@ -232,7 +315,8 @@ class Store:
         with self._db() as db:
             db.execute(
                 """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
-                          reconciled_by,reconciled_at,attempt_id
+                          reconciled_by,reconciled_at,attempt_id,isolation,team,grant_floor,runtime_until,
+                          slot_limit,shared_driver
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -245,7 +329,12 @@ class Store:
 
     def acquire(self, principal: Principal, policy: Policy, request_id: str, slots: int, *, implicit=False):
         _authorize(principal, policy)
-        if type(slots) is not int or not 1 <= slots <= policy.max_sessions or (implicit and slots != 1):
+        private_session = policy.isolation == "session"
+        if (
+            type(slots) is not int
+            or not 1 <= slots <= policy.max_sessions
+            or ((implicit or private_session) and slots != 1)
+        ):
             raise GatewayError("invalid", "Reservation exceeds this profile's session capacity.")
         request_id = _uuid(request_id)
         with self._db() as db:
@@ -256,7 +345,11 @@ class Store:
             ).fetchone()
             if existing:
                 driver, lease = _owned(db, principal, existing["id"], implicit=implicit)
-                if lease["slots"] != slots or driver["revision"] != policy.revision:
+                if (
+                    lease["slots"] != slots
+                    or driver["revision"] != policy.revision
+                    or driver["isolation"] != policy.isolation
+                ):
                     raise GatewayError("conflict", "Reservation inputs changed.")
                 return _public(lease, driver)
             if (
@@ -268,19 +361,25 @@ class Store:
             ):
                 raise _lost()
             lease_id = str(uuid4())
-            driver = db.execute(
-                """SELECT id,app_id FROM gateway_drivers
-                   WHERE profile=%s AND revision=%s AND principal=%s AND state='idle'
-                   AND NOT draining AND idle_until > clock_timestamp()
-                   ORDER BY updated_at LIMIT 1 FOR UPDATE""",
-                (policy.name, policy.revision, principal.name),
-            ).fetchone()
+            driver = _place(db, principal, policy, slots)
             if driver:
-                db.execute(
-                    """UPDATE gateway_drivers SET lease_id=%s, state='active', idle_until=NULL,
-                       updated_at=clock_timestamp() WHERE id=%s""",
-                    (lease_id, driver["id"]),
-                )
+                if implicit:
+                    _check_session_id(db, driver, request_id, lease_id)
+                # Selection may have waited on a driver lock. Recheck the
+                # remaining runtime and any expiry on a fresh snapshot.
+                if not db.execute(
+                    """UPDATE gateway_drivers d SET lease_id=coalesce(lease_id,%s),state='active',
+                           idle_until=NULL,updated_at=clock_timestamp()
+                       WHERE d.id=%s AND (d.state='active' OR d.idle_until > clock_timestamp())
+                         AND (d.runtime_until IS NULL OR
+                              d.runtime_until > clock_timestamp()
+                                                + greatest(d.grant_floor,%s)*interval '1 second')
+                         AND NOT EXISTS (
+                             SELECT 1 FROM gateway_leases l WHERE l.driver_id=d.id AND l.state='ready'
+                             AND l.expires_at <= clock_timestamp())""",
+                    (lease_id, driver["id"], policy.grant_floor),
+                ).rowcount:
+                    raise GatewayError("busy", "Driver is no longer available.")
                 state, ttl = "ready", policy.lease_seconds
             else:
                 used = db.execute(
@@ -289,23 +388,33 @@ class Store:
                 ).fetchone()["n"]
                 if used >= policy.max_drivers:
                     raise GatewayError("busy", "No compatible driver capacity is available.")
+                # The DB timestamp precedes Pod submission, so this deadline is
+                # conservative even when startup is queued behind other work.
+                private = policy.isolation in ("session", "dedicated")
                 driver = db.execute(
-                    """INSERT INTO gateway_drivers(id,principal,profile,revision,state,lease_id,idle_seconds)
-                       VALUES (%s,%s,%s,%s,'pending',%s,%s) RETURNING id,app_id""",
+                    """INSERT INTO gateway_drivers(id,principal,profile,revision,state,lease_id,idle_seconds,
+                                                   isolation,team,runtime_until,grant_floor,slot_limit)
+                       VALUES (%s,%s,%s,%s,'pending',%s,%s,%s,%s,
+                               clock_timestamp()+%s*interval '1 second',%s,%s) RETURNING id,app_id""",
                     (
                         str(uuid4()),
                         principal.name,
                         policy.name,
                         policy.revision,
                         lease_id,
-                        policy.idle_seconds,
+                        0 if private else policy.idle_seconds,
+                        policy.isolation,
+                        principal.team,
+                        policy.compute.get("max_runtime"),
+                        policy.grant_floor,
+                        policy.max_sessions,
                     ),
                 ).fetchone()
                 state, ttl = "starting", policy.startup_seconds
             lease = db.execute(
                 """INSERT INTO gateway_leases(id,principal,profile,request_id,driver_id,state,
-                                              implicit,slots,lease_seconds,expires_at)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second')
+                                              implicit,slots,lease_seconds,expires_at,shared_driver)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s * interval '1 second',%s)
                    RETURNING *""",
                 (
                     lease_id,
@@ -318,6 +427,7 @@ class Store:
                     slots,
                     policy.lease_seconds,
                     ttl,
+                    policy.isolation in ("user", "team"),
                 ),
             ).fetchone()
             return _public(lease, driver)
@@ -404,11 +514,11 @@ class Store:
         lease_id = _uuid(lease_id)
         with self._db() as db:
             driver, lease = _owned(db, principal, lease_id, implicit=implicit)
-            if driver["revision"] != policy.revision:
+            if driver["revision"] != policy.revision or driver["isolation"] != policy.isolation:
                 raise _lost()
             if lease["state"] == "starting" and create and not observed:
                 raise GatewayError("busy", "Driver startup in progress.")
-            if lease["state"] != "ready" or driver["lease_id"] != lease_id:
+            if lease["state"] != "ready" or driver["state"] != "active":
                 raise _lost()
             session = db.execute(
                 "SELECT * FROM gateway_sessions WHERE principal=%s AND id=%s",
@@ -424,11 +534,14 @@ class Store:
             else:
                 if not create or observed:
                     raise _lost()
+                _check_session_id(db, driver, session_id, lease_id)
                 used = db.execute(
                     """SELECT count(*) AS n FROM gateway_sessions
-                       WHERE lease_id=%s AND state <> 'closed'""",
-                    (lease_id,),
+                       WHERE lease_id=%s AND (state <> 'closed' OR %s)""",
+                    (lease_id, driver["isolation"] == "session"),
                 ).fetchone()["n"]
+                if driver["isolation"] == "session" and used:
+                    raise _lost()
                 if used >= lease["slots"]:
                     raise GatewayError("busy", "No free session slots.")
                 db.execute(
@@ -525,8 +638,9 @@ class Store:
     def poison(self, route: Route):
         with self._db() as db:
             driver = _driver(db, route.driver_id)
-            if driver["lease_id"] == route.lease_id:
-                _retire(db, driver)
+            lease = _lease(db, route.lease_id)
+            if lease and lease["driver_id"] == driver["id"] and lease["state"] == "ready":
+                _retire(db, driver, member=route.lease_id)
 
     def next_task(self):
         """Claim at most one external action. Never resubmit an uncertain create."""
@@ -537,15 +651,29 @@ class Store:
                         state='pending'
                      OR (state IN ('verifying','deleting') AND
                          (claim_until IS NULL OR claim_until <= clock_timestamp()))
-                     OR (state='idle' AND idle_until <= clock_timestamp())
-                     OR (state IN ('creating','active') AND lease_id IN (
-                         SELECT id FROM gateway_leases WHERE state IN ('starting','ready')
+                     OR (state='idle' AND (idle_until <= clock_timestamp() OR slot_limit IS NULL
+                         OR runtime_until <= clock_timestamp()+grant_floor*interval '1 second'))
+                     OR (state IN ('creating','active') AND id IN (
+                         SELECT driver_id FROM gateway_leases WHERE state IN ('starting','ready')
                              AND expires_at <= clock_timestamp())))
                    ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED"""
             ).fetchone()
             if not driver:
                 return None
-            if driver["lease_id"]:
+            if driver["state"] == "active":
+                # The expired member need not be the representative on the
+                # driver. Recheck after the lock in case of a concurrent renewal.
+                expired = db.execute(
+                    """SELECT id FROM gateway_leases WHERE driver_id=%s AND state='ready'
+                       AND expires_at <= clock_timestamp()""",
+                    (driver["id"],),
+                ).fetchall()
+                for item in expired:
+                    _retire(db, driver, expired=True, member=item["id"])
+                driver = _driver(db, driver["id"])
+                if driver["state"] != "deleting":
+                    return None
+            elif driver["lease_id"]:
                 lease = _lease(db, driver["lease_id"])
                 if lease["expired"]:
                     _retire(db, driver, expired=True)
@@ -639,6 +767,9 @@ class Store:
             driver = self._claimed(db, task)
             if driver["stale"] or not driver["receipt"] or not endpoint or not app_id:
                 raise _lost()
+            if driver["too_old"] or driver["slot_limit"] is None:
+                _retire(db, driver)
+                return
             if task.action == "verify" and driver["state"] == "verifying":
                 if driver["endpoint"] != endpoint or driver["app_id"] != app_id:
                     _transition(db, driver, "deleting")

@@ -50,6 +50,17 @@ def _public(lease, driver):
     }
 
 
+def _operator_lease(row):
+    return {
+        **_public(row, row),
+        "principal": row["principal"],
+        "profile": row["profile"],
+        "driver_uid": row["driver_uid"],
+        "created_at": _iso(row["created_at"]),
+        "ended_at": _iso(row["ended_at"]) if row["ended_at"] else None,
+    }
+
+
 def _driver(db, driver_id):
     driver = db.execute(
         """SELECT *, claim_until <= clock_timestamp() AS stale
@@ -100,7 +111,8 @@ def _retire(db, driver, *, expired=False, absent=False):
     lease_id = driver["lease_id"]
     if lease_id:
         db.execute(
-            "UPDATE gateway_leases SET state=%s WHERE id=%s AND state IN ('starting','ready')",
+            """UPDATE gateway_leases SET state=%s,ended_at=clock_timestamp()
+               WHERE id=%s AND state IN ('starting','ready')""",
             ("expired" if expired else "failed", lease_id),
         )
         db.execute(
@@ -126,7 +138,9 @@ def _complete(db, driver, lease, success):
     if not success or unclosed or lease["state"] != "ready":
         _retire(db, driver)
         return
-    db.execute("UPDATE gateway_leases SET state='released' WHERE id=%s", (lease["id"],))
+    db.execute(
+        "UPDATE gateway_leases SET state='released',ended_at=clock_timestamp() WHERE id=%s", (lease["id"],)
+    )
     if driver["draining"] or not driver["idle_seconds"]:
         _transition(db, driver, "deleting")
     else:
@@ -217,7 +231,8 @@ class Store:
     def ping(self):
         with self._db() as db:
             db.execute(
-                """SELECT namespace_uid,delete_attempts,reconciled_by,reconciled_at,attempt_id
+                """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
+                          reconciled_by,reconciled_at,attempt_id
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -610,8 +625,9 @@ class Store:
                     raise _lost()
                 return
             db.execute(
-                "UPDATE gateway_drivers SET receipt=%s,updated_at=clock_timestamp() WHERE id=%s",
-                (Jsonb(receipt), task.driver_id),
+                """UPDATE gateway_drivers SET receipt=%s,driver_uid=%s #>> '{server,run,driver_uid}',
+                   updated_at=clock_timestamp() WHERE id=%s""",
+                (Jsonb(receipt), Jsonb(receipt), task.driver_id),
             )
             if driver["stale"] or driver["state"] == "quarantined":
                 driver["receipt"] = receipt
@@ -679,6 +695,30 @@ class Store:
             else:
                 _retire(db, driver, absent=not uncertain)
 
+    def run(self, lease_id: str, after: str | None = None):
+        """Look up one recorded run even when it has left the recent overview."""
+        with self._db() as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            row = db.execute(
+                """SELECT l.*,d.app_id,d.driver_uid FROM gateway_leases l
+                   JOIN gateway_drivers d ON d.id=l.driver_id WHERE l.id=%s""",
+                (_uuid(lease_id),),
+            ).fetchone()
+            if not row:
+                raise _lost()
+            sessions = db.execute(
+                """SELECT id,lease_id,state,created_at FROM gateway_sessions
+                   WHERE lease_id=%s AND id>%s ORDER BY id LIMIT 101""",
+                (row["id"], _uuid(after) if after else ""),
+            ).fetchall()
+            for session in sessions:
+                session["created_at"] = _iso(session["created_at"])
+            return {
+                "lease": _operator_lease(row),
+                "sessions": sessions[:100],
+                "next_after": sessions[99]["id"] if len(sessions) > 100 else None,
+            }
+
     def snapshot(self, limit: int = 100):
         """Bound each list, expose active totals and omit control material."""
         limit = max(1, min(100, limit))
@@ -691,7 +731,7 @@ class Store:
                            WHERE state IN ('opening','active','closing')) AS sessions"""
             ).fetchone()
             drivers = db.execute(
-                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,
+                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,driver_uid,
                           CASE WHEN state='quarantined' THEN
                             CASE WHEN receipt IS NULL THEN 'verify_absence' ELSE 'retry_delete' END
                           END AS recovery
@@ -699,7 +739,8 @@ class Store:
                 (limit,),
             ).fetchall()
             leases = db.execute(
-                """SELECT l.*,d.app_id FROM gateway_leases l JOIN gateway_drivers d ON d.id=l.driver_id
+                """SELECT l.*,d.app_id,d.driver_uid FROM gateway_leases l
+                   JOIN gateway_drivers d ON d.id=l.driver_id
                    ORDER BY l.created_at DESC LIMIT %s""",
                 (limit,),
             ).fetchall()
@@ -715,8 +756,5 @@ class Store:
                 "counts": counts,
                 "drivers": drivers,
                 "sessions": sessions,
-                "leases": [
-                    {**_public(row, row), "principal": row["principal"], "profile": row["profile"]}
-                    for row in leases
-                ],
+                "leases": [_operator_lease(row) for row in leases],
             }

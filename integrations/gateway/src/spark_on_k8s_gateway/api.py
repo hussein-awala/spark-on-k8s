@@ -121,11 +121,15 @@ class _Lease(BaseModel):
 
 
 class _OperatorLease(_Lease):
+    driver_uid: str | None
+    created_at: str
+    ended_at: str | None
     principal: str
     profile: str
 
 
 class _Driver(BaseModel):
+    driver_uid: str | None
     id: UUID
     profile: str
     principal: str
@@ -142,6 +146,12 @@ class _Session(BaseModel):
     lease_id: UUID
     state: str
     created_at: str
+
+
+class _Run(BaseModel):
+    lease: _OperatorLease
+    sessions: list[_Session]
+    next_after: UUID | None
 
 
 class _Counts(BaseModel):
@@ -210,6 +220,11 @@ def make_app(store: Store, policies: dict[str, Policy], authenticate: Callable[[
         except ValidationError:
             raise GatewayError("invalid", "Expected a boolean success field.") from None
         return store.release(principal, str(lease_id), success=result.success)
+
+    @router.get("/v1/runs/{lease_id}", response_model=_Run)
+    def run(request: Request, lease_id: UUID, after: UUID | None = None):
+        authorize(request, operator=True)
+        return store.run(str(lease_id), str(after) if after else None)
 
     @router.get("/v1/overview", response_model=_Overview)
     def overview(request: Request):

@@ -77,3 +77,11 @@ CREATE TABLE IF NOT EXISTS gateway_operations (
 );
 -- Existing rows have no recoverable dispatch attempt and stay fenced.
 ALTER TABLE gateway_operations ADD COLUMN IF NOT EXISTS attempt_id text;
+
+-- Keep the physical driver ID after retiring the private receipt. An older
+-- release may already have removed it. Never guess an end time from expiry.
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS driver_uid text;
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS ended_at timestamptz;
+UPDATE gateway_drivers SET driver_uid = receipt #>> '{server,run,driver_uid}'
+    WHERE driver_uid IS NULL AND receipt IS NOT NULL AND state <> 'gone';
+CREATE INDEX IF NOT EXISTS gateway_run_sessions ON gateway_sessions (lease_id, id);

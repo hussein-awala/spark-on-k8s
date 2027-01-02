@@ -147,7 +147,12 @@ def bind_stages(
             busy.release()
             raise
         try:
-            return await asyncio.wait_for(asyncio.shield(pending), timeout)
+            # A timeout must not cancel the underlying work or log its late errors.
+            if not pending.done():
+                done, _ = await asyncio.wait({pending}, timeout=timeout)
+                if not done:
+                    raise TimeoutError
+            return pending.result()
         finally:
             # Awaiting an already finished result need not yield to scheduled callbacks.
             if pending.done():

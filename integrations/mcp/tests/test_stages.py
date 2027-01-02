@@ -248,3 +248,40 @@ def test_completed_read_releases_slot_before_next_call(monkeypatch):
         assert await call() == first
 
     asyncio.run(verify())
+
+
+@pytest.mark.skipif(find_spec("spark_on_k8s.stage_analysis") is None, reason="Requires the checkout SDK")
+@pytest.mark.parametrize("cancel", [True, False])
+def test_late_worker_error_is_drained_without_logging(monkeypatch, cancel):
+    async def verify():
+        loop = asyncio.get_running_loop()
+        errors = []
+        loop.set_exception_handler(lambda _loop, context: errors.append(context))
+        worker = loop.create_future()
+        submitted = asyncio.Event()
+
+        def dispatch(*_args):
+            submitted.set()
+            return worker
+
+        monkeypatch.setattr(loop, "run_in_executor", dispatch)
+        call = bind_stages(RUN, history_url=URL, stages=["3:1"], timeout=0.1)
+        task = asyncio.create_task(call())
+        await asyncio.wait_for(submitted.wait(), 2)
+        if cancel:
+            task.cancel()
+        with pytest.raises(asyncio.CancelledError if cancel else TimeoutError):
+            await task
+        assert not worker.done()
+        with pytest.raises(ValueError, match="already in progress"):
+            await call()
+        worker.set_exception(ValueError("private-message"))
+        await asyncio.sleep(0)
+        assert not errors
+
+        next_result = loop.create_future()
+        next_result.set_result(StageReport.model_validate(report()))
+        worker = next_result
+        assert await call() == next_result.result()
+
+    asyncio.run(verify())

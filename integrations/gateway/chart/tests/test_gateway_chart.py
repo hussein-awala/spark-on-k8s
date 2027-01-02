@@ -189,3 +189,17 @@ def test_spread_and_disruption_budgets_are_scoped_to_each_role(servers, controll
             assert rule["whenUnsatisfiable"] == "ScheduleAnyway"
             assert rule["labelSelector"]["matchLabels"] == labels and rule["maxSkew"] == 1
         assert ({"maxUnavailable": 1, "selector": {"matchLabels": labels}} in budgets) is (replicas > 1)
+
+
+def test_capacity_overlay_sets_bounded_reclamation_and_parallel_controllers():
+    docs = render("-f", str(CHART / "capacity-values.yaml"))
+    policy = Settings.model_validate_json(one(docs, "ConfigMap")["data"]["config.json"]).policies()[
+        "analytics"
+    ]
+    assert policy.reclaim_idle_seconds == 60 < policy.idle_seconds
+    for role, expected in (("serve", 2), ("controller", 3)):
+        [deployment] = [
+            d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-" + role)
+        ]
+        assert deployment["spec"]["replicas"] == expected
+        assert deployment["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}

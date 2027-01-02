@@ -39,6 +39,18 @@ CREATE INDEX IF NOT EXISTS gateway_driver_order ON gateway_drivers (updated_at D
 CREATE INDEX IF NOT EXISTS gateway_work ON gateway_drivers (updated_at)
     WHERE state NOT IN ('gone','quarantined');
 
+-- Admission fences survive controller and serving replica changes, even
+-- after the reclaimed generation is gone. Keep alongside lease tombstones.
+CREATE TABLE IF NOT EXISTS gateway_reclaims (
+    driver_id text PRIMARY KEY REFERENCES gateway_drivers,
+    profile text NOT NULL,
+    principal text NOT NULL,
+    request_id text NOT NULL,
+    reclaimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (principal,request_id)
+);
+CREATE INDEX IF NOT EXISTS gateway_reclaim_order ON gateway_reclaims (profile,reclaimed_at DESC);
+
 CREATE TABLE IF NOT EXISTS gateway_leases (
     id text PRIMARY KEY,
     principal text NOT NULL,

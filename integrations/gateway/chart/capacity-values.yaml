@@ -1,0 +1,13 @@
+# Example overlay for a trusted cluster with multiple schedulable nodes.
+# The image, Secret references, compute namespace and account still need
+# deployment-specific values. This sets no scheduler or autoscaler policy.
+serve:
+  replicas: 2
+controller:
+  replicas: 3
+profiles:
+  analytics:
+    revision: "capacity-v1"
+    max_drivers: 4
+    idle_seconds: 300
+    reclaim_idle_seconds: 60

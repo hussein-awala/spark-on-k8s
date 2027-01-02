@@ -40,6 +40,7 @@ class Policy:
     min_remaining_seconds: int = 0
     named_detach_seconds: int = 0
     strict_handoff: bool = False
+    reclaim_idle_seconds: int = 0
 
     @property
     def grant_floor(self) -> int:

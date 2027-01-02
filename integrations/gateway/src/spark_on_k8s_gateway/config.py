@@ -35,6 +35,7 @@ class _Profile(_Config):
     min_remaining_seconds: int = Field(default=0, ge=0, le=2**31 - 1)
     named_detach_seconds: int = Field(default=0, ge=0, le=3600)
     strict_handoff: bool = False
+    reclaim_idle_seconds: int = Field(default=0, ge=0, le=86400)
 
 
 class Settings(_Config):

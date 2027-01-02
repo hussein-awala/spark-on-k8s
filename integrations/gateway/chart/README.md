@@ -84,6 +84,30 @@ is available. A ClusterIP Service exposes HTTPS on 8443, including `/healthz` an
 
 ## Size and maintain replicas
 
+For an initial parallel startup trial, use the [capacity overlay](capacity-values.yaml)
+with the installation command above. Render with identical arguments first.
+
+```sh
+helm template analytics integrations/gateway/chart -n spark-gateway \
+  -f integrations/gateway/chart/capacity-values.yaml --set-string image="${GATEWAY_IMAGE:?}"
+```
+
+This configures two serving replicas and three independent controllers.
+It also opts in to [early idle reclamation](../ISOLATION.md#reclaim-incompatible-idle-capacity).
+Each controller handles one task at a time. For a first estimate, multiply
+peak cold starts per second by measured startup seconds, round up and add
+headroom for verification and deletion. For example, two starts per minute
+at 45 seconds each need roughly two busy workers. A third gives headroom.
+Claims use PostgreSQL row locks and skip busy rows. All workers can take
+any task, so a burst can still delay cleanup. Test a simultaneous cold start
+and deletion with one controller unavailable before choosing a replica count.
+
+With the optional scheduler disabled, budget up to 40 PostgreSQL connections
+for those five steady-state pools, plus 16 for two surge Pods and additional
+space for migration, terminating workers and maintenance. Check placement
+and database capacity before rolling out. Scaling controllers does not raise
+the four-driver limit or accelerate one Spark startup.
+
 The one-controller default can pause startup and retirement while Kubernetes
 replaces that Pod. For redundancy set both `serve.replicas` and
 `controller.replicas` to at least two. The scheduler prefers separate nodes and

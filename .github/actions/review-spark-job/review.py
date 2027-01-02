@@ -13,17 +13,21 @@ class InvalidJob(Exception):
     """Only raise with a fixed message suitable for an untrusted pull request."""
 
 
+class InvalidPath(InvalidJob):
+    """The workflow selected a file that the action must not or cannot open."""
+
+
 def _file(workspace, value):
     path = Path(value)
     if path.is_absolute() or ".." in path.parts or path.suffix.lower() not in {".yaml", ".yml", ".json"}:
-        raise InvalidJob("Select a workspace-relative YAML or JSON file without parent traversal.")
+        raise InvalidPath("Select a workspace-relative YAML or JSON file without parent traversal.")
     current = workspace
     for part in path.parts:
         current /= part
         if current.is_symlink() or part == ".git":
-            raise InvalidJob("Use a regular file outside Git metadata, without links in its path.")
+            raise InvalidPath("Use a regular file outside Git metadata, without links in its path.")
     if not current.is_file():
-        raise InvalidJob("Check that the requested job file was checked out.")
+        raise InvalidPath("Check that the requested job file was checked out.")
     return current
 
 
@@ -34,8 +38,10 @@ def _plans(workspace, value):
     # before the caller can check them, so plan only from the inspected mapping.
     try:
         _, document = JobSpec._read_file(_file(workspace, value))
-    except (OSError, ValueError, RecursionError):
-        raise InvalidJob("Check permissions, the 1 MiB limit, syntax and duplicate YAML/JSON keys.") from None
+    except OSError:
+        raise InvalidPath("Check that the job file is readable.") from None
+    except (ValueError, RecursionError):
+        raise InvalidJob("Check the 1 MiB limit, syntax and duplicate YAML/JSON keys.") from None
     profiles = document.get("profiles", {}) if isinstance(document, dict) else None
     if not isinstance(profiles, dict) or not all(isinstance(name, str) for name in profiles):
         raise InvalidJob("Use one SparkJob object with an optional profiles mapping.")
@@ -107,13 +113,19 @@ def _review(env):
 
     cpu, memory = _limit(env["REVIEW_CPU"]), _limit(env["REVIEW_MEMORY"])
     workspace = Path(env["GITHUB_WORKSPACE"]).resolve(strict=True)
-    source = "Candidate"
     try:
         plans = _plans(workspace, env["REVIEW_FILE"])
-        source = "Baseline"
-        baseline = _plans(workspace, env["REVIEW_BASELINE"]) if env["REVIEW_BASELINE"] else None
     except InvalidJob as exc:
-        return "invalid", f"**{source}** — {exc}\n"
+        return "invalid", f"**Candidate** — {exc}\n"
+    baseline = baseline_error = None
+    if env["REVIEW_BASELINE"]:
+        try:
+            baseline = _plans(workspace, env["REVIEW_BASELINE"])
+        except InvalidPath as exc:
+            return "invalid", f"**Baseline** — {exc}\n"
+        except InvalidJob as exc:
+            # The candidate may be the repair, so a broken baseline only removes the comparison.
+            baseline_error = exc
 
     lines = [
         f"Validated {len(plans)} candidate profiles including the base. "
@@ -149,6 +161,8 @@ def _review(env):
             f"| {_delta(peak, baseline, name)} | {result} |"
         )
     notes = []
+    if baseline_error:
+        notes.append(f"**Baseline** — Peak changes are unavailable. {baseline_error}")
     if baseline is not None:
         removed = len(baseline.keys() - plans.keys())
         notes.append(f"Changes compare matching profiles to the baseline. Removed profiles: {removed}.")

@@ -80,8 +80,8 @@ quantiles cannot establish that relationship.
 | `stage_failed`, `stage_retry`, `task_failures` | Spark reports a failed stage, a positive stage attempt ID or failed tasks. Check what recovered in later attempts. |
 | `spill` | Nonzero memory or disk spill. Compare input size and partition counts against a comparable successful run. |
 | `gc_pressure` | GC totals at least 1,000 ms and at least 20% of positive executor run time. Inspect allocation and memory use. |
-| `duration_tail` | A complete stage reports at least 20 completed tasks, no failures or kills, and a positive median. Its p95 duration is at least 1,000 ms and three times the median. |
-| `possible_input_skew`, `possible_shuffle_read_skew` | A duration tail coincides with p95 input or shuffle read size of at least 8 MiB and three times its median. Check task-level data before concluding skew. |
+| `duration_tail` | A complete stage reports at least 20 completed tasks, no failures or kills, and a positive median. Its p95 duration is at least 1,000 ms and three times the median, or its maximum is at least 1,000 ms and five times the median. The maximum catches a single slow task in a large stage. |
+| `possible_input_skew`, `possible_shuffle_read_skew` | A duration tail coincides with input or shuffle read sizes whose p95 is at least 8 MiB and three times the median, or whose maximum is at least 8 MiB and five times the median. One hot partition can trigger it. Check task-level data before concluding skew. |
 
 These thresholds are investigation heuristics. A small or partial sample
 can miss a real regression. The report excludes identifiers other than numeric

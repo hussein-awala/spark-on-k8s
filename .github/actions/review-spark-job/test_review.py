@@ -8,7 +8,9 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from runpy import run_path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import yaml
 
@@ -133,6 +135,54 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("Baseline", self.review("invalid", 1, REVIEW_BASELINE="symlink/private.yaml"))
         self.job["profiles"] = {str(n): {} for n in range(33)}
         self.assertIn("32 named profiles", self.review("invalid", 1))
+
+    def test_invalid_baseline_does_not_block_a_repaired_candidate(self):
+        baseline = self.workspace / "before.json"
+        broken = json.loads(json.dumps(self.job))
+        broken["spec"]["executor_instances"] = {"min": 5, "initial": 2, "max": 1}
+        template = json.loads(json.dumps(self.job))
+        template["spec"]["driver_pod_template"] = "../private.yaml"
+        for content, reason in (
+            (json.dumps(broken), "Validation failed for Base"),
+            (json.dumps(template), "Unsupported templates in Base"),
+            ("kind: SparkJob\nkind: private\n", "duplicate"),
+        ):
+            with self.subTest(reason=reason):
+                baseline.write_text(content)
+                report = self.review("passed", REVIEW_BASELINE=baseline.name)
+                self.assertIn("Base | 2 | 3 / 4608 | 3 / 4608 | — | unset", report)
+                self.assertIn("**Baseline** — Peak changes are unavailable", report)
+                self.assertIn(reason, report)
+                # The candidate still has to meet its own budget.
+                self.review("budget_failed", 1, REVIEW_BASELINE=baseline.name, REVIEW_CPU="1")
+        self.assertIn("Baseline", self.review("invalid", 1, REVIEW_BASELINE="missing.yaml"))
+
+    def test_unreadable_baseline_still_fails(self):
+        from spark_on_k8s.jobs import JobSpec
+
+        baseline = self.workspace / "before.json"
+        for path in (self.candidate, baseline):
+            path.write_text(json.dumps(self.job))
+        read = JobSpec._read_file
+
+        def deny(path):
+            if Path(path).name == baseline.name:
+                raise PermissionError("private storage details")
+            return read(path)
+
+        env = {
+            "GITHUB_WORKSPACE": str(self.workspace),
+            "REVIEW_FILE": self.candidate.name,
+            "REVIEW_BASELINE": baseline.name,
+            "REVIEW_CPU": "",
+            "REVIEW_MEMORY": "",
+        }
+        # Patch the reader because file modes do not restrict a runner with root access.
+        with patch.object(JobSpec, "_read_file", deny):
+            status, report = run_path(str(ACTION / "review.py"))["_review"](env)
+        self.assertEqual(status, "invalid")
+        self.assertIn("**Baseline** — Check that the job file is readable", report)
+        self.assertNotIn("private", report)
 
     def test_bad_configuration_always_fails(self):
         for overrides in ({"REVIEW_CPU": "nan"}, {"REVIEW_MEMORY": "0"}, {"REVIEW_ENFORCE": "private"}):

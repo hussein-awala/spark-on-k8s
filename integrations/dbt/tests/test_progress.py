@@ -146,7 +146,13 @@ def compute(tmp_path):
     }
 
 
-def test_connect_startup_and_cleanup_report_each_phase_on_stderr(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    "method, article, transport",
+    [("connect", "a", "Spark Connect"), ("adbc", "an", "ADBC over Spark Connect")],
+)
+def test_connect_startup_and_cleanup_report_each_phase_on_stderr(
+    tmp_path, monkeypatch, capsys, method, article, transport
+):
     from spark_on_k8s.connect_server import ConnectServerHandle
     from spark_on_k8s.utils.run import RunHandle
 
@@ -172,20 +178,30 @@ def test_connect_startup_and_cleanup_report_each_phase_on_stderr(tmp_path, monke
         pod(phase="Running", node="worker", uid="d"),
     ]
     monkeypatch.setattr(lifecycle.k8s, "CoreV1Api", lambda raw: api)
+    driver = Mock()
+    monkeypatch.setattr("dbt.adapters.spark_on_k8s.adbc_cursor.check_adbc_driver", driver)
     owner = InvocationOwner(tmp_path / "receipt", progress=StartupProgress(allowed=lambda: True))
-    endpoint = owner.ensure_endpoint("connect", compute(tmp_path))
+    settings = compute(tmp_path)
+    endpoint = owner.ensure_endpoint(method, settings)
+    assert owner.ensure_endpoint(method, settings) is endpoint
+    recovered = InvocationOwner.recover(owner.receipt)
+    assert recovered.state["method"] == method
+    assert recovered.state["server"] == handle.to_dict()
+    assert driver.call_count == int(method == "adbc")
+    sdk.create_connect_server.assert_called_once_with(owner.config.server)
+    assert sdk.wait_connect_server_ready.call_args.kwargs["profile"] == endpoint.connect_profile
     assert endpoint.host == "dbt-connect-1-connect.test.svc"
     assert endpoint.expected_app_id == handle.run.app_id
     messages = [line.split(": ", 1)[1] for line in lines(capsys)]
     assert messages == [
-        "requesting a Spark Connect server in namespace test (startup timeout 180s)",
+        f"requesting {article} {transport} server in namespace test (startup timeout 180s)",
         "driver pod dbt-connect-1-driver created",
         "waiting for the driver pod to be scheduled (Unschedulable: 0/1 nodes are available: "
         "1 Insufficient cpu.)",
         "driver pod scheduled on worker; container spark-kubernetes-driver is ContainerCreating",
         "driver container running",
-        "waiting for the Spark Connect endpoint to answer a query",
-        "Spark Connect server ready (application dbt-connect-1)",
+        f"waiting for the {transport} endpoint to answer a query",
+        f"{transport} server ready (application dbt-connect-1)",
     ]
 
     owner._namespace = Mock(return_value=False)

@@ -1,7 +1,7 @@
 # Experimental dbt adapter
 
-Run dbt Core SQL workloads on invocation-scoped Spark compute, using Thrift or
-Spark Connect. `spark-on-k8s-dbt run -- build` creates the server lazily, shares
+Run dbt Core SQL workloads on invocation-scoped Spark compute, using Thrift,
+PySpark Connect or ADBC over Spark Connect. `spark-on-k8s-dbt run -- build` creates the server lazily, shares
 it across dbt threads, and deletes owned compute when the command finishes;
 `spark-on-k8s-dbt run -- seed -- build` runs both commands on one server.
 
@@ -10,6 +10,14 @@ profile format may change. See the
 [managed dbt guide](https://hussein.awala.fr/spark-on-k8s/develop/user-guide/dbt/) for installation, profiles,
 recovery and support limits. This distribution is not published by the main
 package release workflow.
+
+## ADBC in the development version
+
+To use `method: adbc`, install the adapter from this checkout with the
+`adbc` extra and install the native Foundry Spark 0.5.0 driver in the same
+environment. See the [ADBC setup](https://hussein.awala.fr/spark-on-k8s/develop/user-guide/dbt/#adbc-over-spark-connect)
+for the commands. ADBC uses the same private Connect server as `method: connect`.
+Thrift remains the default. The released 0.1.2 wheel supports Thrift and PySpark Connect.
 
 ## Changes in 0.1.2
 

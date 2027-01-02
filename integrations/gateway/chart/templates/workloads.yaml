@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gw-{{ .Release.Name | trunc 32 | trimSuffix "-" }}-{{ .Release.Name | sha256sum | trunc 8 }}-migrate-{{ .Release.Revision }}
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    {{- include "gateway.pod" (dict "command" "migrate" "root" .) | nindent 4 }}
+{{- range $command := list "serve" "controller" }}
+{{- $context := dict "command" $command "root" $ }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gw-{{ $.Release.Name }}-{{ $command }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "gateway.labels" $context | nindent 4 }}
+spec:
+  replicas: {{ (index $.Values $command).replicas }}
+  selector:
+    matchLabels:
+      {{- include "gateway.labels" $context | nindent 6 }}
+  template:
+    {{- include "gateway.pod" $context | nindent 4 }}
+{{- if gt (int (index $.Values $command).replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gw-{{ $.Release.Name }}-{{ $command }}
+  namespace: {{ $.Release.Namespace | quote }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "gateway.labels" $context | nindent 6 }}
+{{- end }}
+{{- end }}

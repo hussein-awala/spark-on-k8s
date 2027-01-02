@@ -122,3 +122,88 @@ CREATE TABLE IF NOT EXISTS gateway_handoff_operations (
     lease_id text REFERENCES gateway_leases,
     PRIMARY KEY (driver_id,principal,session_id,operation_id)
 );
+
+-- Private, short-lived observations. They never authorize placement or replay.
+-- Record the driver request at creation, since a profile can change during an idle spell.
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS requested_cores integer;
+ALTER TABLE gateway_drivers ADD COLUMN IF NOT EXISTS requested_mib bigint;
+CREATE TABLE IF NOT EXISTS gateway_demand (
+    principal text NOT NULL,
+    request_id text NOT NULL,
+    submitted_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
+    busy boolean NOT NULL,
+    ready_at timestamptz,
+    warm boolean NOT NULL DEFAULT false,
+    timed_out boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (principal,request_id)
+);
+CREATE INDEX IF NOT EXISTS gateway_demand_age ON gateway_demand (submitted_at);
+CREATE TABLE IF NOT EXISTS gateway_observations (
+    observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    event text NOT NULL,
+    idle_since timestamptz,
+    cores integer,
+    mib bigint
+);
+CREATE INDEX IF NOT EXISTS gateway_observation_age ON gateway_observations (observed_at);
+
+-- A ready-on-insert grant reuses an existing application. Observe each key once,
+-- even when an initially refused submission is retried on another replica.
+CREATE OR REPLACE FUNCTION gateway_observe_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='INSERT' THEN
+        INSERT INTO gateway_demand(principal, request_id, busy, ready_at, warm)
+        VALUES (NEW.principal, NEW.request_id, false,
+                CASE WHEN NEW.state='ready' THEN clock_timestamp() END, NEW.state='ready')
+        ON CONFLICT (principal,request_id) DO UPDATE
+            SET ready_at=EXCLUDED.ready_at, warm=EXCLUDED.warm;
+    ELSIF OLD.state='starting' AND NEW.state IN ('ready','expired') THEN
+        UPDATE gateway_demand
+        SET ready_at=CASE WHEN NEW.state='ready' THEN clock_timestamp() END,
+            timed_out=(NEW.state='expired')
+        WHERE principal=NEW.principal AND request_id=NEW.request_id;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER gateway_observe_lease
+AFTER INSERT OR UPDATE OF state ON gateway_leases
+FOR EACH ROW EXECUTE FUNCTION gateway_observe_lease();
+
+-- Measure actual idle intervals including early admission and delayed cleanup.
+-- Label the observed retirement path, not a guessed application failure.
+CREATE OR REPLACE FUNCTION gateway_observe_driver() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.state='idle' AND NEW.state<>'idle' THEN
+        INSERT INTO gateway_observations(event,idle_since,cores,mib)
+        VALUES ('idle', OLD.updated_at, OLD.requested_cores, OLD.requested_mib);
+    END IF;
+    IF NEW.state='deleting' AND OLD.state NOT IN ('deleting','quarantined') THEN
+        INSERT INTO gateway_observations(event) VALUES (
+            CASE WHEN OLD.state='idle' AND OLD.idle_until<=clock_timestamp() THEN 'idle_expiry'
+                 WHEN OLD.state='verifying' THEN 'verification'
+                 WHEN OLD.state IN ('creating','pending') THEN 'startup'
+                 WHEN OLD.draining OR OLD.state='idle' THEN 'drain'
+                 ELSE 'retired' END);
+    END IF;
+    IF NEW.state='deleting' AND NEW.delete_attempts>OLD.delete_attempts AND NEW.delete_attempts>1 THEN
+        INSERT INTO gateway_observations(event) VALUES ('retry');
+    ELSIF NEW.state='gone' AND OLD.state='deleting' THEN
+        INSERT INTO gateway_observations(event) VALUES ('cleaned');
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER gateway_observe_driver
+AFTER UPDATE OF state,delete_attempts ON gateway_drivers
+FOR EACH ROW EXECUTE FUNCTION gateway_observe_driver();
+
+CREATE OR REPLACE FUNCTION gateway_observe_unconfirmed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO gateway_observations(event) VALUES ('unconfirmed');
+    RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER gateway_observe_unconfirmed
+AFTER DELETE ON gateway_operations FOR EACH ROW WHEN (NOT OLD.finished)
+EXECUTE FUNCTION gateway_observe_unconfirmed();

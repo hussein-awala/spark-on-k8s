@@ -1,3 +1,5 @@
+import type { Signals } from "./FleetSignals";
+
 export interface Driver {
   id: string;
   profile: string;
@@ -34,6 +36,7 @@ interface Session {
 }
 
 export interface Overview {
+  telemetry?: Signals | null;
   drivers: Driver[];
   leases: Lease[];
   sessions: Session[];
@@ -143,4 +146,64 @@ export async function retryCleanup(
     { action: "retry_delete" },
   );
   if (result.status !== 202) throw new Error("Cleanup retry unconfirmed.");
+}
+
+export interface Placement {
+  driver_id: string;
+  profile: string;
+  revision: string;
+  current_policy: boolean;
+  isolation: string;
+  team: string | null;
+  draining: boolean;
+  state: string;
+  slot_limit: number | null;
+  grant_floor: number | null;
+  runtime_until: string | null;
+  named_detach_seconds: number | null;
+  members: {
+    principal: string;
+    lease_id: string;
+    slots: number;
+    expires_at: string;
+    state: string;
+    kind: string;
+    attachment: string | null;
+  }[];
+}
+
+export async function placement(
+  token: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<Placement> {
+  const result = await request(
+    "/v1/drivers/" + encodeURIComponent(id) + "/placement",
+    token,
+    signal,
+    "GET",
+  );
+  const data: Placement = await result.json();
+  const text = (value: unknown) => typeof value === "string";
+  if (
+    data.driver_id !== id ||
+    ![data.profile, data.revision, data.isolation, data.state].every(text) ||
+    !(data.team === null || text(data.team)) ||
+    !(data.runtime_until === null || text(data.runtime_until)) ||
+    typeof data.draining !== "boolean" ||
+    typeof data.current_policy !== "boolean" ||
+    ![data.slot_limit, data.grant_floor, data.named_detach_seconds].every(
+      (v) => v === null || Number.isSafeInteger(v),
+    ) ||
+    !Array.isArray(data.members) ||
+    data.members.length > 256 ||
+    !data.members.every(
+      (m) =>
+        [m.principal, m.state, m.kind, m.lease_id, m.expires_at].every(text) &&
+        (m.attachment === null || text(m.attachment)) &&
+        Number.isSafeInteger(m.slots),
+    )
+  )
+    throw new Error("Invalid placement snapshot.");
+  return data;
 }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PlacementDialog } from "./PlacementDialog";
+import { FleetSignals } from "./FleetSignals";
 import { Dialog } from "../Dialog";
 import {
   AccessDenied,
@@ -190,10 +192,12 @@ function driverAction(driver?: Driver) {
 function Fleet({
   data,
   stale,
+  onInspect,
   onSelectDriver,
 }: {
   data: Overview;
   stale: boolean;
+  onInspect: (id: string) => void;
   onSelectDriver: (driver: Driver) => void;
 }) {
   const [view, setView] = useState<View>("drivers");
@@ -261,6 +265,9 @@ function Fleet({
           </button>
         ))}
       </nav>
+      {data.telemetry && (
+        <FleetSignals data={data.telemetry} drivers={data.counts.drivers} />
+      )}
       <section className="applications-card" aria-label={views[view].label}>
         <div className="table-toolbar">
           <div>
@@ -374,6 +381,22 @@ function Fleet({
                         <Icon name="arrow" />
                       </button>
                     ))}
+                    {item.driver &&
+                      [
+                        "pending",
+                        "creating",
+                        "active",
+                        "verifying",
+                        "idle",
+                      ].includes(item.driver.state) && (
+                        <button
+                          className="button button-secondary"
+                          disabled={stale}
+                          onClick={() => onInspect(item.id)}
+                        >
+                          Inspect placement
+                        </button>
+                      )}
                     {item.driver && driverControl(item.driver)}
                   </div>
                 </div>
@@ -393,6 +416,7 @@ export function GatewayConsole() {
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [interval, setRefreshSeconds] = useState(15);
+  const [inspect, setInspect] = useState<string>();
   const [target, setTarget] = useState<Driver>();
   const action = driverAction(target);
   const [submitting, setSubmitting] = useState(false);
@@ -402,6 +426,7 @@ export function GatewayConsole() {
     request.current = null;
     setToken("");
     setSnapshot(undefined);
+    setInspect(undefined);
     setError(message);
     setTarget(undefined);
     setLoading(false);
@@ -449,7 +474,7 @@ export function GatewayConsole() {
     };
   }, [disconnect]);
   useEffect(() => {
-    if (!token || !interval || target) return;
+    if (!token || !interval || target || inspect) return;
     const poll = () => {
       if (!document.hidden) void refresh(token);
     };
@@ -459,7 +484,7 @@ export function GatewayConsole() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [token, interval, refresh, target]);
+  }, [token, interval, refresh, target, inspect]);
 
   async function confirmAction() {
     if (!target || !action || error || request.current) return;
@@ -614,8 +639,17 @@ export function GatewayConsole() {
           <Fleet
             data={snapshot.data}
             stale={!!error || loading}
+            onInspect={setInspect}
             onSelectDriver={setTarget}
           />
+          {inspect && (
+            <PlacementDialog
+              token={token}
+              id={inspect}
+              onClose={() => setInspect(undefined)}
+              onDenied={disconnect}
+            />
+          )}
           {target && action && (
             <Dialog
               title={action.title}

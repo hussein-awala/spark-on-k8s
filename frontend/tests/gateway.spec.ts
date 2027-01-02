@@ -376,3 +376,117 @@ test("a failed refresh disables cleanup and an unexpected response never trigger
   expect(await page.content()).not.toContain("private backend detail");
   expect(retries).toBe(1);
 });
+test("fleet signals cover refused submissions and estimate idle resource cost locally", async ({
+  page,
+}) => {
+  const telemetry = {
+    driver_limit: 2,
+    saturated_profiles: 1,
+    starting_leases: 0,
+    idle_drivers: 1,
+    deleting_drivers: 0,
+    quarantined_drivers: 1,
+    submissions_1h: 8,
+    warm_grants_1h: 2,
+    busy_submissions_1h: 3,
+    startup_timeouts_1h: 1,
+    idle_driver_seconds_1h: 1800,
+    idle_cpu_core_seconds_1h: 7200,
+    idle_memory_gib_seconds_1h: 14400,
+    idle_unpriced_seconds_1h: 90,
+    cleaned_drivers_1h: 3,
+    cleanup_retries_1h: 1,
+    unconfirmed_operations_1h: 1,
+    warm_ratio_1h: 0.25,
+    ready_p95_seconds_1h: 12.4,
+  };
+  await page.route(api, (route) =>
+    route.fulfill({ json: { ...snapshot, telemetry } }),
+  );
+  await open(page);
+  const region = page.getByRole("region", { name: "Capacity and reuse" });
+  await expect(region).toContainText("25%");
+  await expect(region).toContainText("2 of 8 submissions");
+  await expect(region).toContainText("12.4 s");
+  await expect(region).toContainText("Check write outcomes");
+  await region.getByRole("button", { name: "Estimate idle cost" }).click();
+  await expect(region).toContainText("Missing requests");
+  await region.getByLabel("Per core-hour").fill("0.13");
+  await region.getByLabel("Per GiB-hour").fill("0.02");
+  await expect(region.getByLabel("Estimated idle cost")).toHaveText(
+    "Estimated cost 0.3400",
+  );
+  await region.getByLabel("Per core-hour").fill("-1");
+  await expect(region.getByLabel("Estimated idle cost")).toContainText(
+    "nonnegative",
+  );
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(region).toHaveCount(0);
+});
+
+test("placement fetches driver membership only on demand and disconnects on revocation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  let calls = 0;
+  await page.route(api, (route) => route.fulfill({ json: snapshot }));
+  await page.route("**/v1/drivers/" + driver.id + "/placement", (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer " + token);
+    expect(route.request().method()).toBe("GET");
+    if (++calls > 1)
+      return route.fulfill({ status: 403, body: "internal details" });
+    return route.fulfill({
+      json: {
+        driver_id: driver.id,
+        profile: driver.profile,
+        revision: "v3",
+        current_policy: true,
+        isolation: "team",
+        team: "north",
+        state: "active",
+        draining: false,
+        slot_limit: 8,
+        grant_floor: 1800,
+        runtime_until: now,
+        named_detach_seconds: 90,
+        members: [
+          { ...lease, lease_id: lease.id, kind: "reserved", attachment: null },
+          {
+            ...lease,
+            lease_id: "member-2",
+            principal: "oncall",
+            kind: "named",
+            slots: 1,
+            attachment: "detached",
+            named_name: "private-alias",
+          },
+        ],
+      },
+    });
+  });
+  await open(page);
+  await page.getByText(driver.app_id, { exact: true }).first().click();
+  expect(calls).toBe(0);
+  const inspect = page.getByRole("button", { name: "Inspect placement" });
+  await inspect.click();
+  const modal = page.getByRole("dialog", { name: "Driver placement" });
+  await expect(modal).toContainText("team isolation · north");
+  await expect(modal).toContainText("5 / 8");
+  await expect(modal).toContainText("90 s");
+  await expect(modal).toContainText("oncall");
+  await expect(modal).toContainText("named · ready · detached");
+  await expect(modal).not.toContainText("private-alias");
+  expect(
+    await modal.evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThan(2);
+  await page.keyboard.press("Escape");
+  await inspect.click();
+  await expect(page.getByLabel("Operator token")).toHaveValue("");
+  await expect(page.getByRole("alert")).toContainText("Access denied");
+  expect(await page.content()).not.toContain("internal details");
+  expect(calls).toBe(2);
+});

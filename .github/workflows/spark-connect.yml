@@ -20,6 +20,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - "scripts/install-spark-adbc.sh"
       - ".github/actions/install-kind/**"
       - ".github/workflows/spark-connect.yml"
   push:
@@ -39,6 +40,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "scripts/install-kind.sh"
+      - "scripts/install-spark-adbc.sh"
       - ".github/actions/install-kind/**"
       - ".github/workflows/spark-connect.yml"
 
@@ -90,7 +92,7 @@ jobs:
           uv pip check --python .venv/bin/python
       - name: Test installed profiles and real client/server execution
         run: |
-          .venv/bin/python -I tests/run_installed_tests.py tests/test_connect.py tests/test_connect_server*.py
+          .venv/bin/python -I tests/run_installed_tests.py tests/test_connect*.py
           server_home=$("$RUNNER_TEMP/server/bin/python" -I -c 'import pathlib,pyspark; print(pathlib.Path(pyspark.__file__).parent)')
           .venv/bin/python -I tests/integration/connect/run.py --spark-home "$server_home" \
             --java-home "$JAVA_HOME" --artifacts "$RUNNER_TEMP/connect-results"
@@ -175,6 +177,18 @@ jobs:
             --image "spark-connect-test:$SPARK_VERSION" --spark-version "$SPARK_VERSION" \
             --server-jar "local:///opt/spark/jars/spark-connect_2.13-$SPARK_VERSION.jar" \
             --artifacts "$RUNNER_TEMP/connect-kubernetes-results"
+      - name: Exercise standalone ADBC without PySpark on the client
+        if: matrix.spark == '4.3.0'
+        run: |
+          UV_PROJECT_ENVIRONMENT=.venv-adbc uv sync --locked --python 3.12 --no-default-groups --extra adbc --no-install-project
+          uv pip install --python .venv-adbc/bin/python --no-deps "$RUNNER_TEMP"/connect-wheel/*.whl
+          source .venv-adbc/bin/activate
+          bash scripts/install-spark-adbc.sh
+          python -I tests/integration/connect/run_kubernetes.py --case adbc \
+            --kubeconfig "$RUNNER_TEMP/connect-kubeconfig" --context kind-spark-connect-ci \
+            --image "spark-connect-test:$SPARK_VERSION" --spark-version "$SPARK_VERSION" \
+            --server-jar "local:///opt/spark/jars/spark-connect_2.13-$SPARK_VERSION.jar" \
+            --artifacts "$RUNNER_TEMP/connect-kubernetes-results/adbc"
       - name: Execute the documented Jupyter notebook with a real kernel restart
         run: |
           .venv/bin/python -I tests/integration/jupyter/run_kubernetes.py \

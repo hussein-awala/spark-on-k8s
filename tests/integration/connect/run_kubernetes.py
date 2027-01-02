@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from kubernetes import client as k8s, config
 from spark_on_k8s.client import ExecutorInstances, PodResources, SparkOnK8S
-from spark_on_k8s.connect import ConnectProfile
+from spark_on_k8s.connect import ConnectError, ConnectProfile
 from spark_on_k8s.connect_server import (
     ConnectServerConfig,
     ConnectServerError,
@@ -513,6 +513,82 @@ def run_execution(api, client, args, namespace):
     }
 
 
+def run_adbc(api, client, args, namespace):
+    """Use the optional Foundry Spark driver against real, on-demand Spark compute."""
+    import pyarrow.compute as pc
+    from spark_on_k8s.adbc import TableRead
+    from spark_on_k8s.connect_engine import ConnectEngine
+
+    def access(handle):
+        return forwarded(api, args, handle, f"adbc-{uuid4().hex[:8]}")
+
+    config = server_config(args, namespace, "connect-adbc", max_runtime=600)
+    with ConnectEngine(client, config, idle_timeout=3, startup_timeout=args.timeout, access=access) as engine:
+        assert engine.handle is None
+        with engine.adbc() as first, first.cursor() as cur:
+            handle = engine.handle
+            handle.save_receipt(args.artifacts / "adbc-receipt.json")
+            identities(api, handle)
+            with access(handle) as profile:
+                ready = profile.probe(method="adbc", expected_app_id=handle.run.app_id)
+                assert ready["spark_version"] == args.spark_version and ready["client_version"] is None
+                try:
+                    profile.probe(method="adbc", expected_app_id="different-application")
+                except ConnectError as error:
+                    assert "not the expected Spark application" in str(error)
+                else:
+                    raise AssertionError("ADBC accepted the wrong application identity")
+            cur.execute(
+                "SELECT DISTINCT reflect('java.lang.System', 'getenv', 'HOSTNAME') FROM range(0,10000,1,4)"
+            )
+            hosts = {row[0] for row in cur.fetchall()}
+            executors = owned_executors(api, handle)
+            assert hosts and hosts <= {pod.metadata.name for pod in executors}
+            assert handle.run.driver_pod not in hosts
+            cur.execute("CREATE TEMP VIEW lease_view AS SELECT 42 AS n")
+            with engine.adbc() as second, second.cursor() as other:
+                assert engine.handle == handle
+                other.execute("SHOW TABLES LIKE 'lease_view'")
+                assert not other.fetchall()
+            time.sleep(4)  # The first connection must still hold its lease beyond the idle timeout.
+            cur.execute("SELECT n FROM lease_view")
+            assert cur.fetchone()[0] == 42
+            cur.execute(
+                "CREATE GLOBAL TEMP VIEW ids AS "
+                "SELECT id, concat('item-', cast(id AS STRING)) AS label FROM range(1000000)"
+            )
+            rows = total = batches = 0
+            read = TableRead("global_temp.ids", ("id", "label"))
+            with engine.stream(read, retries=1) as reader:
+                for batch in reader:
+                    batches += 1
+                    rows += batch.num_rows
+                    total += pc.sum(batch.column(0)).as_py() or 0
+            assert rows == 1_000_000 and total == 499_999_500_000 and batches > 1
+
+        # A new lease before expiry cancels retirement, even during readiness.
+        with engine.adbc() as third, third.cursor() as cur:
+            assert engine.handle == handle
+            cur.execute("SELECT cast(12.34 AS decimal(10,2)), cast(NULL AS int), 'été'")
+            table = cur.fetch_arrow_table()
+            assert str(table[0][0].as_py()) == "12.34" and table[1].null_count == 1
+            assert table[2][0].as_py() == "été"
+        wait_for_cleanup(api, handle, [pod.metadata.uid for pod in executors])
+        assert engine.handle is None
+    return {
+        "scenario": "adbc",
+        "native_probe": ready,
+        "wrong_application_rejected": True,
+        "rows": rows,
+        "batches": batches,
+        "id_sum": total,
+        "executor_hosts": sorted(hosts),
+        "reused_driver": True,
+        "independent_sessions": True,
+        "idle_cleanup": True,
+    }
+
+
 def run_pending(api, client, args, namespace):
     handle = client.create_connect_server(
         server_config(
@@ -592,7 +668,9 @@ def main():
     parser.add_argument("--server-jar", required=True)
     parser.add_argument("--artifacts", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=180)
-    parser.add_argument("--case", choices=["all", "execution", "pending", "startup-failure"], default="all")
+    parser.add_argument(
+        "--case", choices=["all", "execution", "pending", "startup-failure", "adbc"], default="all"
+    )
     args = parser.parse_args()
     assert re.fullmatch(r"4\.\d+\.\d+", args.spark_version), "Select an explicit supported Spark4 release"
     contexts, _ = config.list_kube_config_contexts(config_file=args.kubeconfig)
@@ -639,6 +717,8 @@ def main():
             )
             submitter = SparkOnK8S(k8s_client_manager=manager)
             scenarios = {"execution": run_execution, "pending": run_pending, "startup-failure": run_failed}
+            if args.case == "adbc":
+                scenarios["adbc"] = run_adbc
             selected_scenarios = scenarios.values() if args.case == "all" else [scenarios[args.case]]
             for scenario in selected_scenarios:
                 try:

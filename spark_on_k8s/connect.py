@@ -24,6 +24,34 @@ class ConnectClientUnavailable(ConnectError):
     """This interpreter has no compatible Spark Connect client; retrying cannot succeed."""
 
 
+def _adbc_client():
+    try:
+        from adbc_driver_manager import dbapi
+    except ImportError:
+        raise ConnectClientUnavailable(
+            "Install spark-on-k8s[adbc] on Python 3.11–3.14 and run dbc install spark=0.5.0."
+        ) from None
+    return dbapi
+
+
+class _AdbcUnavailable(ConnectError):
+    """The client has not submitted the caller's statement."""
+
+
+def _transient_adbc(error: Exception) -> bool:
+    if isinstance(error, (ConnectionError, TimeoutError, _AdbcUnavailable)):
+        return True
+    if isinstance(error, ConnectError):
+        return False
+    from adbc_driver_manager import AdbcStatusCode, Error
+
+    return (
+        isinstance(error, Error)
+        and error.status_code in {AdbcStatusCode.IO, AdbcStatusCode.TIMEOUT}
+        and (not error.sqlstate or error.sqlstate.startswith("08"))
+    )
+
+
 _CLIENT_UNAVAILABLE = "client_unavailable"
 # Bounded digits: a remote server controls its version string.
 _MAJOR_MINOR = re.compile(r"([0-9]{1,9})\.([0-9]{1,9})(?![0-9])")
@@ -156,17 +184,82 @@ class ConnectProfile:
             raise ConnectError("Connect profile has missing or unsupported fields.")
         return cls(**values)
 
+    def _token(self) -> str:
+        token = os.environ.get(self.token_env)
+        if not token:
+            raise ConnectError("The configured token environment variable is empty or missing.")
+        return token
+
     def connection_string(self) -> str:
         """Build a private URI for PySpark. This return value may contain credentials."""
         url = self.endpoint.rstrip("/") + "/;use_ssl=" + str(self.tls).lower()
         if self.token_env:
-            token = os.environ.get(self.token_env)
-            if not token:
-                raise ConnectError("The configured token environment variable is empty or missing.")
-            url += ";token=" + quote(token, safe="")
+            url += ";token=" + quote(self._token(), safe="")
         if self.user_id:
             url += ";user_id=" + quote(self.user_id, safe="")
         return url
+
+    def _adbc_options(self) -> dict[str, str]:
+        url = urlsplit(self.endpoint)
+        host = url.hostname
+        options = {
+            "spark.api": "connect",
+            "spark.host": f"[{host}]" if ":" in host else host,
+            "spark.port": str(url.port or 15002),
+            "spark.tls": str(self.tls).lower(),
+            "spark.auth_type": "token" if self.token_env else "none",
+        }
+        if self.user_id:
+            options["username"] = self.user_id
+        if self.token_env:
+            if not self.tls:
+                raise ConnectError("ADBC token authentication requires TLS, including on localhost.")
+            options["spark.validate_server_certificate"] = "true"
+            options["password"] = self._token()
+        return options
+
+    @contextmanager
+    def adbc(self, *, expected_app_id: str | None = None):
+        """Open an independent Arrow DB-API connection using the Foundry Spark driver.
+
+        Install the adbc extra and the native Spark driver separately. Keep cursors
+        and Arrow readers inside this context. SQL errors propagate to the caller.
+        """
+        _validate_expected_app_id(expected_app_id)
+        dbapi = _adbc_client()
+        options = self._adbc_options()
+        try:
+            connection = dbapi.connect(driver="spark", db_kwargs=options, autocommit=True)
+        except Exception as error:
+            failure = _AdbcUnavailable if _transient_adbc(error) else ConnectError
+            raise failure(
+                "Could not open an ADBC connection. Check the native Spark driver (dbc install spark=0.5.0), "
+                "endpoint, TLS and credentials."
+            ) from None
+        try:
+            if expected_app_id is not None:
+                # The readiness probe has its own connection. Verify the one used by the caller too.
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SET spark.app.id")
+                        rows = cursor.fetchall()
+                except Exception as error:
+                    failure = _AdbcUnavailable if _transient_adbc(error) else ConnectError
+                    raise failure("Could not read the ADBC application ID.") from None
+                if rows != [("spark.app.id", expected_app_id)]:
+                    raise ConnectError("The endpoint is not the expected Spark application")
+            yield connection
+        except BaseException as original:
+            try:
+                connection.close()
+            except Exception:
+                original.add_note("ADBC connection release also failed. Server expiry may be required.")
+            raise
+        else:
+            try:
+                connection.close()
+            except Exception:
+                raise ConnectError("ADBC connection release failed. Server expiry may be required.") from None
 
     @contextmanager
     def session(self, *, expected_app_id: str | None = None):
@@ -207,16 +300,23 @@ class ConnectProfile:
                     "Spark Connect session release failed; server expiry may be required."
                 ) from None
 
-    def probe(self, *, timeout: float = 15, expected_app_id: str | None = None) -> dict:
+    def probe(
+        self, *, timeout: float = 15, expected_app_id: str | None = None, method: str = "pyspark"
+    ) -> dict:
         """Execute a tiny remote query in a child process with a hard total timeout.
 
         The result reports the server's ``spark_version``, the child's PySpark
         ``client_version`` (``None`` when unknown) and advisory ``warnings``.
+        With ``method="adbc"``, the native driver runs the check without PySpark
+        and ``client_version`` is always ``None``.
         """
+        _validate_probe_method(method)
         if type(timeout) not in {int, float} or not math.isfinite(timeout) or timeout <= 0:
             raise ConnectError("timeout must be a positive finite number of seconds.")
         _validate_expected_app_id(expected_app_id)
         request = asdict(self)
+        if method == "adbc":
+            request["probe_method"] = method
         if expected_app_id is not None:
             request["expected_app_id"] = expected_app_id
         # Credentials remain in the environment/stdin, never process arguments or a temporary file.
@@ -275,26 +375,62 @@ class ConnectProfile:
         return payload
 
 
+def _validate_probe_method(method: str) -> None:
+    if method not in ("pyspark", "adbc"):
+        raise ConnectError("Probe method must be pyspark or adbc.")
+
+
+def _check_adbc_driver() -> None:
+    """Load the native driver locally without connecting or reading credentials."""
+    _adbc_client()
+    try:
+        from adbc_driver_manager import AdbcDatabase
+
+        local = ConnectProfile(endpoint="sc://127.0.0.1", tls=False)
+        with AdbcDatabase(driver="spark", **local._adbc_options()):
+            pass
+    except Exception:
+        raise ConnectClientUnavailable(
+            "Cannot load the Spark ADBC driver. Activate the environment and run dbc install spark=0.5.0."
+        ) from None
+
+
+def _probe_adbc(profile: ConnectProfile, expected_app_id: str | None) -> str:
+    _check_adbc_driver()
+    with profile.adbc(expected_app_id=expected_app_id) as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT count(*), version() FROM range(1)")
+        ((count, version),) = cursor.fetchall()
+        if count != 1 or not isinstance(version, str) or not version.strip():
+            raise ConnectError("Spark Connect check returned an unexpected result.")
+        return version.split()[0]
+
+
 def _probe_worker():
     try:
         request = json.loads(sys.stdin.read(1024 * 1024))
         expected_app_id = request.pop("expected_app_id", None)
+        method = request.pop("probe_method", "pyspark")
+        _validate_probe_method(method)
         profile = ConnectProfile(**request)
-        # PySpark diagnostics must not corrupt the machine-readable result.
-        with redirect_stdout(sys.stderr), profile.session() as session:
-            if expected_app_id is not None:
-                app_id = _checked_app_id(session, expected_app_id)
-            if session.range(1).count() != 1:
-                raise ConnectError("Spark Connect check returned an unexpected row count.")
-            version = session.version
+        # Client diagnostics must not corrupt the machine-readable result.
+        with redirect_stdout(sys.stderr):
+            if method == "adbc":
+                version = _probe_adbc(profile, expected_app_id)
+            else:
+                with profile.session() as session:
+                    if expected_app_id is not None:
+                        _checked_app_id(session, expected_app_id)
+                    if session.range(1).count() != 1:
+                        raise ConnectError("Spark Connect check returned an unexpected row count.")
+                    version = session.version
         payload = {
             "schema_version": 1,
             "status": "ok",
             "spark_version": version,
-            "client_version": _client_version(),
+            "client_version": _client_version() if method == "pyspark" else None,
         }
         if expected_app_id is not None:
-            payload["app_id"] = app_id
+            payload["app_id"] = expected_app_id
         code = 0
     except Exception as error:
         payload = {

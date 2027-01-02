@@ -421,12 +421,18 @@ class SparkOnK8S(LoggingMixin):
         profile: ConnectProfile,
         timeout: float = 60,
         poll_interval: float = 1,
+        probe_method: str = "pyspark",
     ) -> dict:
         """Verify a real Connect query, remote application identity and current resource UIDs."""
         from spark_on_k8s.connect_server import wait_connect_server_ready
 
         return wait_connect_server_ready(
-            self, handle, profile=profile, timeout=timeout, poll_interval=poll_interval
+            self,
+            handle,
+            profile=profile,
+            timeout=timeout,
+            poll_interval=poll_interval,
+            probe_method=probe_method,
         )
 
     def delete_connect_server(self, handle: ConnectServerHandle, *, timeout: float = 10) -> dict:

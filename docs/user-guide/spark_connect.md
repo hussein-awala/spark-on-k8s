@@ -203,3 +203,118 @@ do not log it. Profile representations contain only the environment-variable nam
 
 See the upstream [Spark Connect overview](https://spark.apache.org/docs/latest/spark-connect-overview.html)
 and [client installation guide](https://spark.apache.org/docs/latest/api/python/getting_started/install.html).
+
+## Stream Arrow batches with ADBC
+
+The experimental `adbc` extra in [current source](installation.md) installs
+the Python driver manager and PyArrow. Install the native Spark driver
+separately with [dbc](https://docs.columnar.tech/dbc/guides/installing/).
+The Kubernetes check uses Python 3.12 and Spark 4.3.0 without a local JVM or
+PySpark. From this checkout, use an isolated virtual environment.
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv-adbc uv sync --locked --python 3.12 --no-default-groups --extra adbc
+source .venv-adbc/bin/activate
+dbc install 'spark=0.5.0'
+```
+
+With a tunnel to your existing private driver and its receipt, verify the
+application over the native transport. A second check on the actual connection
+protects against a tunnel switch between the probe and the first statement.
+
+```python
+from spark_on_k8s.adbc import stream
+from spark_on_k8s.connect import ConnectProfile
+from spark_on_k8s.connect_server import ConnectServerHandle
+
+profile = ConnectProfile(endpoint="sc://127.0.0.1:15002", tls=False)
+app_id = ConnectServerHandle.from_receipt("connect-server.json").run.app_id
+profile.probe(method="adbc", timeout=30, expected_app_id=app_id)
+
+with stream(profile, "SELECT id FROM range(1000000)", expected_app_id=app_id) as batches:
+    print(sum(batch.num_rows for batch in batches))
+```
+
+For multiple statements in one session, use `with profile.adbc(expected_app_id=app_id) as db:`
+and `with db.cursor() as cursor:`. Keep all readers inside those contexts.
+The client selects Spark Connect explicitly, uses autocommit and attempts to
+release the session at close. Native close alone cannot prove remote release.
+The probe timeout applies to its child process. Regular queries and reads use
+the driver's own timing. Token authentication always requires TLS with the native
+client, even on localhost. Use a system-trusted certificate. Reopen connections
+after token rotation.
+
+### Opt in to bounded retries
+
+The default is zero retries. With `retries=1`, a transient connection failure
+before submitting your SQL permits one additional attempt. Once execution starts,
+**raw SQL is never replayed**, even if it starts with `SELECT`. Check the target
+state before manually repeating an uncertain write.
+
+Only a typed projection from a trusted, side-effect-free relation can retry
+a lost dispatch response. No free-form expressions, predicates or functions
+are accepted. Make sure a view or data source has no external side effects.
+Each retry opens a new connection and can see a newer snapshot. No attempt is
+repeated after the reader is handed to the caller, including a failed first
+batch. The maximum is three additional attempts.
+
+```python
+from spark_on_k8s.adbc import TableRead
+
+read = TableRead("warehouse.daily", columns=("id", "amount"), limit=10000)
+with stream(profile, read, retries=1, expected_app_id=app_id) as batches:
+    for batch in batches:
+        print(batch.num_rows)
+```
+
+## Own one private driver in a Python process
+
+Use `ConnectEngine` for one trusted workload that owns its driver, all
+sessions and any tunnels. For a server owned by another process or the gateway,
+connect to its endpoint directly instead. The engine cannot count external
+sessions or enforce tenant isolation. Concurrent borrowers share credentials,
+caches and global views. Each connection has an independent session.
+
+This example runs **inside a trusted cluster** with restricted network access.
+Follow the [server prerequisites](spark_connect_server.md#prerequisites).
+For a protected tunnel instead of direct access, pass `access=your_tunnel`
+in place of `allow_insecure=True`. The callable receives a server handle and
+returns a context manager yielding a reachable `ConnectProfile` for one lease.
+
+```python
+from spark_on_k8s.client import SparkOnK8S
+from spark_on_k8s.connect_engine import ConnectEngine
+from spark_on_k8s.connect_server import ConnectServerConfig
+from spark_on_k8s.k8s.sync_client import KubernetesClientManager
+
+client = SparkOnK8S(k8s_client_manager=KubernetesClientManager(in_cluster=True))
+config = ConnectServerConfig(
+    namespace="spark",
+    service_account="spark",
+    image="apache/spark:4.3.0-scala2.13-java21-python3-ubuntu",
+    server_jar="local:///opt/spark/jars/spark-connect_2.13-4.3.0.jar",
+    max_runtime=3600,
+)
+with ConnectEngine(client, config, allow_insecure=True, idle_timeout=60) as engine:
+    with engine.stream("SELECT id FROM range(1000)") as batches:
+        engine.handle.save_receipt("my-new-server.json")
+        print(sum(batch.num_rows for batch in batches))
+    with engine.adbc() as db, db.cursor() as cursor:
+        cursor.execute("SELECT 42")
+        print(cursor.fetchone())
+```
+
+The first lease creates compute. `engine.session()` uses the separate PySpark
+extra. The engine checks application identity on each managed connection.
+Use `engine.lease()` only if you need a lower-level profile. Finish all work
+before leaving the lease. The idle clock starts when the last connection,
+reader and tunnel close. Closing the engine while busy fails. On shutdown it
+checks resource UIDs, requests deletion and waits for the recorded driver
+and Services to disappear. A hard driver lifetime is mandatory and can end an
+active query. Save a fresh receipt for each new generation to support cleanup
+after a crash. Never share an engine across processes.
+
+A startup timeout can leave the driver running until idle cleanup. An uncertain
+create blocks automatic resubmission. Inspect the error's run and cleanup
+details before starting another engine. After unconfirmed deletion, keep the
+receipt in `engine.handle`, investigate ownership, then retry `engine.close()`.

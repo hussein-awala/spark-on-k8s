@@ -255,8 +255,9 @@ at an arbitrary current kubeconfig context.
   value appears in any saved evidence. The pull Secret is referenced but unused,
   because kind nodes already hold the image; registry authentication is not covered.
 - `tests/integration/starters/check.py` verifies ETL, Iceberg and retrieval
-  output and replay in the selected Spark image. Its container-local results do not validate shared
-  storage provisioning on a target cluster.
+  output and replay in the selected Spark image. The related `check_ai.py`
+  exercises paragraph refresh, batch inference and evaluation on Spark 4.3.0.
+  Container-local checks do not validate shared storage on a target cluster.
 - `tests/integration/sso_gateway/check.sh` is an opt-in check that no workflow runs.
   It deploys `examples/sso-gateway` with a mock OIDC provider in a kind cluster named
   `sso-gateway-ci`; see the [single sign-on gateway guide](user-guide/sso-gateway.md#validation)

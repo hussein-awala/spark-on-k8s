@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Retrieval Pipeline"
+  short_description: "Review vector coverage and document link changes"
+  default_prompt: "Use $spark-retrieval-pipeline to explain how many vectors are missing and whether the index can be published."

@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import spark_on_k8s
@@ -242,7 +243,7 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
             "--log-path",
             str(directory / "logs"),
         ]
-        command = [str(self.executable), "run", "--receipt-dir", str(receipt_dir)]
+        command = [str(self.executable), "run", "--write-report", "--receipt-dir", str(receipt_dir)]
         if keep_going:
             command.append("--keep-going")
         for dbt_arguments in commands:
@@ -318,6 +319,20 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
             raise AssertionError(f"Command did not clean its owned compute: {receipt}")
         if receipt["dbt_exit_code"] != expected:
             raise AssertionError("Wrapper did not preserve the dbt result")
+        report = json.loads((receipt_dir / "report.json").read_text())
+        if report["exit_code"] != code or report["cleanup"] != "deleted":
+            raise AssertionError("Command report disagrees with the process or its receipt")
+        entries = report["commands"]
+        expected_statuses = ["succeeded"] * starts + ["not_run"] * (len(commands) - starts)
+        if expected:
+            expected_statuses[0] = "interrupted" if interrupt else "failed"
+        if [entry["status"] for entry in entries] != expected_statuses:
+            raise AssertionError(f"{label}: unexpected command outcomes in report")
+        ids = [entry["dbt_invocation_id"] for entry in entries[:starts]]
+        if not all(ids) or len(set(ids)) != starts:
+            raise AssertionError("Expected distinct dbt invocation IDs for each command")
+        if any(entry["dbt_invocation_id"] is not None for entry in entries[starts:]):
+            raise AssertionError("Unstarted commands must have no invocation ID")
         run = receipt["server"]["run"]
         driver_uid = run["driver_uid"]
         if driver_uid in self.driver_uids:
@@ -393,7 +408,12 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         results_path = target / "run_results.json"
         worker_threads = []
         if nodes is not None:
-            results = json.loads(results_path.read_text())["results"]
+            artifact = json.loads(results_path.read_text())
+            results = artifact["results"]
+            if artifact["metadata"]["invocation_id"] != ids[-1] or entries[-1]["node_counts"] != Counter(
+                result["status"] for result in results
+            ):
+                raise AssertionError("Report disagrees with the final dbt run_results artifact")
             if len(results) != nodes or any(
                 result["status"] not in {"success", "pass"} for result in results
             ):
@@ -430,24 +450,33 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         directory = self.destination / "check"
         directory.mkdir()
         before = self.fixture.assert_compute_absent()
-        result = subprocess.run(
-            [
-                str(self.executable),
-                "check",
-                "--project-dir",
-                str(self.project),
-                "--profiles-dir",
-                str(self.profiles),
-                "--target",
-                self.method,
-                "--output",
-                "json",
-            ],
-            capture_output=True,
-            text=True,
-            env=dbt_environment(),
-            timeout=180,
+        command = [
+            str(self.executable),
+            "check",
+            "--project-dir",
+            str(self.project),
+            "--profiles-dir",
+            str(self.profiles),
+            "--target",
+            self.method,
+            "--output",
+            "json",
+        ]
+        local = subprocess.run(
+            [*command, "--local-only"], capture_output=True, text=True, env=dbt_environment(), timeout=180
         )
+        (directory / "local.json").write_text(local.stdout)
+        (directory / "local.log").write_text(local.stderr)
+        scope = json.loads(local.stdout)
+        passed = [item["id"] for item in scope["checks"] if item["status"] == "pass"]
+        if (
+            local.returncode != 0
+            or scope["status"] != "pass"
+            or scope["scope"] != "local"
+            or passed != ["profile", "compute", "client_libraries"]
+        ):
+            raise AssertionError(f"Local profile check failed or contacted the cluster; inspect {directory}")
+        result = subprocess.run(command, capture_output=True, text=True, env=dbt_environment(), timeout=180)
         (directory / "check.json").write_text(result.stdout)
         (directory / "check.log").write_text(result.stderr)
         report = json.loads(result.stdout)
@@ -497,27 +526,26 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         names = {entry["metadata"]["name"] for entry in catalog["nodes"].values()}
         if not {"orders", "orders_table", "orders_incremental"} <= names or catalog.get("errors"):
             raise AssertionError(f"dbt docs did not retrieve the persistent catalog: {names}")
-        if self.method in {"connect", "adbc"}:
-            seconds = 20
-            timeout = self.command(
-                "query-timeout",
-                "run-operation",
-                "probe_query_timeout",
-                query_timeout=seconds,
-                expected=1,
-                then=[["run-operation", "assert_persisted"]],
-                keep_going=True,
-            )
-            log = (timeout / "command.log").read_text()
-            if (
-                log.count("QUERY_TIMEOUT_PROBE_STARTED") != 1
-                or f"Query exceeded timeout of {seconds} seconds" not in log
-                or "The interruption request failed" in log
-                or "1/2 (dbt run-operation probe_query_timeout) failed with exit 1" not in log
-                or "2/2 (dbt run-operation assert_persisted) succeeded" not in log
-                or "PERSISTED_TABLE_VERIFIED" not in log
-            ):
-                raise AssertionError("Expected one statement timeout followed by a successful table check")
+        seconds = 20
+        timeout = self.command(
+            "query-timeout",
+            "run-operation",
+            "probe_query_timeout",
+            query_timeout=seconds,
+            expected=1,
+            then=[["run-operation", "assert_persisted"]],
+            keep_going=True,
+        )
+        log = (timeout / "command.log").read_text()
+        if (
+            log.count("QUERY_TIMEOUT_PROBE_STARTED") != 1
+            or f"Query exceeded timeout of {seconds} seconds" not in log
+            or "The interruption request failed" in log
+            or "1/2 (dbt run-operation probe_query_timeout) failed with exit 1" not in log
+            or "2/2 (dbt run-operation assert_persisted) succeeded" not in log
+            or "PERSISTED_TABLE_VERIFIED" not in log
+        ):
+            raise AssertionError("Expected one statement timeout followed by a successful table check")
         python_failure = self.command(
             "python-model-refused",
             "run",

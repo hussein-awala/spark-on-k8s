@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +23,7 @@ class ComputeConfig:
     poll_interval: float
 
     @classmethod
-    def parse(cls, method: str, values: dict) -> ComputeConfig:
+    def parse(cls, method: str, values: dict, *, resolve_kubeconfig: bool = True) -> ComputeConfig:
         if method not in SUPPORTED_METHODS:
             raise ValueError("Experimental dbt method must be connect, adbc or thrift")
         if not isinstance(values, dict):
@@ -33,7 +32,7 @@ class ComputeConfig:
         runtime = {}
         for name, default in (("startup_timeout", 180), ("cleanup_timeout", 120), ("poll_interval", 1)):
             value = values.pop(name, default)
-            if type(value) not in {int, float} or not math.isfinite(value) or not 0 < value <= 3600:
+            if type(value) not in {int, float} or not 0 < value <= 3600:
                 raise ValueError(f"compute.{name} must be finite and in (0, 3600] seconds")
             runtime[name] = value
         in_cluster = values.pop("in_cluster", False)
@@ -47,12 +46,16 @@ class ComputeConfig:
         else:
             if (
                 not isinstance(config_file, str)
-                or not config_file
+                or not config_file.strip()
                 or not isinstance(context, str)
-                or not context
+                or not context.strip()
             ):
                 raise ValueError("Local compute requires explicit kube_config_file and kube_context")
-            config_file = str(Path(config_file).expanduser().resolve(strict=True))
+            if resolve_kubeconfig:
+                path = Path(config_file).expanduser().resolve(strict=True)
+                if not path.is_file():
+                    raise ValueError("compute.kube_config_file must point to a file")
+                config_file = str(path)
         values.setdefault("app_name", "dbt-" + method)
         values.setdefault("port", 10000 if method == "thrift" else 15002)
         if method == "thrift" and values["port"] != 10000:
@@ -87,7 +90,8 @@ class ComputeConfig:
         # Static Hive configuration belongs on the server, never on a Connect session.
         if server.spark_conf.get("spark.sql.catalogImplementation") != "hive":
             raise ValueError("Experimental dbt requires spark.sql.catalogImplementation: hive")
-        if not server.spark_conf.get("spark.hadoop.hive.metastore.uris"):
+        uris = server.spark_conf.get("spark.hadoop.hive.metastore.uris")
+        if not isinstance(uris, str) or not any(uri.strip() for uri in uris.split(",")):
             raise ValueError("Experimental dbt requires an external spark.hadoop.hive.metastore.uris")
         return cls(server, config_file, context, in_cluster, **runtime)
 

@@ -213,7 +213,7 @@ def test_interrupt_escaping_dbt_still_cleans_up_once(tmp_path, monkeypatch):
     assert result.exit_code == 130
     assert [event[0] for event in session.events] == ["invoke", "prepare", "invoke", "close"]
     assert managed_lines(result)[-1] == (
-        "Managed dbt run finished with exit 130: 1 succeeded, 2 not run (interrupted)"
+        "Managed dbt run finished with exit 130: 1 succeeded, 1 interrupted, 1 not run (interrupted)"
     )
 
 
@@ -527,6 +527,7 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
         [
             "run",
             "--keep-going",
+            "--write-report",
             "--receipt-dir",
             str(tmp_path / "run"),
             "--",
@@ -543,6 +544,11 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
         ],
     )
     assert result.exit_code == 1, result.output
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    artifact = json.loads((tmp_path / "target/run_results.json").read_text())
+    first, second = report["commands"]
+    assert first["dbt_invocation_id"] and first["dbt_invocation_id"] != second["dbt_invocation_id"]
+    assert second["dbt_invocation_id"] == artifact["metadata"]["invocation_id"]
     # --fail-fast applied to the first command only, whose on-run-end hook still ran.
     hooks = [index for index, sql in enumerate(executed) if "on_run_end_hook_ran" in sql]
     works = [index for index, sql in enumerate(executed) if "works" in sql and "create" in sql.lower()]
@@ -555,3 +561,157 @@ def test_real_dbt_commands_keep_their_own_fail_fast_and_hooks_on_one_owner(tmp_p
         "Managed dbt 2/2 (dbt run) succeeded in Ns",
         "Managed dbt run finished with exit 1: 1 succeeded, 1 failed",
     ]
+
+
+def test_report_is_private_and_contains_only_aggregate_results(tmp_path, monkeypatch):
+    nodes = [SimpleNamespace(status=value) for value in ("pass", "pass", "warn", "private-value")]
+    first = SimpleNamespace(success=True, result=SimpleNamespace(results=nodes), exception=None)
+    session = Session(monkeypatch, first, FAILED)
+    result = session.run(
+        tmp_path, "--write-report", "--", "build", "--vars", "{private: value}", "--", "test", "--", "docs"
+    )
+    assert result.exit_code == 1
+    path = tmp_path / "run/report.json"
+    assert path.stat().st_mode & 0o777 == 0o600
+    raw = path.read_text()
+    assert "private" not in raw and "build" not in raw
+    report = json.loads(raw)
+    assert report["format"] == 1 and report["exit_code"] == 1 and report["cleanup"] == "not_started"
+    records = report["commands"]
+    assert [row["index"] for row in records] == [1, 2, 3]
+    # The fake runner never reaches dbt preflight, so its previous ID is stale.
+    assert all(row["dbt_invocation_id"] is None for row in records)
+    assert [row["exit_code"] for row in records] == [0, 1, None]
+    assert [row["status"] for row in records] == ["succeeded", "failed", "not_run"]
+    assert records[0]["node_counts"] == {"pass": 2, "warn": 1, "other": 1}
+    assert records[0]["elapsed_ms"] >= 0 and records[2]["elapsed_ms"] is None
+    assert "commands" not in receipt(tmp_path)
+
+
+@pytest.mark.parametrize("caught", [True, False])
+def test_report_distinguishes_interrupted_from_unstarted_commands(tmp_path, monkeypatch, caught):
+    session = Session(monkeypatch)
+
+    def signal_during_command():
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        except KeyboardInterrupt as error:
+            if not caught:
+                raise
+            return SimpleNamespace(success=False, exception=error)
+
+    session.on_invoke[1] = signal_during_command
+    result = session.run(tmp_path, "--write-report", "--", "seed", "--", "build")
+    assert result.exit_code == 143
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    assert report["exit_code"] == 143
+    assert [(r["status"], r["exit_code"]) for r in report["commands"]] == [
+        ("interrupted", 143),
+        ("not_run", None),
+    ]
+
+
+def test_report_failure_does_not_replace_command_failure_or_prevent_cleanup(tmp_path, monkeypatch):
+    session = Session(monkeypatch, FAILED)
+    monkeypatch.setattr(cli._Sequence, "write_report", Mock(side_effect=OSError("disk full")))
+    result = session.run(tmp_path, "--write-report", "--", "test")
+    assert result.exit_code == 1 and "Could not write managed dbt report" in result.stderr
+    assert session.events[-1] == ("close", 1)
+    assert receipt(tmp_path)["cleanup"]["status"] == "not_started"
+
+
+def test_report_cleanup_failure_is_separate_from_dbt_success(tmp_path, monkeypatch):
+    session = Session(monkeypatch, OK)
+    monkeypatch.setattr(InvocationOwner, "close", Mock(side_effect=RuntimeError("cleanup failed")))
+    result = session.run(tmp_path, "--write-report", "--", "test")
+    assert result.exit_code == 2
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    assert report["exit_code"] == 2 and report["cleanup"] == "failed"
+    assert report["commands"][0]["exit_code"] == 0
+
+
+def test_report_distinguishes_deadline_after_an_earlier_failure(tmp_path, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(cli.time, "monotonic", clock)
+    session = Session(monkeypatch)
+
+    def fail():
+        clock.now += 3
+        return FAILED
+
+    session.on_invoke[1] = fail
+    result = session.run(
+        tmp_path, "--write-report", "--keep-going", "--deadline", "2", "--", "seed", "--", "test"
+    )
+    assert result.exit_code == 1
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    assert report["stop_reason"] == "deadline" and report["exit_code"] == 1
+    assert report["commands"][1]["status"] == "not_run"
+
+
+def test_report_separates_command_preparation_and_cleanup_time(tmp_path, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(cli.time, "monotonic", clock)
+    session = Session(monkeypatch)
+    close = InvocationOwner.close
+
+    def command():
+        clock.now += 1.25
+        return OK
+
+    def cleanup(owner, **kwargs):
+        clock.now += 0.75
+        close(owner, **kwargs)
+
+    def prepare(owner):
+        clock.now += 0.5
+
+    monkeypatch.setattr(InvocationOwner, "close", cleanup)
+    monkeypatch.setattr(InvocationOwner, "prepare_next_command", prepare)
+    session.on_invoke = {1: command, 2: command}
+    result = session.run(tmp_path, "--write-report", "--", "seed", "--", "test")
+    assert result.exit_code == 0
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    assert report["elapsed_ms"] == 3750 and report["cleanup_ms"] == 750
+    assert report["stop_reason"] is None
+    assert [row["elapsed_ms"] for row in report["commands"]] == [1250, 1250]
+
+
+@pytest.mark.parametrize("reason", ["command_failed", "wrapper_error"])
+def test_report_explains_unstarted_commands_without_exception_text(tmp_path, monkeypatch, reason):
+    session = Session(monkeypatch, FAILED)
+    if reason == "wrapper_error":
+        session.on_invoke[1] = Mock(side_effect=RuntimeError("private"))
+    result = session.run(tmp_path, "--write-report", "--", "run", "--", "test")
+    expected = 1 if reason == "command_failed" else 2
+    assert result.exit_code == expected
+    raw = (tmp_path / "run/report.json").read_text()
+    assert "private" not in raw
+    report = json.loads(raw)
+    assert report["stop_reason"] == reason
+    assert report["commands"][0]["exit_code"] == expected
+    assert report["commands"][1]["status"] == "not_run"
+
+
+def test_report_records_a_returned_interrupt_without_signal(tmp_path, monkeypatch):
+    session = Session(monkeypatch, SimpleNamespace(success=False, exception=KeyboardInterrupt()), OK)
+    result = session.run(tmp_path, "--write-report", "--keep-going", "--", "seed", "--", "run")
+    assert result.exit_code == 130
+    assert session.events == [("invoke", "seed"), ("close", 130)]
+    report = json.loads((tmp_path / "run/report.json").read_text())
+    assert report["stop_reason"] == "interrupted"
+    assert [row["status"] for row in report["commands"]] == ["interrupted", "not_run"]
+
+
+def test_partial_report_is_removed_and_success_becomes_wrapper_failure(tmp_path, monkeypatch):
+    session = Session(monkeypatch, OK)
+
+    def failed_dump(payload, stream, **kwargs):
+        stream.write("{")
+        raise OSError("no space")
+
+    monkeypatch.setattr(cli.json, "dump", failed_dump)
+    result = session.run(tmp_path, "--write-report", "--", "seed")
+    assert result.exit_code == 2 and "Could not write managed dbt report" in result.stderr
+    assert [file.name for file in (tmp_path / "run").iterdir()] == ["receipt.json"]
+    assert receipt(tmp_path)["dbt_exit_code"] == 0

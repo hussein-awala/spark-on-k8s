@@ -22,7 +22,7 @@ class Profile:
         assert expected_app_id == "dbt-app"
         data_type = SimpleNamespace(simpleString=lambda: "bigint")
         schema = SimpleNamespace(fields=[SimpleNamespace(name="id", dataType=data_type, nullable=False)])
-        frame = SimpleNamespace(collect=Mock(return_value=self.rows), schema=schema)
+        frame = SimpleNamespace(toLocalIterator=Mock(return_value=self.rows), schema=schema)
         session = SimpleNamespace(sql=Mock(return_value=frame), conf=Mock(), interruptAll=Mock())
         self.sessions.append(session)
         try:
@@ -108,10 +108,10 @@ def test_query_failure_clears_previous_results_and_does_not_retry():
     assert wrapper.fetchall() == []
 
 
-def test_collect_failure_is_reported_before_execute_returns():
+def test_iteration_failure_is_reported_before_execute_returns():
     profile = Profile()
     wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
-    profile.sessions[0].sql.return_value.collect.side_effect = RuntimeError("executor failed")
+    profile.sessions[0].sql.return_value.toLocalIterator.side_effect = RuntimeError("executor failed")
     with pytest.raises(RuntimeError, match="executor failed"):
         wrapper.execute("SELECT id")
     assert wrapper.description is None
@@ -156,7 +156,7 @@ def test_cancel_during_binding_does_not_submit_sql(monkeypatch):
     profile.sessions[0].sql.assert_not_called()
 
 
-def test_cancel_during_sql_does_not_start_a_new_collect_operation():
+def test_cancel_during_sql_does_not_start_result_iteration():
     profile = Profile()
     wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     session = profile.sessions[0]
@@ -170,7 +170,7 @@ def test_cancel_during_sql_does_not_start_a_new_collect_operation():
         wrapper.execute("SELECT expensive")
     session.sql.assert_called_once_with("SELECT expensive")
     session.interruptAll.assert_called_once_with()
-    session.sql.return_value.collect.assert_not_called()
+    session.sql.return_value.toLocalIterator.assert_not_called()
     assert wrapper.description is None
     assert wrapper.fetchall() == []
 
@@ -180,7 +180,7 @@ def test_cancel_can_interrupt_an_executing_worker():
     wrapper = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
     executing, interrupted = Event(), Event()
 
-    def collect():
+    def iterate():
         executing.set()
         assert interrupted.wait(5), "Cancellation was blocked behind the executing query"
         return []
@@ -189,7 +189,7 @@ def test_cancel_can_interrupt_an_executing_worker():
     frame = Mock()
     schema = PropertyMock(return_value=profile.sessions[0].sql.return_value.schema)
     type(frame).schema = schema
-    frame.collect.side_effect = collect
+    frame.toLocalIterator.side_effect = iterate
     profile.sessions[0].sql.return_value = frame
     profile.sessions[0].interruptAll.side_effect = interrupted.set
     failures = []
@@ -226,12 +226,12 @@ def test_cancel_during_schema_lookup_discards_results():
         wrapper.cancel()
         return original.schema
 
-    frame = Mock(collect=original.collect)
+    frame = Mock(toLocalIterator=original.toLocalIterator)
     type(frame).schema = PropertyMock(side_effect=schema)
     session.sql.return_value = frame
     with pytest.raises(RuntimeError, match="connection was cancelled"):
         wrapper.execute("SELECT id")
-    frame.collect.assert_called_once_with()
+    frame.toLocalIterator.assert_called_once_with()
     assert wrapper.description is None
     assert wrapper.fetchall() == []
 
@@ -261,7 +261,7 @@ def test_cancelled_connect_session_cannot_submit_another_statement():
     profile.sessions[0].sql.assert_not_called()
 
 
-@pytest.mark.parametrize("stage", ["plan", "collect"])
+@pytest.mark.parametrize("stage", ["plan", "iteration"])
 def test_query_timeout_interrupts_only_the_current_session(monkeypatch, stage):
     from dbt.adapters.spark_on_k8s import query_timeout
     from dbt_common.exceptions import DbtRuntimeError
@@ -280,12 +280,12 @@ def test_query_timeout_interrupts_only_the_current_session(monkeypatch, stage):
     if stage == "plan":
         timed_out.sql.side_effect = expire
     else:
-        timed_out.sql.return_value.collect.side_effect = expire
+        timed_out.sql.return_value.toLocalIterator.side_effect = expire
     with pytest.raises(DbtRuntimeError, match="Query exceeded timeout"):
         first.execute("select 42")
     timed_out.interruptAll.assert_called_once_with()
     if stage == "plan":
-        timed_out.sql.return_value.collect.assert_not_called()
+        timed_out.sql.return_value.toLocalIterator.assert_not_called()
     assert first.description is None
     assert first.fetchall() == []
     with pytest.raises(RuntimeError, match="cancelled"):
@@ -296,3 +296,51 @@ def test_query_timeout_interrupts_only_the_current_session(monkeypatch, stage):
     unaffected.interruptAll.assert_not_called()
     first.close()
     second.close()
+
+
+@pytest.mark.parametrize("limit, expected", [(None, 5), (0, 0), (2, 2), (10, 5)])
+def test_stream_drains_and_releases_consumed_rows(limit, expected):
+    from dbt.adapters.spark_on_k8s.connect_cursor import result_limit
+
+    seen = []
+
+    def rows():
+        for i in range(5):
+            seen.append(i)
+            yield (i,)
+
+    profile = Profile()
+    cursor = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
+    profile.sessions[0].sql.return_value.toLocalIterator.side_effect = rows
+    token = result_limit.set(limit)
+    try:
+        cursor.execute("SELECT id")
+    finally:
+        result_limit.reset(token)
+    assert seen == list(range(5))
+    assert len(cursor._rows) == expected
+    assert cursor.fetchmany(1) == [(0,)] * min(1, expected)
+    assert len(cursor._rows) == max(0, expected - 1)
+    assert cursor.fetchall() == [(i,) for i in range(1, expected)]
+    assert not cursor._rows and cursor.description[0][0] == "id"
+
+
+@pytest.mark.parametrize("limit", [0, 1])
+def test_late_iteration_failure_discards_the_retained_prefix(limit):
+    from dbt.adapters.spark_on_k8s.connect_cursor import result_limit
+
+    def broken():
+        yield (1,)
+        raise RuntimeError("executor failed")
+
+    profile = Profile()
+    cursor = ConnectConnectionWrapper(profile, expected_app_id="dbt-app")
+    profile.sessions[0].sql.return_value.toLocalIterator.side_effect = broken
+    token = result_limit.set(limit)
+    try:
+        with pytest.raises(RuntimeError, match="executor failed"):
+            cursor.execute("SELECT id")
+    finally:
+        result_limit.reset(token)
+    assert cursor.description is None and cursor.fetchall() == []
+    profile.sessions[0].sql.assert_called_once_with("SELECT id")

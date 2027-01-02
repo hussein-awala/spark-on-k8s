@@ -229,6 +229,15 @@ dbt's profile-selection options with dbt's defaults and environment variables:
   --project-dir /path/to/analytics --profiles-dir /path/to/analytics --target connect
 ```
 
+For a CI job without cluster access, add `--local-only`. This still validates
+the rendered profile, compute settings and client libraries, including native
+ADBC driver loading when selected. The managed profile still needs explicit
+cluster selection, but the kubeconfig file can be mounted later. JSON output
+includes `"scope": "local"` and marks `kubectl` and Kubernetes checks as skipped.
+Run the full check in the deployment environment to verify access. Gateway
+profiles always check the local token and configured CA files without
+contacting the gateway.
+
 Each check reports `pass`, `fail` or `skip`; a failure includes a next step:
 
 | Check | Verifies |
@@ -340,25 +349,31 @@ Statements are not automatically replayed (`query_retries` must be 0). Spark SQL
 is not transactional: failure and cancellation can leave successfully written
 tables or rows. Review dbt's normal incremental/idempotency behavior before retrying.
 
-In the development version, set `query_timeout: 60` on a Connect or ADBC output
-beside `threads` to request cancellation after 60 seconds per statement. Use
-positive whole seconds or omit the field to disable the timer. The timer covers
-statement execution and result collection. Connection setup and application
-startup have separate lifetimes. Thrift keeps its existing polling behavior.
+In the development version, set `query_timeout: 60` beside `threads` to
+request cancellation after 60 seconds per statement. Use positive whole seconds
+or omit the field to disable the timer. Connection setup and application startup
+have separate lifetimes.
 
-Expiry requests interruption of this connection's session, discards late results
-and prevents further statements on the cancelled connection. The adapter waits
-for the callback and the active client call to return. A blocked transport can
-exceed the deadline. Keep an outer CI deadline. Verify the effect of writes
-before retrying, even when Spark acknowledged the interrupt.
+- Connect and ADBC cover execution and result collection. Expiry requests
+  interruption of the connection's session and discards late results.
+- Thrift covers submission and polling through completion. Expiry requests
+  cancellation of the active operation. Subsequent result fetches are outside
+  the timer. A zero value retains dbt-spark's existing polling behavior.
 
-Thrift serializes
-requests on each connection and limits acquisition of the request lock and
-individual blocking socket operations to 15 seconds. These transport limits do not cap the full SQL
-execution time: queries run asynchronously and the adapter polls for completion.
-A failed transport is closed rather than reused, and statements are not replayed.
-Connect buffers SQL results for dbt metadata/seed/materialization operations; it
-is not a streaming query-results interface.
+The adapter stops using a cancelled connection and waits for the callback and
+active client call to return. A blocked transport can exceed the deadline. Keep
+an outer CI deadline. Verify the effect of writes before retrying, even when
+Spark acknowledged the interrupt.
+
+Thrift serializes requests on each connection and limits acquisition of the
+request lock and individual blocking socket operations to 15 seconds. These
+transport limits apply to individual requests during asynchronous execution.
+The adapter closes a failed transport.
+
+Connect and ADBC drain the entire result to catch errors in later batches, even
+when dbt requests no rows or only a prefix. The adapter retains only the rows
+dbt requests. Fetching all rows still requires memory for the full result.
+Use SQL `LIMIT` to reduce the number of rows Spark sends.
 
 ## Run several commands on one server
 
@@ -376,8 +391,8 @@ export DBT_PROJECT_DIR=/path/to/analytics DBT_PROFILES_DIR=/path/to/analytics
 Each group after a `--` is passed to dbt exactly as written, as `dbt <group>`
 would receive it; the wrapper does not re-split or re-quote it. dbt reads
 `DBT_PROJECT_DIR`, `DBT_PROFILES_DIR` and `DBT_TARGET`, so shared options need not
-be repeated per command. Put wrapper options (`--receipt-dir`, `--keep-going`,
-`--deadline`) before the first dbt argument: everything after it belongs to dbt,
+be repeated per command. Put wrapper options (`--receipt-dir`, `--write-report`,
+`--keep-going`, `--deadline`) before the first dbt argument: everything after it belongs to dbt,
 and a standalone `--` always starts the next command rather than being passed to
 dbt.
 
@@ -422,6 +437,28 @@ these lines.
 The server belongs to this one process for the duration of the sequence. It is
 not a shared or warm pool: other processes, including concurrent CI jobs, cannot
 attach to it.
+
+### Save a command report
+
+Add `--write-report` to write a private `report.json` beside the recovery
+receipt after cleanup. For example, with profile and project directories
+already set in the environment, run
+
+```bash
+spark-on-k8s-dbt run --write-report --receipt-dir ./new-run -- seed -- build
+```
+
+Format 1 records the wrapper exit code, elapsed and cleanup times in milliseconds,
+cleanup status and the reason any later commands were skipped. Each entry in
+`commands` has a one-based index, status (`succeeded`, `failed`, `interrupted` or
+`not_run`), exit code, elapsed time and aggregate node status counts when available.
+The report omits command arguments, SQL, messages and node names.
+
+Match `dbt_invocation_id` to `metadata.invocation_id` in dbt's `run_results.json`.
+Later commands may overwrite that artifact. The ID is null if dbt never assigned
+one for that command. Check the destination independently to verify writes.
+A failed report write preserves a failing exit code and changes a successful exit
+to 2. Use `receipt.json` for recovery even if the report is missing.
 
 ## Receipts, failure and recovery
 
@@ -665,6 +702,7 @@ checks Thrift, Connect and ADBC, parallel dbt workers, seeds/models/data tests, 
 compute across invocations, one driver shared by the commands of a sequence
 (including a command after a failure with `--keep-going`, and no further command
 after an interrupt), startup and cleanup progress, catalog persistence,
-documentation generation, failed SQL and graceful cancellation. Fixture storage
+documentation generation, failed SQL, command reports, statement timeouts and
+graceful cancellation. Fixture storage
 is temporary and is not a production storage deployment recipe. The CI recipe and
 sizing values above are not exercised by these tests.

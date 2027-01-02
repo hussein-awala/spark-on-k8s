@@ -23,11 +23,17 @@ class SparkOnK8SCredentials(SparkCredentials):
 
     @classmethod
     def __pre_deserialize__(cls, data):
+        # dbt's generated deserializer applies int() and str() before
+        # __post_init__. Do not silently truncate deadlines or retry counts.
         data = super().__pre_deserialize__(data)
-        # dbt calls int() before __post_init__. Do not truncate a deadline or
-        # accept True as a one-second timeout. Preserve templated integer strings.
-        if isinstance(data.get("query_timeout"), (bool, float)):
-            raise DbtRuntimeError("query_timeout must be a whole number of seconds")
+        for key in ("query_timeout", "query_retries", "connect_retries", "connect_timeout", "poll_interval"):
+            if key in data and isinstance(data[key], (bool, float)):
+                raise DbtRuntimeError(f"{key} must be a whole number")
+        parameters = data.get("server_side_parameters")
+        if isinstance(parameters, dict) and any(
+            type(value) not in (str, bool, int, float) for value in parameters.values()
+        ):
+            raise DbtRuntimeError("server_side_parameters values must be non-null scalars")
         return data
 
     def __post_init__(self) -> None:
@@ -65,7 +71,13 @@ class SparkOnK8SCredentials(SparkCredentials):
             "spark.sql.hive.thriftServer",
         )
         for key in self.server_side_parameters:
-            if not isinstance(key, str) or not key.startswith("spark.sql.") or key.startswith(static_sql):
+            if (
+                not isinstance(key, str)
+                or not key.startswith("spark.sql.")
+                or key == "spark.sql."
+                or any(char.isspace() for char in key)
+                or key.startswith(static_sql)
+            ):
                 raise DbtRuntimeError(
                     "server_side_parameters accepts Spark SQL runtime settings only; "
                     "put catalog, warehouse and server configuration in compute.spark_conf"
@@ -79,13 +91,13 @@ class SparkOnK8SCredentials(SparkCredentials):
                     continue
                 if type(value) is not int or value < 0:
                     raise DbtRuntimeError(f"{field_name} must be a non-negative integer")
-        if self.query_retries != 0:
+        if type(self.query_retries) is not int or self.query_retries != 0:
             raise DbtRuntimeError("query_retries must be 0: failed statements must not replay writes")
         if self.method != "thrift" and self.query_timeout is not None:
             if type(self.query_timeout) is not int or self.query_timeout <= 0:
                 raise DbtRuntimeError("query_timeout must be a positive integer in seconds or omitted")
-            if self.query_timeout > TIMEOUT_MAX:
-                raise DbtRuntimeError("query_timeout exceeds the system timer limit")
+        if self.query_timeout is not None and self.query_timeout > TIMEOUT_MAX:
+            raise DbtRuntimeError("query_timeout exceeds the system timer limit")
         super().__post_init__()
 
     @property

@@ -7,7 +7,8 @@ alone cannot answer.
 
 Two **experimental** [skills](https://github.com/hussein-awala/spark-on-k8s/tree/main/skills)
 give an assistant instructions for reviewing evidence. The optional Model Context
-Protocol (MCP) server delivers the same evidence from files selected by an operator.
+Protocol (MCP) server can read operator-selected files or
+[inspect approved live runs](live-investigation.md).
 Neither workflow requires an agent to have Kubernetes credentials.
 
 ## Try three recorded cases
@@ -68,7 +69,7 @@ If the job feeds a search index, follow the [retrieval starter](starters.md#plan
 Its first refresh has six eligible links but only four distinct vector keys.
 The [named coverage check](agent_checks.md) demonstrates why a successful
 calculation can block publication. Three keys still need vectors. Ask the
-owner to reconcile committed writes before planning a retry. The two MCP
+owner to reconcile committed writes before planning a retry. The MCP
 tools cannot execute that check or publish the index.
 
 ## Choose a skill
@@ -149,6 +150,10 @@ host. Delta means candidate minus baseline. A null peak makes the budget fail
 and leaves the delta unknown. Requests exclude admission, quota availability,
 storage and accelerators.
 
+To investigate a driver that still exists, an operator can configure a
+separate [live read-only server](live-investigation.md) for specific saved
+receipts. Keep credentials and receipt files outside the assistant's workspace.
+
 ## Connect a local host
 
 Use the host's stdio server settings. For hosts using `mcpServers`, replace
@@ -167,7 +172,7 @@ host may receive both projections.
 ```
 
 The operator starts one process per approved set. Restart it to select another
-snapshot. The server reads once at startup. It accepts no tool arguments and
+snapshot. The file-only server reads once at startup. It accepts no tool arguments and
 offers no file browser, live reads, submission, cancellation or cleanup.
 It does not contact a model provider. A connected host may send results to one.
 Review counts, categories, times and budgets before sharing. Keep retention

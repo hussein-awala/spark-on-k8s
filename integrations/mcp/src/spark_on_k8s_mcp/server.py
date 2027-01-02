@@ -1,4 +1,4 @@
-"""Serve preselected Spark artifacts locally over MCP stdio."""
+"""Serve approved Spark artifacts or live receipt-bound observations over MCP stdio."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from mcp.server.stdio import stdio_server
 
 from spark_on_k8s_mcp.plans import compare
 from spark_on_k8s_mcp.reports import REPORT
+from spark_on_k8s_mcp.tools import Tool
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -58,33 +59,38 @@ def _load(path: Path, limit: int) -> dict:
     return obj
 
 
-async def serve(results: dict[str, BaseModel]) -> None:
-    # Register only configured tools. A client cannot add arguments or trigger another file read.
-    tools = [
-        types.Tool(
-            name=name,
-            description=DESCRIPTIONS[name],
-            inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
-            outputSchema=type(result).model_json_schema(),
-            annotations=types.ToolAnnotations(
-                readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-            ),
-        )
-        for name, result in results.items()
-    ]
+def saved_tools(results: dict[str, BaseModel]) -> dict[str, Tool]:
+    def saved(name, result):
+        async def read(_args):
+            return result
 
+        return Tool(DESCRIPTIONS[name], type(result).model_json_schema(), read)
+
+    return {name: saved(name, result) for name, result in results.items()}
+
+
+async def serve(tools: dict[str, Tool]) -> None:
     async def list_tools(_context, _params):
-        return types.ListToolsResult(tools=tools)
+        return types.ListToolsResult(tools=[tool.definition(name) for name, tool in tools.items()])
 
     async def call_tool(_context, params):
-        if params.name not in results or params.arguments:
+        tool = tools.get(params.name)
+        args = params.arguments or {}
+        if tool is None or not tool.accepts(args):
             return types.CallToolResult(
                 isError=True,
                 content=[
-                    types.TextContent(type="text", text="Expected a configured tool with no arguments.")
+                    types.TextContent(type="text", text="Use a configured tool with its declared inputs.")
                 ],
             )
-        result = results[params.name]
+        try:
+            result = await tool.invoke(args)
+        except Exception:
+            # Never include arguments, validation errors or worker exceptions in protocol errors.
+            return types.CallToolResult(
+                isError=True,
+                content=[types.TextContent(type="text", text="Tool unavailable. Ask the operator to check.")],
+            )
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=result.model_dump_json())],
             structuredContent=result.model_dump(mode="json"),
@@ -95,13 +101,42 @@ async def serve(results: dict[str, BaseModel]) -> None:
         await server.run(reader, writer, server.create_initialization_options())
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid Spark MCP configuration. See --help.\n")
+
+
+async def _serve_live(args) -> None:
+    from spark_on_k8s_mcp.live import live_tools
+
+    async with live_tools(args.kubeconfig, args.context, args.namespace, args.receipt) as tools:
+        await serve(tools)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = _Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--report", type=Path, help="Saved inspection or 0.14 redacted report")
     parser.add_argument("--baseline", type=Path, help="Baseline job plan JSON with both budgets")
     parser.add_argument("--candidate", type=Path, help="Candidate job plan JSON with the same budgets")
     parser.add_argument("--preview", action="store_true", help="Print the tool results and exit")
+    live = parser.add_argument_group("live mode (separate from saved artifacts)")
+    live.add_argument("--live", action="store_true", help="Enable receipt-bound live inspection")
+    live.add_argument("--kubeconfig", type=Path, help="Trusted static kubeconfig with embedded credentials")
+    live.add_argument("--context", help="Exact kubeconfig context")
+    live.add_argument("--namespace", help="Required namespace for all approved receipts")
+    live.add_argument("--receipt", type=Path, action="append", help="Approved receipt, repeat up to 10 times")
     args = parser.parse_args()
+    live_args = (args.kubeconfig, args.context, args.namespace, args.receipt)
+    if args.live:
+        if not all(live_args) or args.report or args.baseline or args.candidate or args.preview:
+            parser.error("Live mode requires its own inputs.")
+        try:
+            asyncio.run(_serve_live(args))
+        except (OSError, RuntimeError, ValueError, TimeoutError):
+            parser.exit(2, "Cannot start live inspection. Check the installed SDK and approved inputs.\n")
+        return
+    if any(value is not None for value in live_args):
+        parser.error("Live flags require --live.")
     if bool(args.baseline) != bool(args.candidate) or not (args.report or args.baseline):
         parser.error("Provide --report and/or the pair --baseline and --candidate.")
 
@@ -119,4 +154,4 @@ def main() -> None:
     if args.preview:
         print(json.dumps({name: result.model_dump() for name, result in results.items()}, indent=2))
     else:
-        asyncio.run(serve(results))
+        asyncio.run(serve(saved_tools(results)))

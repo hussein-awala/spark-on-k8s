@@ -1,0 +1,42 @@
+"""Small registry shared by offline and live stdio tools."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from mcp import types
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from pydantic import BaseModel
+
+
+@dataclass(frozen=True)
+class Tool:
+    description: str
+    output_schema: dict
+    invoke: Callable[[dict], Awaitable[BaseModel]]
+    slots: tuple[str, ...] = ()
+
+    def definition(self, name: str) -> types.Tool:
+        schema = {"type": "object", "properties": {}, "additionalProperties": False}
+        if self.slots:
+            schema.update(
+                properties={"slot": {"type": "string", "enum": list(self.slots)}}, required=["slot"]
+            )
+        return types.Tool(
+            name=name,
+            description=self.description,
+            inputSchema=schema,
+            outputSchema=self.output_schema,
+            annotations=types.ToolAnnotations(
+                readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=bool(self.slots)
+            ),
+        )
+
+    def accepts(self, args: dict) -> bool:
+        if self.slots:
+            return set(args) == {"slot"} and args["slot"] in self.slots
+        return not args

@@ -54,8 +54,12 @@ def test_scheduler_service_account_and_migrations():
 
     worker = pods["scheduler"]["spec"]
     assert worker["serviceAccountName"] == "gw-analytics-scheduler"
+    assert worker["terminationGracePeriodSeconds"] >= 90
     assert worker["automountServiceAccountToken"]
     assert worker["initContainers"][0]["args"][0] == "check"
+    for role in ("scheduler", "serve"):
+        assert pods[role]["spec"]["initContainers"][0]["args"][-1] == "--wait-scheduler"
+    assert "--wait-scheduler" not in pods["controller"]["spec"]["initContainers"][0]["args"]
     (container,) = worker["containers"]
     assert container["args"] == ["scheduler", "--config", "/etc/gateway/config.json"]
     assert container["resources"]["requests"] == {"cpu": "100m", "memory": "512Mi"}

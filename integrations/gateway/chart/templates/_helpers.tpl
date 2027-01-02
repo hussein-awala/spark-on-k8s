@@ -9,7 +9,7 @@ name: {{ .command }}
 image: {{ required "image is required" .root.Values.image | quote }}
 imagePullPolicy: {{ .root.Values.imagePullPolicy }}
 command: [spark-on-k8s-gateway]
-args: [{{ .command }}, --config, /etc/gateway/config.json]
+args: [{{ .command }}, --config, /etc/gateway/config.json{{ if .waitScheduler }}, --wait-scheduler{{ end }}]
 env:
   - {name: HOME, value: /tmp}
   - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
@@ -66,7 +66,8 @@ spec:
   # Allow an already claimed create or delete to finish on SIGTERM.
   terminationGracePeriodSeconds: {{ $grace }}
   {{- else }}
-  terminationGracePeriodSeconds: {{ if eq .command "scheduler" }}75{{ else }}45{{ end }}
+  {{- /* Allow a scheduler to persist the driver receipt through its 90-second claim. */}}
+  terminationGracePeriodSeconds: {{ if eq .command "scheduler" }}105{{ else }}45{{ end }}
   {{- end }}
   topologySpreadConstraints:
     {{- $context := . }}
@@ -79,7 +80,8 @@ spec:
           {{- include "gateway.labels" $context | nindent 10 }}
     {{- end }}
   initContainers:
-    - {{- include "gateway.container" (dict "command" "check" "root" .root) | nindent 6 }}
+    {{- $wait := and .root.Values.scheduler.enabled (or (eq .command "scheduler") (eq .command "serve")) }}
+    - {{- include "gateway.container" (dict "command" "check" "root" .root "waitScheduler" $wait) | nindent 6 }}
   {{- end }}
   containers:
     {{- if and (eq .command "migrate") .root.Values.scheduler.enabled }}

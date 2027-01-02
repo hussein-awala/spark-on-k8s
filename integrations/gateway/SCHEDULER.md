@@ -140,6 +140,12 @@ Use namespace quotas and admission controls to enforce physical limits.
 Accounting uses planned maximum requests. Admission webhooks, orphaned
 executors, retained completed Pods and other workloads can affect actual use.
 
+When scheduling is enabled, the server and scheduler init containers run
+`check --wait-scheduler`. They retry for up to 45 seconds while the migration
+Job creates the registry and applies the matching scheduler policy. Kubernetes
+can restart the init check if the policy is still unavailable. Controllers
+can continue to retire Connect drivers independently of the batch migration.
+
 Run `scheduler-configure` for every manifest change, then roll servers and
 workers. This transaction fences old admission and marks queued jobs with
 removed revisions or grants as blocked. Already dispatched jobs can finish.
@@ -170,13 +176,17 @@ memory in MiB and driver runtime. Submit `POST /v1/jobs` with JSON.
 ```
 
 Omit `run_at` for immediate eligibility and `expires_at` for no admission
-deadline. Use timestamp strings with timezone. Expiry bounds dispatch,
-not execution. A fresh worker verifies the principal still has an active
-grant for that profile before launch. A missing grant or unreadable
-directory blocks that job. Token rotation is allowed. Dependencies are
-up to sixteen existing job IDs from the same owner and profile. Every
-parent must succeed. A failed, cancelled, blocked or unknown parent blocks
-its descendants.
+deadline. Use timestamp strings with timezone. A running job can continue
+past its dispatch deadline. Before launch, the worker verifies an active
+grant for that profile. A confirmed missing or expired grant blocks the job.
+If the identity directory cannot be read or validated, the worker returns
+the job to the queue for a fresh grant check after three seconds. Other
+eligible jobs can proceed. The original schedule and expiry still apply.
+Token rotation is allowed.
+
+Each job can depend on up to sixteen existing job IDs from the same owner
+and profile. Every parent must succeed. A failed, cancelled, blocked or
+unknown parent blocks its descendants.
 
 Store the returned `id`. Repeat the identical POST after a lost response,
 including after a service restart. A changed intent under the same request
@@ -189,8 +199,11 @@ protection and dependencies.
 - `GET /v1/jobs/{id}` returns state, times, envelope, driver UID and application ID.
 - `POST /v1/jobs/{id}/cancel` cancels queued jobs immediately. A request
   during creation remains pending. For a live driver the worker verifies
-  its UID, requests deletion and waits for absence. A completed driver
-  may still win the race. Cancellation never rolls back a write.
+  its UID and requests deletion. Completion observed before a deletion
+  request wins the race. Once the worker records Kubernetes' acknowledgement,
+  it keeps quota until it observes absence or a terminal phase. Even a late
+  Succeeded phase then counts as cancelled and blocks dependents.
+  Cancellation never rolls back a write.
 
 ## Repeat a job on a fixed interval
 
@@ -226,8 +239,10 @@ with a stable request UUID per occurrence and an appropriate expiry.
 
 With the scheduler enabled, open **Batch scheduler** in the operator
 console. **Refresh list** takes a new snapshot and returns to the first
-page. Queue slots include future starts. Jobs whose start time has arrived
-may still wait for dependencies, their owner's turn or resource limits.
+page. Queue slots include future starts and jobs still dispatching. A
+dispatch reserves both a queue slot and a run slot until its grant and
+launch checks finish. Jobs whose start time has arrived may still wait
+for dependencies, their owner's turn or resource limits.
 Run slots and resource totals include dispatching, running, cancelling and
 unresolved jobs. CPU and memory are planned maximum requests. They can
 exceed new limits after a policy change.
@@ -249,18 +264,27 @@ Workers take turns among eligible principals by least recent dispatch.
 Within a principal, priority ranges from 0 to 9, with one extra level per
 minute since eligibility by time. Only work fitting the remaining CPU,
 memory and running budgets can start. Large jobs can still wait behind
-smaller jobs. Each worker interleaves one launch and one observation when
-both are due. Scale workers for start throughput and polling latency.
+smaller jobs. Queue limits count both `queued` and `dispatching` jobs,
+reserving space for a deferred grant check. Each worker interleaves one
+launch and one observation when both are due. Scale workers for start
+throughput and polling latency.
 PostgreSQL serializes short admission decisions. No transaction spans
 a Kubernetes call.
 
 A worker commits `dispatching` before making one SDK submission. A matching
-receipt moves the job to `running`. Other workers can reclaim expired poll
-claims. A worker lost during launch leaves a 90-second dispatch claim.
-Upon expiry the job becomes `unknown`, never automatically dispatched again.
-Ambiguous creation, disappearance and UID mismatch can also become
-`unknown`. Unresolved jobs retain quota. Success means the recorded driver
-reached Succeeded. Verify data publication separately.
+receipt moves the job to `running`. If PostgreSQL becomes unavailable,
+the worker retries saving the same receipt under the original 90-second
+claim. Launch time consumes that budget. A lost commit reply is safe
+because the committed write clears the claim. A partial receipt preserves
+the known driver identity while leaving the outcome `unknown`. The chart
+allows workers 105 seconds for graceful shutdown.
+
+Other workers can reclaim expired observation claims. If a dispatch claim
+expires before its worker records the outcome, the job becomes `unknown`
+and the scheduler never resubmits it. Ambiguous creation, disappearance
+and UID mismatch can also become `unknown`. Unresolved jobs retain quota.
+Success means the recorded driver reached Succeeded before any confirmed
+cancellation. Verify data publication separately.
 
 An operator can list the 100 oldest unresolved jobs at
 `GET /v1/operator/jobs/unknown`. Stop and fence the original worker,

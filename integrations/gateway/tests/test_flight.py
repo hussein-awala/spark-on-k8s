@@ -246,3 +246,19 @@ def test_cancel_after_first_batch_closes_blocked_gateway_stream(tls):
             assert len(backend.queries) == len(backend.releases) == 1
         finally:
             backend.can_continue.set()
+
+
+def test_readiness_checks_tls_name_and_http2_without_running_sql(tls, tmp_path):
+    import ssl
+
+    from spark_on_k8s_gateway.flight_probe import check
+
+    cert = tmp_path / "ca.crt"
+    cert.write_bytes(tls[0])
+    with service(tls) as (uri, _, backend):
+        port = int(uri.rsplit(":", 1)[1])
+        check("127.0.0.1", port, "127.0.0.1", cert, leaf=True)
+        check("127.0.0.1", port, "127.0.0.1", cert)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            check("127.0.0.1", port, "wrong.invalid", cert)
+        assert not backend.queries

@@ -1,0 +1,183 @@
+{{- $flight := .Values.flight -}}
+{{- if not (kindIs "bool" $flight.enabled) -}}
+  {{- fail "flight.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $flight.enabled -}}
+{{- if or (hasKey $flight "replicas") (hasKey $flight "gateway") -}}
+  {{- fail "Flight SQL has one replica and a fixed upstream gateway" -}}
+{{- end -}}
+{{- $tls := required "flight.tlsSecret is required" $flight.tlsSecret -}}
+{{- $identities := required "flight.identitySecret is required" $flight.identitySecret -}}
+{{- if or (eq $tls $identities) (has $tls (list .Values.tlsSecret .Values.existingSecret)) (has $identities (list .Values.tlsSecret .Values.existingSecret)) -}}
+  {{- fail "Flight SQL requires separate workload and TLS Secrets distinct from gateway Secrets" -}}
+{{- end -}}
+{{- range $setting, $limit := dict "capacity" 128 "ticketSeconds" 120 "querySeconds" 3600 -}}
+  {{- $value := index $flight $setting | toString -}}
+  {{- if or (not (regexMatch "^[1-9][0-9]{0,3}$" $value)) (gt (int $value) $limit) -}}
+    {{- fail (printf "flight.%s must be between 1 and %d" $setting $limit) -}}
+  {{- end -}}
+{{- end -}}
+{{- $name := printf "gw-%s-flight" .Release.Name -}}
+{{- $gateway := printf "gw-%s.%s.svc" .Release.Name .Release.Namespace -}}
+{{- $labels := include "gateway.labels" (dict "command" "flight" "root" .) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  # No mixed endpoints during an upgrade. Outstanding tickets cannot migrate.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print .Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: gw-{{ .Release.Name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ . | toJson }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: flight
+          image: {{ required "image is required" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: [python, -m, spark_on_k8s_gateway.flight]
+          args:
+            - --config
+            - /etc/gateway/config.json
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "31337"
+            - --gateway
+            - {{ printf "%s:15002" $gateway | quote }}
+            - --gateway-ca
+            - /etc/flight/upstream/ca.crt
+            - --capacity
+            - {{ $flight.capacity | quote }}
+            - --ticket-seconds
+            - {{ $flight.ticketSeconds | quote }}
+            - --query-seconds
+            - {{ $flight.querySeconds | quote }}
+          ports:
+            - {name: flight-grpcs, containerPort: 31337}
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -m
+                - spark_on_k8s_gateway.flight_probe
+                - {{ printf "%s.%s.svc" $name .Release.Namespace | quote }}
+                - {{ $gateway | quote }}
+            timeoutSeconds: 6
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket: {port: flight-grpcs}
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources: {{ $flight.resources | toJson }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/gateway/config.json, subPath: config.json, readOnly: true}
+            - {name: identities, mountPath: /etc/gateway/secrets, readOnly: true}
+            - {name: tls, mountPath: /etc/gateway/tls, readOnly: true}
+            - {name: upstream, mountPath: /etc/flight/upstream, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: gw-{{ .Release.Name }}
+        - name: identities
+          secret:
+            secretName: {{ $identities | quote }}
+            defaultMode: 0440
+            items:
+              - {key: identities.json, path: identities.json}
+        - name: tls
+          secret:
+            secretName: {{ $tls | quote }}
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+        - name: upstream
+          configMap:
+            name: {{ required "flight.gatewayCAConfigMap is required" $flight.gatewayCAConfigMap | quote }}
+            items:
+              - {key: ca.crt, path: ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $labels | nindent 4 }}
+  ports:
+    - {name: flight-grpcs, port: 31337, targetPort: flight-grpcs}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "flight.clientNamespace is required" $flight.clientNamespace | quote }}
+          podSelector:
+            matchLabels:
+              spark-on-k8s.io/flight-client: {{ .Release.Name | quote }}
+      ports:
+        - {protocol: TCP, port: 31337}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "gateway.labels" (dict "command" "serve" "root" .) | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 15002}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+{{- end }}

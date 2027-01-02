@@ -36,6 +36,60 @@ optional `x-spark-reservation` header forwarded alongside it. Operators cannot
 run SQL. There is no password handshake or token exchange. Protect the
 identity file and keep request headers out of ingress logs.
 
+## Enable the optional Helm listener
+
+Follow the [gateway chart guide](chart/README.md) to prepare the namespaces,
+image, PostgreSQL, credentials and upstream TLS first. The listener is off by
+default. For the `analytics` release in `spark-gateway`, issue a separate
+listener certificate covering `gw-analytics-flight.spark-gateway.svc`. The
+upstream certificate must cover `gw-analytics.spark-gateway.svc`. Make a
+workload-only copy of the approved identity records in `flight-ids.json`.
+Exclude operators and all database credentials. Keep key material outside
+the checkout.
+
+```sh
+kubectl -n spark-gateway create secret generic flight-ids \
+  --from-file=identities.json=flight-ids.json
+kubectl -n spark-gateway create secret tls flight-tls \
+  --cert=flight.crt --key=flight.key
+kubectl -n spark-gateway create configmap gateway-ca \
+  --from-file=ca.crt=gateway-ca.pem
+```
+
+Add the following options to the gateway installation, preserving any
+custom values with the same reviewed values files.
+
+```sh
+helm upgrade --install analytics integrations/gateway/chart -n spark-gateway \
+  --set-string image="${GATEWAY_IMAGE:?}" --set flight.enabled=true \
+  --set-string flight.identitySecret=flight-ids,flight.tlsSecret=flight-tls \
+  --set-string flight.gatewayCAConfigMap=gateway-ca,flight.clientNamespace=dbt \
+  --wait --wait-for-jobs --timeout 10m
+```
+
+Label approved client Pods in the `dbt` namespace with
+`spark-on-k8s.io/flight-client: analytics` and connect to
+`grpc+tls://gw-analytics-flight.spark-gateway.svc:31337` with the listener's
+CA. Limit who can create or label those Pods. The NetworkPolicy requires
+an enforcing network plugin. It allows listener ingress from these Pods and
+egress to this release's gateway servers on TCP 15002 and to `k8s-app=kube-dns`
+Pods in `kube-system` on TCP/UDP 53. If the cluster uses a different resolver
+such as NodeLocal DNS, add a narrowly scoped DNS allow rule. Review additive
+policies and allow the listener at the gateway if ingress there is isolated.
+The listener mounts neither a Kubernetes token nor the gateway database Secret.
+
+Readiness verifies certificate names, trust and HTTP/2 on the local TLS
+listener and the upstream Service. Test SQL separately with a workload token.
+TCP liveness stays independent of upstream outages. One Deployment replica
+and a Recreate strategy keep the ClusterIP pinned to one ticket store.
+Do not autoscale the listener. Tune `flight.capacity`, `flight.resources`,
+`flight.ticketSeconds` and `flight.querySeconds` for the expected load.
+For maintenance, stop new client submissions and consume all outstanding
+results before restarting or upgrading. Expect listener downtime and loss
+of unfinished tickets on replacement. Identity files reload on calls.
+After rotating the listener's key pair or upstream trust roots, restart
+the Deployment to load the new files.
+
 ## Query with the Apache ADBC Flight SQL driver
 
 This example uses `adbc-driver-flightsql==1.13.0` and PyArrow 27. Use an

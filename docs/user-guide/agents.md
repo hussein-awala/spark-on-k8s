@@ -43,6 +43,7 @@ that the report may be shared with the chosen assistant.
 
 - [Capture and compare run evidence](evidence.md) — Save private evidence and compare two attempts after the drivers have gone away.
 - [Analyze stage attempts](stage-analysis.md) — Read selected stage metrics from a trusted Spark History Server.
+- [Review Spark resource changes](tuning.md) — Compare plans with incident evidence and explicit cost assumptions.
 
 ### Preserve evidence on a CI failure
 
@@ -126,6 +127,7 @@ one or more complete file selections. Any invalid selection stops startup.
 | --- | --- | --- |
 | `--report incident.json` | `inspect_spark_run()` | One `run_inspect` v1 result, including an inspection error, or a 0.14 [redacted summary](diagnostics.md#export-a-summary-from-the-cli-or-python). Up to 64 KiB and 256 incident finding groups. |
 | `--baseline base.json --candidate proposed.json` | `compare_spark_plans()` | Two v1 JSON previews with the same positive CPU and memory ceilings. Up to 1 MiB per plan. |
+| Add `--analyze-resources` to a plan pair | `analyze_spark_resources()` | [Compare requests](tuning.md) with an optional successful `--report` and optional `--costs` file up to 64 KiB. Requires a matching SDK. |
 | `--before-bundle a.json --after-bundle b.json` | `compare_spark_runs()` | Two [private captures](evidence.md). Requires a matching SDK. |
 
 Use regular, UTF-8 JSON files in a private directory under operator control.

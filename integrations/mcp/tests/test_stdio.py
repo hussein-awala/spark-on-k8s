@@ -213,3 +213,35 @@ class TestStdio(TestCase):
         ]:
             self.other.write_text(invalid)
             self.refused("--baseline", self.file, "--candidate", self.other, "--report", EXAMPLES / "A.json")
+
+    def test_operator_selected_resource_review(self):
+        from importlib.util import find_spec
+
+        tool = "analyze_spark_resources"
+        report = EXAMPLES / "A.json"
+        costs = self.file.with_name("private-prices.json")
+        costs.write_text(json.dumps({"baseline_observed_usd": 3.25, "candidate_observed_usd": 4.5}))
+        pair = ["--baseline", self.file, "--candidate", self.other]
+        self.file.write_text(json.dumps(plan()))
+        self.other.write_text(json.dumps(plan("--profile", "more-overhead", status=1)))
+        self.refused(*pair, "--costs", costs)
+        self.refused("--report", report, "--analyze-resources")
+        args = [*pair, "--report", report, "--analyze-resources", "--costs", costs]
+        if find_spec("spark_on_k8s.tuning") is None:
+            self.refused(*args)
+            return
+
+        async def exercise():
+            async with client(*args) as connection:
+                await self.tools(connection, [INSPECT, COMPARE, tool])
+                costs.unlink()
+                answer = await connection.call_tool(tool, {})
+                self.assertFalse(answer.is_error)
+                analysis = answer.structured_content
+                self.assertIn("driver_memory_not_increased", analysis["checks"])
+                self.assertFalse(analysis["candidate"]["budget"]["passed"])
+                self.assertEqual(analysis["cost"]["observed"]["delta_usd"], 1.25)
+                self.assertIsNone(analysis["cost"]["peak_scenario"])
+                self.assertNotIn("private-", str(answer))
+
+        asyncio.run(exercise())

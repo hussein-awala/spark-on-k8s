@@ -122,6 +122,7 @@ nav:
           - Live Spark investigation: user-guide/live-investigation.md
           - Capture and compare run evidence: user-guide/evidence.md
           - Analyze stage attempts: user-guide/stage-analysis.md
+          - Review Spark resource changes: user-guide/tuning.md
           - Ecosystem recipes: user-guide/recipes.md
           - Spark Connect: user-guide/spark_connect.md
           - Connect server setup: user-guide/spark_connect_server.md

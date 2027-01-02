@@ -11,7 +11,12 @@ profile format may change. See the
 recovery and support limits. This distribution is not published by the main
 package release workflow.
 
-## ADBC in the development version
+## Unpublished 0.2.0rc1 candidate
+
+The candidate adds [gateway reservations](https://hussein.awala.fr/spark-on-k8s/develop/user-guide/dbt_gateway/)
+for Connect and ADBC and statement deadlines for managed connections.
+Keep the published SDK 0.14.x in this environment. Record the source revision
+and adapter wheel SHA-256 for each test.
 
 To use `method: adbc`, install the adapter from this checkout with the
 `adbc` extra and install the native Foundry Spark 0.5.0 driver in the same

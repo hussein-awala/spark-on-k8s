@@ -54,6 +54,7 @@ The adapter and SDK ship separately. Choose a compatible pair.
 
 | dbt-spark-on-k8s | Required spark-on-k8s SDK with the Connect extra |
 | --- | --- |
+| 0.2.0rc1 (unpublished candidate, source build) | `>=0.14.0,<0.15` |
 | 0.1.2 | `>=0.14.0,<0.15` |
 | 0.1.0 and 0.1.1 | `>=0.13.0,<0.14` |
 
@@ -74,6 +75,12 @@ For reproducible development/testing, use the separate lockfile instead:
 UV_PROJECT_ENVIRONMENT="$PWD/.venv-dbt" uv sync \
   --project integrations/dbt --locked --python 3.12 --group test
 ```
+
+Only the candidate includes [gateway reservations](dbt_gateway.md) and ADBC.
+Keep a separate environment for the published 0.1.2 wheel. To roll back, first
+stop new work, resolve any uncertain writes and close outstanding reservations
+with their original client. Switch back to the previous managed Thrift or
+Connect profile and its environment. A gateway profile requires the newer client.
 
 The integration declares PyHive and patched Thrift directly instead of selecting
 `dbt-spark[pyhive]`, whose current extra caps Thrift below the patched releases.

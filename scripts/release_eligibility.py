@@ -19,6 +19,15 @@ REQUIRED_WORKFLOWS = (
     "spark-connect.yml",
     "airflow-kubernetes.yml",
 )
+# A green workflow with an accidentally reduced matrix cannot qualify the adapter.
+REQUIRED_JOBS = {
+    "dbt-kubernetes.yml": {
+        "dbt thrift / Spark 4.3 on Kubernetes",
+        "dbt connect / Spark 4.3 on Kubernetes",
+        "dbt adbc / Spark 4.3 on Kubernetes",
+    },
+    "gateway.yml": {"Installed gateway / Python 3.12 / PostgreSQL 17"},
+}
 VERSION_PATTERN = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(a|b|rc)(0|[1-9]\d*))?")
 
 
@@ -115,6 +124,9 @@ def inspect_workflow(api, workflow: str, commit: str) -> dict:
     invalid = [job["name"] for job in jobs if job.get("conclusion") != "success"]
     if invalid:
         raise ValueError(f"{workflow}: required execution is not successful for {', '.join(invalid)}")
+    missing = REQUIRED_JOBS.get(workflow, set()).difference(job["name"] for job in jobs)
+    if missing:
+        raise ValueError(f"{workflow}: missing required jobs: {', '.join(sorted(missing))}")
     return {**evidence, "state": "passed", "jobs": [job["name"] for job in jobs]}
 
 

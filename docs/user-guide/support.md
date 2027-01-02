@@ -15,6 +15,7 @@ installed release for its available features and tested versions.
 | Job files and plans | Documented schema/version and merge behavior in [job files](jobs.md) | A GitOps reconciler, scheduler or proof of cluster admission |
 | Experimental [agent tools](agents.md) | Skills and a separately installed MCP stdio server for approved artifacts or [live inspection](live-investigation.md) of selected receipts | A hosted service, an authorization policy, automatic changes or model correctness |
 | Experimental dbt | Separate managed-command adapter for pinned dbt Core/dbt-spark and Spark 4.3 SQL workloads | Stable adapter API, Python models, dbt Fusion/Cloud/v2, automatic cluster/catalog deployment or hard-kill cleanup |
+| Experimental [Spark gateway](dbt_gateway.md) | Separately deployed Connect service and HTTPS reservation API for trusted clients, paired with the tested dbt candidate | Untrusted tenant isolation, transparent driver failover, guaranteed session recovery or exactly-once writes |
 | Airflow | Documented operators, connection behavior, provider discovery and supported task UI integration | A replacement scheduler, identity system or indefinite support for every Airflow generation |
 | API and UI | Documented routes/configuration, shared console behavior and the versioned [audit event](operations.md#audit-events-and-metrics) schema | User/tenant isolation from a shared operator token, see [remote submission](remote-submission.md); a durable or tamper-evident audit store |
 | History | Bounded metadata, readiness and recorder metrics as documented in [run history](run-history.md) | Durable Spark logs, audit certification, HA database or submission transaction authority |
@@ -39,6 +40,14 @@ combination has been exercised. Optional integrations must identify their mainta
 workflow, test cost and review owner; accepting one does not promise every feature
 on every interface. Airflow 2.11 remains a legacy compatibility path; new deployments
 should follow the Airflow 3 guidance. Do not remove the legacy path silently.
+
+The [dbt matrix](dbt.md#install) distinguishes released adapters from source
+builds. The gateway and MCP wheels have their own lockfiles and development
+versions. The gateway tests use SDK 0.14.0 with Spark 4.3.0. MCP can inspect
+saved reports without the SDK. [Live reads](live-investigation.md) require
+the matching checkout SDK with `inspect_run`. A successful offline smoke test
+alone cannot qualify live reads. Record the [tested combination](../releases.md#integration-wheel-qualification)
+for each deployment.
 
 For a change to a documented contract, state the previous behavior, replacement,
 affected releases and migration steps in the PR and release notes. Normally retain

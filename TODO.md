@@ -5,7 +5,9 @@ substantial work, name the user outcome, excluded scope, checks and review owner
 Use [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [support boundaries](docs/user-guide/support.md). Closed feature names are not
 backlog items: the shared console, remote submission, diagnostics, job files,
-SQL/Connect clients and real Spark runtime checks already exist.
+SQL/Connect clients, the [experimental gateway](integrations/gateway/README.md),
+[managed dbt](docs/user-guide/dbt.md), [MCP tools](docs/user-guide/agents.md)
+and real Spark runtime checks already exist.
 
 | Candidate | Small first slice | Acceptance evidence |
 | --- | --- | --- |

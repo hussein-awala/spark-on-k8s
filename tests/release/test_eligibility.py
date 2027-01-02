@@ -103,11 +103,32 @@ def test_pending_waits_then_passes_all_four_workflows(release_modules, monkeypat
 
 def test_separate_distribution_requires_only_its_workflows(release_modules):
     module = release_modules["eligibility"]
-    client = api([run()])
+    client = api(
+        [run()],
+        [
+            {"name": name, "conclusion": "success"}
+            for names in module.REQUIRED_JOBS.values()
+            for name in names
+        ],
+    )
     deadline = module.time.monotonic() + 10
-    results = module.wait_for_checks(client, COMMIT, deadline, 2, ("dbt-kubernetes.yml",))
-    assert [result["workflow"] for result in results] == ["dbt-kubernetes.yml"]
-    client.runs.assert_called_once_with("dbt-kubernetes.yml", COMMIT)
+    expected = ("dbt-kubernetes.yml", "gateway.yml")
+    results = module.wait_for_checks(client, COMMIT, deadline, 2, expected)
+    assert [result["workflow"] for result in results] == list(expected)
+    assert [item.args for item in client.runs.call_args_list] == [(name, COMMIT) for name in expected]
+
+
+@pytest.mark.parametrize("workflow", ["dbt-kubernetes.yml", "gateway.yml"])
+def test_green_workflow_missing_named_runtime_does_not_qualify_adapter(release_modules, workflow):
+    module = release_modules["eligibility"]
+    for missing in module.REQUIRED_JOBS[workflow]:
+        jobs = [
+            {"name": name, "conclusion": "success"}
+            for name in module.REQUIRED_JOBS[workflow] | {"unrelated"}
+            if name != missing
+        ]
+        with pytest.raises(ValueError, match="missing required jobs"):
+            module.inspect_workflow(api([run()], jobs), workflow, COMMIT)
 
 
 def test_missing_checks_have_finite_deadline(release_modules, monkeypatch):

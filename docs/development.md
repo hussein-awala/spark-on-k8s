@@ -43,6 +43,7 @@ explains how contributors become reviewers and area maintainers.
 | Connect | `tests/test_connect.py` plus real Connect workflow for client/protocol changes |
 | Jupyter example or helper | Exact notebook kernel/Kubernetes runner in the Connect workflow, helper failure-path checks, strict docs and download parity |
 | Experimental dbt adapter | Separate locked profile, installed plugin/core wheels, lifecycle/cursor tests and all three Kubernetes transport jobs |
+| Experimental gateway | `gateway.yml` checks installed wheels, PostgreSQL, rendered Helm chart and the Spark 4.3 kind fixture. Include both gateway and dbt workflow runs in [adapter qualification](releases.md#integration-wheel-qualification). |
 | Starter/example runtime | Its output assertions in the advertised runtime; extend the corresponding workflow when support claims change |
 
 Do not run every expensive matrix locally for a small change. Do not omit a

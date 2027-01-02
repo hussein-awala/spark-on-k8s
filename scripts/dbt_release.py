@@ -13,6 +13,7 @@ PROJECT = ROOT / "integrations" / "dbt"
 VERSION_FILES = (
     (Path("src/dbt/adapters/spark_on_k8s/__version__.py"), re.compile(r'^version = "([^"]+)"$', re.M)),
     (Path("src/spark_on_k8s_dbt/__init__.py"), re.compile(r'^__version__ = "([^"]+)"$', re.M)),
+    (Path("src/dbt/include/spark_on_k8s/dbt_project.yml"), re.compile(r"^version: (\S+)$", re.M)),
 )
 # Adapter versions are bare tags like the package release, for example 0.1.0 or 0.2.0rc1.
 validate_version = runpy.run_path(str(Path(__file__).with_name("release_eligibility.py")))["validate_version"]
@@ -30,9 +31,11 @@ def check_project(version: str, project: Path = PROJECT) -> list[str]:
     for path, pattern in VERSION_FILES:
         match = pattern.search((project / path).read_text(encoding="utf-8"))
         declared[path.as_posix()] = match[1] if match else None
-    errors.extend(
-        f"{name} declares {value}, not {version}" for name, value in declared.items() if value != version
-    )
+    for name, value in declared.items():
+        # dbt's project schema uses SemVer, while the wheel uses PEP 440.
+        expected = re.sub(r"(a|b|rc)(\d+)$", r"-\1\2", version) if name.endswith(".yml") else version
+        if value != expected:
+            errors.append(f"{name} declares {value}, not {expected}")
     sdk = [
         match[1] for item in metadata["project"]["dependencies"] if (match := SDK_REQUIREMENT.fullmatch(item))
     ]

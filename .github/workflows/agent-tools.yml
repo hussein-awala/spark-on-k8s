@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "integrations/mcp/**"
+      - "scripts/check_integration_wheel.py"
       - "skills/**"
       - "spark_on_k8s/**/*.py"
       - "pyproject.toml"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "integrations/mcp/**"
+      - "scripts/check_integration_wheel.py"
       - "skills/**"
       - "spark_on_k8s/**/*.py"
       - "pyproject.toml"
@@ -79,13 +81,22 @@ jobs:
           .venv-mcp/bin/spark-on-k8s-mcp --preview --report integrations/mcp/examples/A.json
       - name: Test released CLI and redacted summary with the MCP client
         run: |
-          uv sync --project integrations/mcp --locked --no-editable --group test
+          uv build --project integrations/mcp --wheel --out-dir "$RUNNER_TEMP/mcp"
+          uv sync --project integrations/mcp --locked --no-install-project --group test
+          uv pip install --python .venv-mcp/bin/python --no-deps --reinstall "$RUNNER_TEMP"/mcp/*.whl
           uv pip check --python .venv-mcp/bin/python
+          .venv-mcp/bin/python -I scripts/check_integration_wheel.py mcp --wheel "$RUNNER_TEMP"/mcp/*.whl
           .venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
           .venv-mcp/bin/python -I .github/actions/review-spark-job/test_review.py
-      - name: Replay against the checkout wheel including any new inspection API
+      - name: Replay against the checkout wheel in a separate environment with live inspection
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv-candidate
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/wheels"
-          uv pip install --python .venv-mcp/bin/python --reinstall --no-deps "$RUNNER_TEMP"/wheels/*.whl
-          uv pip check --python .venv-mcp/bin/python
-          .venv-mcp/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests
+          uv sync --project integrations/mcp --python "${{ matrix.python }}" --locked --group test \
+            --no-install-project --no-install-package spark-on-k8s
+          uv pip install --python .venv-candidate/bin/python --no-deps "$RUNNER_TEMP"/mcp/*.whl "$RUNNER_TEMP"/wheels/*.whl
+          uv pip check --python .venv-candidate/bin/python
+          .venv-candidate/bin/python -I scripts/check_integration_wheel.py mcp \
+            --wheel "$RUNNER_TEMP"/mcp/*.whl --sdk-wheel "$RUNNER_TEMP"/wheels/*.whl
+          .venv-candidate/bin/python -I tests/run_installed_tests.py -q integrations/mcp/tests

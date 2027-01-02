@@ -15,6 +15,7 @@ on:
       - ".github/actions/install-kind/**"
       - "frontend/**"
       - "tests/run_installed_tests.py"
+      - "scripts/check_integration_wheel.py"
       - ".github/workflows/gateway.yml"
   push:
     branches: [main]
@@ -30,6 +31,7 @@ on:
       - ".github/actions/install-kind/**"
       - "frontend/**"
       - "tests/run_installed_tests.py"
+      - "scripts/check_integration_wheel.py"
       - ".github/workflows/gateway.yml"
 
 permissions:
@@ -90,6 +92,7 @@ jobs:
           uv build --project integrations/gateway --wheel --out-dir "$RUNNER_TEMP/gateway-wheels"
           uv pip install --python .venv-gateway/bin/python --no-deps --reinstall "$RUNNER_TEMP"/gateway-wheels/*.whl
           uv pip check --python .venv-gateway/bin/python
+          .venv-gateway/bin/python -I scripts/check_integration_wheel.py gateway --wheel "$RUNNER_TEMP"/gateway-wheels/*.whl
           .venv-gateway/bin/python -I - <<'PY'
           import sysconfig
           from pathlib import Path
@@ -132,6 +135,7 @@ jobs:
           uv build --project integrations/dbt --wheel --out-dir "$RUNNER_TEMP/dbt-wheels"
           uv pip install --python .venv-dbt/bin/python --no-deps "$RUNNER_TEMP"/dbt-wheels/*.whl
           uv pip check --python .venv-dbt/bin/python
+          .venv-dbt/bin/python -I scripts/check_integration_wheel.py dbt --wheel "$RUNNER_TEMP"/dbt-wheels/*.whl
           VIRTUAL_ENV="$UV_PROJECT_ENVIRONMENT" bash scripts/install-spark-adbc.sh
       - uses: ./.github/actions/install-kind
       - name: Verify cold creation, session isolation, dbt reuse, drain and deletion on kind
@@ -143,6 +147,7 @@ jobs:
           export KUBECONFIG="$RUNNER_TEMP/gateway-kubeconfig"
           kind create cluster --name gateway-ci --image "$KIND_NODE" --kubeconfig "$KUBECONFIG" --wait 120s
           docker pull --platform linux/amd64 "$SPARK_IMAGE"
+          printf 'Spark image: %s\n' "$SPARK_IMAGE"
           docker tag "$SPARK_IMAGE" spark-gateway-test:4.3.0
           docker build --platform linux/amd64 -t gateway-hadoop-test:3.5.0 \
             -f tests/integration/dbt/Hadoop.Dockerfile tests/integration/dbt

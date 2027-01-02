@@ -2,8 +2,9 @@
 
 This suite tests the experimental `spark_on_k8s` dbt adapter through its installed
 `spark-on-k8s-dbt` entrypoint. It provisions fresh Spark compute for every wrapper
-invocation, shared by the dbt commands of that invocation, and tests both
-`method: thrift` and `method: connect` on Spark 4.3.0.
+invocation, shared by the dbt commands of that invocation, and tests
+`method: thrift`, `method: connect` and `method: adbc` on Spark 4.3.0.
+ADBC uses the Spark Connect server with the native Foundry Spark driver.
 
 The fixture creates a unique namespace, driver service account/RBAC, HDFS, and an
 external Hive metastore. The metastore runs the Hive 2.3.10 jars bundled with the
@@ -12,9 +13,15 @@ catalog and HDFS data survive deletion of every Spark driver, but are intentiona
 discarded with the fixture. This is an unauthenticated, single-process test fixture,
 not a production storage or metastore deployment.
 
-Install the built noneditable core and `dbt-spark-on-k8s` wheels with their locked
-test dependencies in an isolated Python 3.12 environment. Prepare a disposable kind
-cluster using the repository's pinned kind/node versions. Load these images:
+Install the adapter wheel with the released SDK and locked test dependencies
+in Python 3.12 following the [development guide](../../../docs/development.md#experimental-dbt-integration).
+For ADBC, add `--extra adbc` to the sync, activate `.venv-dbt` and run
+[`dbc install 'spark=0.5.0'`](https://docs.columnar.tech/dbc/guides/installing/).
+Keep the environment active so the driver manager finds the native driver.
+CI uses [the pinned installer](../../../scripts/install-spark-adbc.sh) on Linux AMD64.
+
+Prepare a disposable kind cluster using the repository's pinned kind/node
+versions. Load these images:
 
 - Spark: `apache/spark:4.3.0-scala2.13-java21-python3-ubuntu@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63`.
 - HDFS: build this directory's `Hadoop.Dockerfile`. It copies the pinned official
@@ -25,12 +32,14 @@ cluster using the repository's pinned kind/node versions. Load these images:
 Give the loaded images local aliases and run:
 
 ```sh
-.venv/bin/python -I tests/integration/dbt/run_kubernetes.py \
+.venv-dbt/bin/python -I tests/integration/dbt/run_kubernetes.py \
   --kubeconfig /path/to/disposable-kubeconfig --context kind-dbt-ci \
   --image spark-dbt-test:4.3.0 --hadoop-image spark-dbt-hadoop:3.5.0 \
   --method both --artifacts /tmp/managed-dbt-results
 ```
 
+The default `--method both` runs Thrift and Connect without the optional driver.
+Use `--method adbc` for ADBC alone or `--method all` for all three.
 Use a new artifact directory. The runner requires an explicit kind context and
 never modifies the default kubeconfig, Docker context, or user Python environment.
 The caller needs namespace/RBAC creation rights; the Spark service account only

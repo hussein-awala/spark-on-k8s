@@ -9,6 +9,9 @@ from urllib.parse import urlsplit
 from spark_on_k8s.client import ExecutorInstances, PodResources
 from spark_on_k8s.connect_server import ConnectServerConfig
 
+CONNECT_METHODS = frozenset({"connect", "adbc"})
+SUPPORTED_METHODS = CONNECT_METHODS | {"thrift"}
+
 
 @dataclass(frozen=True)
 class ComputeConfig:
@@ -22,8 +25,8 @@ class ComputeConfig:
 
     @classmethod
     def parse(cls, method: str, values: dict) -> ComputeConfig:
-        if method not in {"connect", "thrift"}:
-            raise ValueError("Experimental dbt method must be connect or thrift")
+        if method not in SUPPORTED_METHODS:
+            raise ValueError("Experimental dbt method must be connect, adbc or thrift")
         if not isinstance(values, dict):
             raise ValueError("compute must be a mapping")
         values = deepcopy(values)

@@ -27,6 +27,7 @@ fixture_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture_module)
 Fixture, save = fixture_module.Fixture, fixture_module.save
 REQUEST = (5, 20)
+TRANSPORTS = {"thrift": "Thrift", "connect": "Spark Connect", "adbc": "ADBC over Spark Connect"}
 
 
 def installed_package():
@@ -78,7 +79,7 @@ def assert_tunnels_absent(namespace):
 
 def write_profile(args, fixture, method, directory):
     directory.mkdir(parents=True)
-    jar = "spark-connect" if method == "connect" else "spark-hive-thriftserver"
+    jar = "spark-hive-thriftserver" if method == "thrift" else "spark-connect"
     compute = {
         "image": args.image,
         "server_jar": f"local:///opt/spark/jars/{jar}_2.13-4.3.0.jar",
@@ -308,7 +309,9 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         cleanup = self.fixture.assert_compute_absent()
         cleanup["task_tunnels_remaining"] = assert_tunnels_absent(self.fixture.namespace)
         save(directory / "independent-cleanup.json", cleanup)
-        transport = "Spark Connect" if self.method == "connect" else "Thrift"
+        if receipt["method"] != self.method:
+            raise AssertionError("Receipt does not identify the selected transport")
+        transport = TRANSPORTS[self.method]
         content = logfile.read_text()
         if content.count("Running with dbt") != starts:
             raise AssertionError(f"{label}: expected {starts} of {len(commands)} dbt commands to start")
@@ -416,6 +419,10 @@ print(json.dumps({'queries': matches, 'jobs': jobs, 'executors': get('/executors
         if result.returncode != 0 or report["status"] != "pass" or unexpected or report["error"]:
             problem = unexpected or report["error"]
             raise AssertionError(f"Profile check exited {result.returncode}: {problem}; inspect {directory}")
+        if report["method"] != self.method or not any(
+            check["id"] == "client_libraries" for check in report["checks"]
+        ):
+            raise AssertionError("Profile check did not verify the selected transport's client libraries")
         after = self.fixture.assert_compute_absent()
         if after["fixture_pods"] != before["fixture_pods"]:
             raise AssertionError("The read-only profile check changed fixture identity")
@@ -533,7 +540,7 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--hadoop-image", required=True)
     parser.add_argument("--artifacts", required=True, type=Path)
-    parser.add_argument("--method", choices=["both", "thrift", "connect"], default="both")
+    parser.add_argument("--method", choices=["both", "all", *TRANSPORTS], default="both")
     parser.add_argument("--command-timeout", type=int, default=600)
     args = parser.parse_args()
     if args.command_timeout <= 0:
@@ -555,7 +562,8 @@ def main():
         fixture = Fixture(connection, args)
         try:
             fixture.create()
-            for method in ["thrift", "connect"] if args.method == "both" else [args.method]:
+            methods = {"both": ("thrift", "connect"), "all": tuple(TRANSPORTS)}
+            for method in methods.get(args.method, (args.method,)):
                 Scenario(args, fixture, executable, method).run()
         except BaseException as error:
             failure = error

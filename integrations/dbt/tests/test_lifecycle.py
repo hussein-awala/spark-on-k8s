@@ -73,7 +73,7 @@ def test_thrift_compute_rejects_unmapped_pod_settings_before_cluster_access(tmp_
         ComputeConfig.parse("thrift", {**compute(tmp_path), name: POD_SETTINGS[name]})
 
 
-@pytest.mark.parametrize("method", ["connect", "thrift"])
+@pytest.mark.parametrize("method", ["connect", "adbc", "thrift"])
 def test_max_runtime_is_an_optional_server_lifetime(tmp_path, method):
     values = compute(tmp_path)
     assert ComputeConfig.parse(method, values).server.max_runtime is None
@@ -146,7 +146,22 @@ def test_cancelled_worker_cannot_reuse_a_ready_endpoint(tmp_path):
         owner.ensure_endpoint("connect", {})
 
 
-@pytest.mark.parametrize("method", ["connect", "thrift"])
+def test_adbc_missing_driver_fails_before_accessing_cluster(tmp_path, monkeypatch):
+    import sys
+
+    from dbt_common.exceptions import DbtRuntimeError
+
+    monkeypatch.setitem(sys.modules, "adbc_driver_manager", None)
+    owner = InvocationOwner(tmp_path / "receipt")
+    owner._manager = Mock(side_effect=AssertionError("Unexpected cluster access"))
+    with pytest.raises(DbtRuntimeError, match="dbc install"):
+        owner.ensure_endpoint("adbc", compute(tmp_path))
+    owner._manager.assert_not_called()
+    owner.close()
+    assert json.loads(owner.receipt.read_text())["stage"] == "not_started"
+
+
+@pytest.mark.parametrize("method", ["connect", "adbc", "thrift"])
 @pytest.mark.parametrize("expired", [False, True], ids=["cancelled", "timeout"])
 def test_interrupt_during_preflight_prevents_server_creation(tmp_path, monkeypatch, method, expired):
     from contextlib import nullcontext
@@ -160,6 +175,8 @@ def test_interrupt_during_preflight_prevents_server_creation(tmp_path, monkeypat
     api.read_namespace.return_value.metadata.uid = "namespace-uid"
     clock = Mock(return_value=100)
     monkeypatch.setattr(lifecycle, "time", SimpleNamespace(monotonic=clock))
+    if method == "adbc":
+        monkeypatch.setattr("dbt.adapters.spark_on_k8s.adbc_cursor.check_adbc_driver", Mock())
 
     def interrupt(*args, **kwargs):
         if expired:
@@ -504,8 +521,8 @@ cursor.fetchall.side_effect = [[({value},)], [("spark.app.id", "{app_id}")]]
     assert attempts == [1, 1, 0]
 
 
-@pytest.fixture
-def connect_cleanup(tmp_path, monkeypatch):
+@pytest.fixture(params=["connect", "adbc"])
+def connect_cleanup(tmp_path, monkeypatch, request):
     from spark_on_k8s.connect_server import ConnectServerHandle
     from spark_on_k8s.utils.run import RunHandle
     from spark_on_k8s_dbt import lifecycle
@@ -519,7 +536,7 @@ def connect_cleanup(tmp_path, monkeypatch):
     )
     owner = InvocationOwner(tmp_path / "receipt")
     owner.state.update(
-        method="connect", namespace="test", server=handle.to_dict(), cleanup_timeout=9, poll_interval=2
+        method=request.param, namespace="test", server=handle.to_dict(), cleanup_timeout=9, poll_interval=2
     )
     owner.sdk = Mock()
     owner._namespace = Mock(return_value=True)

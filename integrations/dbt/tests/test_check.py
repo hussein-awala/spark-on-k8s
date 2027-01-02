@@ -337,7 +337,12 @@ def test_local_client_without_kubectl_fails(tmp_path, cluster, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "method, module", [("connect", "pyspark.sql.connect.session"), ("thrift", "pyhive.hive")]
+    "method, module",
+    [
+        ("adbc", "adbc_driver_manager.dbapi"),
+        ("connect", "pyspark.sql.connect.session"),
+        ("thrift", "pyhive.hive"),
+    ],
 )
 def test_missing_transport_client_fails(tmp_path, cluster, monkeypatch, method, module):
     import importlib
@@ -355,6 +360,28 @@ def test_missing_transport_client_fails(tmp_path, cluster, monkeypatch, method, 
     assert result.exit_code == 1
     libraries = document["checks"][2]
     assert libraries["status"] == "fail" and module in libraries["message"]
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_adbc_check_loads_native_driver_without_connecting(tmp_path, cluster, monkeypatch, available):
+    import sys
+
+    # The base test environment does not require the optional ADBC extra.
+    monkeypatch.setitem(sys.modules, "adbc_driver_manager.dbapi", Mock())
+    driver = Mock(side_effect=None if available else RuntimeError("private driver path"))
+    monkeypatch.setattr("dbt.adapters.spark_on_k8s.adbc_cursor.check_adbc_driver", driver)
+    output = {"type": "spark_on_k8s", "method": "adbc", "schema": "analytics"}
+    result, document = check_json(write_project(tmp_path, output=output))
+    driver.assert_called_once_with()
+    assert document["method"] == "adbc"
+    libraries = document["checks"][2]
+    if available:
+        assert result.exit_code == 0 and libraries["status"] == "pass"
+        assert "adbc-driver-manager" in libraries["message"]
+    else:
+        assert result.exit_code == 1 and libraries["status"] == "fail"
+        assert "private driver path" not in result.output
+        assert "dbc install spark" in libraries["remediation"]
 
 
 def test_profile_resolution_matches_dbt_rendering_and_keeps_dbt_events_off_stdout(

@@ -47,10 +47,15 @@ REQUIRED_ACCESS = (
 # A local client reaches the private endpoint through kubectl port-forward.
 TUNNEL_ACCESS = ("create", "pods/portforward")
 CLIENT_MODULES = {
+    "adbc": ("pyspark.sql.connect.session", "adbc_driver_manager.dbapi", "pyarrow"),
     "connect": ("pyspark.sql.connect.session",),
     "thrift": ("pyhive.hive", "thrift_sasl", "TCLIService.ttypes"),
 }
-CLIENT_DISTRIBUTIONS = {"connect": ("pyspark-client",), "thrift": ("PyHive", "thrift")}
+CLIENT_DISTRIBUTIONS = {
+    "adbc": ("pyspark-client", "adbc-driver-manager", "pyarrow"),
+    "connect": ("pyspark-client",),
+    "thrift": ("PyHive", "thrift"),
+}
 CAVEAT = (
     "A passing check does not prove that dbt will succeed: image pulls, quotas, admission "
     "policy, scheduling, the driver service account's own permissions, network policy, and "
@@ -248,12 +253,21 @@ def _check_client_libraries(report, method):
             importlib.import_module(module)
         except Exception as error:
             failures.append(f"{module} ({_message(error)})")
+    if method == "adbc" and not failures:
+        from dbt.adapters.spark_on_k8s.adbc_cursor import check_adbc_driver
+
+        try:
+            check_adbc_driver()
+        except Exception:
+            failures.append("native Spark ADBC driver could not be loaded")
     if failures:
         report.add(
             "client_libraries",
             "fail",
-            f"{TRANSPORTS[method]} client libraries cannot be imported: {'; '.join(failures)}.",
-            "Install dbt-spark-on-k8s with its declared dependencies in this Python environment.",
+            f"{TRANSPORTS[method]} client libraries unavailable: {'; '.join(failures)}.",
+            "Install dbt-spark-on-k8s[adbc] and run dbc install spark=0.5.0 in the active environment."
+            if method == "adbc"
+            else "Install dbt-spark-on-k8s with its declared dependencies in this Python environment.",
         )
         return
     versions = []

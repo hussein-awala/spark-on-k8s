@@ -20,7 +20,7 @@ from spark_on_k8s.connect import ConnectProfile
 from spark_on_k8s.connect_server import ConnectServerHandle, ConnectServerTimeout
 
 from spark_on_k8s_dbt.api import BoundedKubernetesClientManager, list_owned_resources
-from spark_on_k8s_dbt.config import ComputeConfig
+from spark_on_k8s_dbt.config import CONNECT_METHODS, SUPPORTED_METHODS, ComputeConfig
 from spark_on_k8s_dbt.forward import PortForward
 from spark_on_k8s_dbt.progress import TRANSPORTS, StartupProgress, driver_state
 
@@ -188,6 +188,10 @@ class InvocationOwner:
                     self._reopen_tunnel()
                 return self.endpoint
             config = ComputeConfig.parse(method, compute)
+            if method == "adbc":
+                from dbt.adapters.spark_on_k8s.adbc_cursor import check_adbc_driver
+
+                check_adbc_driver()
             self.config = config
             self._inputs = (method, deepcopy(compute))
             self.state.update(
@@ -199,9 +203,10 @@ class InvocationOwner:
                 stage="creating",
             )
             self.progress.start()
+            article = "an" if method == "adbc" else "a"
             self.progress.update(
                 "requesting",
-                f"requesting a {TRANSPORTS[method]} server in namespace {config.server.namespace} "
+                f"requesting {article} {TRANSPORTS[method]} server in namespace {config.server.namespace} "
                 f"(startup timeout {config.startup_timeout:g}s)",
             )
             self._api_deadline = time.monotonic() + config.startup_timeout
@@ -219,7 +224,7 @@ class InvocationOwner:
                 # The worker may have been interrupted during the read-only
                 # preflight. Check again before requesting any compute.
                 self._remaining(deadline)
-                if method == "connect":
+                if method in CONNECT_METHODS:
                     self.handle = self.sdk.create_connect_server(config.server)
                     self._record_server(self.handle.to_dict())
                     run = self.handle.run
@@ -234,8 +239,8 @@ class InvocationOwner:
                     run = self.handle["run"]
                     service = self.handle["service"]["name"]
                     port = self.handle["port"]
-                pod = run.driver_pod if method == "connect" else run["driver_pod"]
-                app_id = run.app_id if method == "connect" else run["app_id"]
+                pod = run.driver_pod if method in CONNECT_METHODS else run["driver_pod"]
+                app_id = run.app_id if method in CONNECT_METHODS else run["app_id"]
                 self.progress.update("created", f"driver pod {pod} created")
                 self._wait_running(pod, deadline)
                 host = f"{service}.{config.server.namespace}.svc"
@@ -250,7 +255,7 @@ class InvocationOwner:
                 self.progress.update("ready", f"{TRANSPORTS[method]} server ready (application {app_id})")
                 return self.endpoint
             except BaseException as error:
-                if method == "connect":
+                if method in CONNECT_METHODS:
                     handle = getattr(error, "handle", None)
                     run = getattr(error, "run", None)
                     if handle is not None:
@@ -356,7 +361,7 @@ class InvocationOwner:
 
     def _verified_endpoint(self, host, port, deadline):
         """Query this application's identity through the endpoint before handing it out."""
-        if self.state["method"] == "connect":
+        if self.state["method"] in CONNECT_METHODS:
             while True:
                 self._waiting_for_endpoint()
                 port = self._refresh_tunnel(port, deadline)
@@ -511,7 +516,7 @@ finally:
             raise ValueError("Receipt requires a complete server identity")
         if self.state.get("namespace") != server["run"].get("namespace"):
             raise ValueError("Receipt namespace differs from its server identity")
-        if self.state["method"] == "connect":
+        if self.state["method"] in CONNECT_METHODS:
             ConnectServerHandle.from_dict(server)
         elif self.state["method"] == "thrift":
             from spark_on_k8s_dbt.thrift_server import _validate_handle
@@ -557,7 +562,7 @@ finally:
                         "deleting", "deleting managed Spark compute and observing its removal"
                     )
                     if self._namespace():
-                        if self.state["method"] == "connect":
+                        if self.state["method"] in CONNECT_METHODS:
                             handle = ConnectServerHandle.from_dict(self.state["server"])
                             self._connect_remaining(handle)
                             self.sdk.delete_connect_server(handle, timeout=min(10, self._cleanup_remaining()))
@@ -607,7 +612,7 @@ finally:
         state = json.loads(path.read_text())
         if not isinstance(state, dict) or state.get("format") != 1:
             raise ValueError("Unsupported managed dbt receipt format")
-        if state.get("method") not in {"connect", "thrift"} or not state.get("server"):
+        if state.get("method") not in SUPPORTED_METHODS or not state.get("server"):
             raise ValueError("Receipt has no complete server identity; inspect resources manually")
         if state.get("namespace") != state["server"].get("run", {}).get("namespace"):
             raise ValueError("Receipt namespace differs from its server identity")

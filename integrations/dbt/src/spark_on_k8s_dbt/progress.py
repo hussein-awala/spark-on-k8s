@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-TRANSPORTS = {"connect": "Spark Connect", "thrift": "Thrift"}
+TRANSPORTS = {"adbc": "ADBC over Spark Connect", "connect": "Spark Connect", "thrift": "Thrift"}
 _IMAGE_ERRORS = {"ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull"}
 
 

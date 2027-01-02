@@ -16,13 +16,14 @@ from uuid import UUID, uuid4
 
 import grpc
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.flight as flight
 from pyspark.sql.connect import proto as pb
 from pyspark.sql.connect.proto.base_pb2_grpc import SparkConnectServiceStub
 
 from spark_on_k8s_gateway.config import Identities, load_settings
 from spark_on_k8s_gateway.contracts import GatewayError
-from spark_on_k8s_gateway.flight_protocol import CATALOGS, MESSAGES, pack, parse, static_metadata
+from spark_on_k8s_gateway.flight_protocol import BROWSE, MESSAGES, pack, parse, static_metadata
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -70,7 +71,7 @@ class _Authenticate(flight.ServerMiddlewareFactory):
 
 
 @contextmanager
-def _guard(context, cancel):
+def _guard(context, cancel, failure=_FAILED):
     # Spark can block between Arrow batches. Poll only while the context is
     # valid and cancel the original call on disconnect, never replay the plan.
     stopped = Event()
@@ -88,26 +89,31 @@ def _guard(context, cancel):
             yield
         except Exception:
             # Raw gRPC exceptions include gateway addresses and SQL diagnostics.
-            raise flight.FlightServerError(_FAILED) from None
+            raise flight.FlightServerError(failure) from None
     finally:
         stopped.set()
         thread.join()
 
 
 class _Execution:
-    def __init__(self, channel, caller, sql, timeout):
+    def __init__(self, channel, caller):
         self.session = str(uuid4())
-        self.operation = str(uuid4())
         self.server = None
         self.stub = SparkConnectServiceStub(channel)
         self.metadata = caller.metadata
         self.released = False
+        self.call = None
+
+    def start(self, relation, timeout):
+        self.operation = str(uuid4())
         request = pb.ExecutePlanRequest(session_id=self.session, operation_id=self.operation)
-        request.plan.root.sql.query = sql
+        if self.server:
+            request.client_observed_server_side_session_id = self.server
+        request.plan.root.CopyFrom(relation)
         self.call = self.stub.ExecutePlan(request, metadata=self.metadata, timeout=timeout)
 
     def close(self):
-        if self.released:
+        if self.released or self.call is None:
             return
         self.released = True
         self.call.cancel()
@@ -131,7 +137,7 @@ class _Execution:
         except (grpc.RpcError, RuntimeError):
             pass
 
-    def batches(self, catalogs):
+    def batches(self, *, release=True):
         schema = None
         for response in self.call:
             if (
@@ -150,21 +156,89 @@ class _Execution:
             with pa.ipc.open_stream(arrow.data) as reader:
                 if schema is None:
                     schema = reader.schema
-                    yield CATALOGS if catalogs else schema
+                    yield schema
                 elif schema != reader.schema:
                     raise RuntimeError("Spark changed the query schema.")
                 rows = 0
                 for batch in reader:
                     rows += batch.num_rows
-                    if catalogs:
-                        yield pa.record_batch([batch.column(0).cast(pa.string())], schema=CATALOGS)
-                    else:
-                        yield batch
+                    yield batch
                 if rows != arrow.row_count:
                     raise RuntimeError("Incomplete Arrow stream.")
-        self.close()
+        if release:
+            self.close()
         if schema is None:
-            yield CATALOGS if catalogs else pa.schema([])
+            yield pa.schema([])
+
+
+def _sql(text):
+    return pb.Relation(sql=pb.SQL(query=text))
+
+
+def _identifier(name):
+    # Only use names returned by Spark. Restrict catalog and one-level
+    # namespace identifiers even when delimited (including variable expansion).
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", name):
+        raise ValueError("Unsupported Spark catalog or namespace.")
+    return f"`{name}`"
+
+
+def _browse(context, execution, name, command, timeout):
+    deadline = time.monotonic() + timeout
+    calls, rows, size = 0, 0, 0
+
+    def read(relation, pattern=None):
+        nonlocal calls, rows, size
+        calls += 1
+        remaining = deadline - time.monotonic()
+        if calls > 64 or remaining <= 0 or context.is_cancelled():
+            raise ValueError("Metadata request exceeded its budget.")
+        execution.start(relation, remaining)
+        batches = execution.batches(release=False)
+        next(batches)
+        for batch in batches:
+            rows += batch.num_rows
+            size += batch.nbytes
+            if rows > 10000 or size > 8 << 20:
+                raise ValueError("Metadata exceeds the discovery limit.")
+            if pattern is not None:
+                batch = batch.filter(pc.match_like(batch.column(0), pattern))
+            yield from zip(*(column.to_pylist() for column in batch.columns), strict=True)
+
+    def discover():
+        catalogs = list(read(_sql("SHOW CATALOGS")))
+        for (catalog,) in catalogs:
+            if name == "CommandGetCatalogs":
+                yield (catalog,)
+                continue
+            if command.HasField("catalog") and catalog != command.catalog:
+                continue
+            pattern = (
+                command.db_schema_filter_pattern if command.HasField("db_schema_filter_pattern") else None
+            )
+            namespaces = list(read(_sql(f"SHOW NAMESPACES IN {_identifier(catalog)}"), pattern))
+            for (namespace,) in namespaces:
+                if name == "CommandGetDbSchemas":
+                    yield catalog, namespace
+                    continue
+                relation = pb.Relation()
+                relation.catalog.list_tables.db_name = f"{_identifier(catalog)}.{_identifier(namespace)}"
+                pattern = (
+                    command.table_name_filter_pattern
+                    if command.HasField("table_name_filter_pattern")
+                    else None
+                )
+                for table, _, _, _, kind, temporary in read(relation, pattern):
+                    table_type = "VIEW" if kind == "VIEW" else "TABLE"
+                    if not temporary and (not command.table_types or table_type in command.table_types):
+                        yield catalog, namespace, table, table_type
+
+    records = sorted(discover())
+    execution.close()
+    schema = BROWSE[name]
+    return pa.record_batch(
+        [pa.array([row[i] for row in records], pa.string()) for i in range(len(schema))], schema=schema
+    )
 
 
 @dataclass
@@ -217,16 +291,23 @@ class FlightSQL(flight.FlightServerBase):
             batch = static_metadata(name, command)
             if batch is not None:
                 return _Result(batch.schema, iter([batch]), lambda: None, resources.pop_all())
-            catalogs = name == "CommandGetCatalogs"
-            sql = "SHOW CATALOGS" if catalogs else command.query
             channel = resources.enter_context(
                 grpc.secure_channel(self.gateway, self.credentials, options=_OPTIONS)
             )
             if context.is_cancelled():
                 raise flight.FlightCancelledError("Cancelled before execution.")
-            execution = _Execution(channel, caller, sql, self.timeout)
+            execution = _Execution(channel, caller)
             resources.callback(execution.abandon)
-            batches = execution.batches(catalogs)
+            if name in BROWSE:
+                with _guard(
+                    context,
+                    lambda: execution.call and execution.call.cancel(),
+                    "Catalog discovery failed. Check namespace support and metadata limits.",
+                ):
+                    batch = _browse(context, execution, name, command, self.timeout)
+                return _Result(batch.schema, iter([batch]), lambda: None, resources.pop_all())
+            execution.start(_sql(command.query), self.timeout)
+            batches = execution.batches()
             resources.callback(batches.close)
             with _guard(context, execution.call.cancel):
                 schema = next(batches)
@@ -300,8 +381,8 @@ class FlightSQL(flight.FlightServerBase):
 
     def get_schema(self, context, descriptor):
         name, command = parse(descriptor)
-        if name == "CommandGetCatalogs":
-            return flight.SchemaResult(CATALOGS)
+        if name in BROWSE:
+            return flight.SchemaResult(BROWSE[name])
         batch = static_metadata(name, command)
         if batch is None:
             # Do not run client SQL during planning. DDL may have side effects.

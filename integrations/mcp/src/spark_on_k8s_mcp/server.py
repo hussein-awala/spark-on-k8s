@@ -199,7 +199,7 @@ def main() -> None:
         try:
             tools = planning_tools()
         except ImportError:
-            parser.error("Workspace planning requires a matching SDK.")
+            parser.exit(2, "Workspace planning requires a matching SDK.\n")
         asyncio.run(serve(tools))
         return
     if history_selected:

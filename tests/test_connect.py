@@ -464,7 +464,7 @@ def test_probe_raises_client_unavailable_from_the_worker_result(tmp_path):
     assert json.loads(result.stdout)["error"] == {"code": "operation_error", "message": "Install the client"}
 
 
-@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("failure", [None, "session", "wrong_count"])
 def test_probe_worker_result_and_errors_are_stable(monkeypatch, capsys, failure):
     import io
     from contextlib import contextmanager
@@ -472,12 +472,12 @@ def test_probe_worker_result_and_errors_are_stable(monkeypatch, capsys, failure)
     from spark_on_k8s.connect import _probe_worker
 
     session = MagicMock()
-    session.range.return_value.count.return_value = 1
+    session.range.return_value.count.return_value = 0 if failure == "wrong_count" else 1
     session.version = "4.3.0"
 
     @contextmanager
     def fake_session(self):
-        if failure:
+        if failure == "session":
             raise RuntimeError("PRIVATE_ERROR")
         yield session
 
@@ -487,6 +487,8 @@ def test_probe_worker_result_and_errors_are_stable(monkeypatch, capsys, failure)
     output = capsys.readouterr().out
     result = json.loads(output)
     assert result["status"] == ("error" if failure else "ok")
+    if failure == "wrong_count":
+        assert "unexpected row count" in result["error"]
     assert "PRIVATE_ERROR" not in output
 
 

@@ -7,6 +7,9 @@ on:
       - "integrations/gateway/**"
       - "integrations/dbt/**"
       - "tests/integration/connect/run_kubernetes.py"
+      - "tests/integration/dbt/fixture.py"
+      - "tests/integration/dbt/Hadoop.Dockerfile"
+      - "tests/integration/dbt/project/models/orders_incremental.sql"
       - "scripts/install-spark-adbc.sh"
       - "scripts/install-kind.sh"
       - ".github/actions/install-kind/**"
@@ -19,6 +22,9 @@ on:
       - "integrations/gateway/**"
       - "integrations/dbt/**"
       - "tests/integration/connect/run_kubernetes.py"
+      - "tests/integration/dbt/fixture.py"
+      - "tests/integration/dbt/Hadoop.Dockerfile"
+      - "tests/integration/dbt/project/models/orders_incremental.sql"
       - "scripts/install-spark-adbc.sh"
       - "scripts/install-kind.sh"
       - ".github/actions/install-kind/**"
@@ -138,7 +144,10 @@ jobs:
           kind create cluster --name gateway-ci --image "$KIND_NODE" --kubeconfig "$KUBECONFIG" --wait 120s
           docker pull --platform linux/amd64 "$SPARK_IMAGE"
           docker tag "$SPARK_IMAGE" spark-gateway-test:4.3.0
-          docker image save --platform linux/amd64 --output "$RUNNER_TEMP/spark.tar" spark-gateway-test:4.3.0
+          docker build --platform linux/amd64 -t gateway-hadoop-test:3.5.0 \
+            -f tests/integration/dbt/Hadoop.Dockerfile tests/integration/dbt
+          docker image save --platform linux/amd64 --output "$RUNNER_TEMP/spark.tar" \
+            spark-gateway-test:4.3.0 gateway-hadoop-test:3.5.0
           kind load image-archive --name gateway-ci "$RUNNER_TEMP/spark.tar"
           smoke=(
             .venv-gateway/bin/python -I integrations/gateway/tests/kind_smoke.py
@@ -151,6 +160,10 @@ jobs:
           .venv-gateway/bin/python -I integrations/gateway/tests/kind_recovery.py \
             --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
             --artifacts "$RUNNER_TEMP/gateway-results"
+          .venv-gateway/bin/python -I integrations/gateway/tests/kind_writes.py \
+            --context kind-gateway-ci --kubeconfig "$KUBECONFIG" --image spark-gateway-test:4.3.0 \
+            --hadoop-image gateway-hadoop-test:3.5.0 --artifacts "$RUNNER_TEMP/gateway-writes" \
+            --with-adbc --dbt-wrapper .venv-dbt/bin/spark-on-k8s-dbt
       - name: Remove the disposable cluster
         if: always()
         run: |

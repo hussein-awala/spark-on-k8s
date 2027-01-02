@@ -8,6 +8,7 @@
 !src/spark_on_k8s_gateway/
 !src/spark_on_k8s_gateway/*.py
 !src/spark_on_k8s_gateway/registry.sql
+!src/spark_on_k8s_gateway/dispatch.sql
 !src/spark_on_k8s_gateway/static/
 !src/spark_on_k8s_gateway/static/index.html
 !src/spark_on_k8s_gateway/static/index-*.js

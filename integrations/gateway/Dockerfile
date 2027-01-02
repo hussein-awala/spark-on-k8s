@@ -35,6 +35,7 @@ from pyspark.sql.connect.session import SparkSession
 
 package = files("spark_on_k8s_gateway")
 assert (package / "registry.sql").is_file()
+assert (package / "dispatch.sql").is_file()
 static = package / "static"
 index = (static / "index.html").read_text()
 for extension in ("js", "css"):

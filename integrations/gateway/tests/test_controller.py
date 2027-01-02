@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, create_autospec
 
+import grpc
 import pytest
 from kubernetes import client as k8s
-from spark_on_k8s.connect_server import ConnectServerCreateError, ConnectServerHandle, ConnectServerTimeout
+from spark_on_k8s.connect_server import ConnectServerCreateError, ConnectServerHandle
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline
 from spark_on_k8s_gateway import controller
 from spark_on_k8s_gateway.contracts import GatewayError, Policy, Task
@@ -90,6 +91,11 @@ def cluster(monkeypatch):
     monkeypatch.setattr(WaitDeadline, "sleep", Mock())
     activity = Mock(return_value=IDLE)
     monkeypatch.setattr(controller, "connect_server_activity", activity)
+    handshake = Mock()
+    monkeypatch.setattr(grpc, "insecure_channel", MagicMock())
+    monkeypatch.setattr(grpc, "channel_ready_future", Mock(return_value=handshake))
+    probe = create_autospec(controller.ConnectProfile.probe)
+    monkeypatch.setattr(controller.ConnectProfile, "probe", probe)
     client = MagicMock()
     client.create_connect_server.return_value = HANDLE
     client.connect_server_status.return_value = {"status": "running", "remaining_seconds": 3000}
@@ -102,6 +108,8 @@ def cluster(monkeypatch):
         route=route,
         endpoint=endpoint,
         activity=activity,
+        handshake=handshake,
+        probe=probe,
         client=client,
         backend=backend,
         store=store,
@@ -116,20 +124,23 @@ def test_driver_requires_a_runtime_ceiling_and_validated_resources():
         server_config({**POLICY.compute, "driver_resources": {"cpu": -1}})
 
 
-def test_persist_before_readiness_and_fence_publication(cluster):
+def test_persist_before_readiness_and_fence_publication(cluster, monkeypatch):
+    monkeypatch.setattr(WaitDeadline, "remaining", lambda self: 47)
     store = cluster.store
     create = task("create")
     store.next_task.side_effect = [None, create]
 
-    def ready(handle, *, profile, timeout):
+    def ready(profile, *, timeout, expected_app_id):
         store.created.assert_called_once_with(create, RECEIPT)
         store.ready.assert_not_called()
-        assert handle == HANDLE and profile.endpoint == HANDLE.endpoint
-        assert 0 < timeout <= POLICY.startup_seconds
+        cluster.handshake.result.assert_called_once()
+        assert expected_app_id == HANDLE.run.app_id and profile.endpoint == HANDLE.endpoint
+        assert timeout == 47
 
-    cluster.client.wait_connect_server_ready.side_effect = ready
+    cluster.probe.side_effect = ready
     assert not cluster.runner.step()
     assert cluster.runner.step()
+    cluster.probe.assert_called_once()
     config = cluster.client.create_connect_server.call_args.args[0]
     assert config.driver_resources.cpu == 2 and config.executor_instances.initial == 1
     assert config.app_name == "spark-baffcafebefe40b0"
@@ -160,18 +171,31 @@ def test_lost_receipt_write_prevents_readiness(cluster):
     cluster.store.next_task.return_value = create
     cluster.store.created.side_effect = TimeoutError()
     cluster.runner.step()
-    cluster.client.wait_connect_server_ready.assert_not_called()
+    cluster.handshake.result.assert_not_called()
+    cluster.probe.assert_not_called()
     cluster.store.failed.assert_called_once_with(create, uncertain=True)
     cluster.store.ready.assert_not_called()
 
 
-def test_only_readiness_retries_when_tunnel_exits(cluster):
-    cluster.client.wait_connect_server_ready.side_effect = [ConnectServerTimeout(HANDLE), {}]
+def test_only_transport_handshake_retries_when_tunnel_exits(cluster):
+    cluster.handshake.result.side_effect = [grpc.FutureTimeoutError(), None]
     cluster.backend.resolve = Mock(side_effect=["127.0.0.1:1111", "127.0.0.1:2222"])
     cluster.store.next_task.return_value = task("create")
     cluster.runner.step()
     cluster.client.create_connect_server.assert_called_once()
+    cluster.handshake.cancel.assert_called_once()
+    cluster.probe.assert_called_once()
+    assert cluster.probe.call_args.args[0].endpoint == "sc://127.0.0.1:2222"
     cluster.store.ready.assert_called_once_with(task("create"), "127.0.0.1:2222", "spark-abc")
+
+
+def test_timed_out_query_probe_may_leave_a_session_and_must_not_retry(cluster):
+    cluster.probe.side_effect = [TimeoutError(), {}]
+    cluster.store.next_task.return_value = task("create")
+    cluster.runner.step()
+    cluster.probe.assert_called_once()
+    cluster.store.ready.assert_not_called()
+    cluster.store.failed.assert_called_once_with(task("create"), uncertain=True)
 
 
 @pytest.mark.parametrize("problem", ["wrong-pod", "wrong-address", "wrong-service", "truncated", "late"])
@@ -185,9 +209,7 @@ def test_must_confirm_the_only_route_to_the_driver(cluster, problem):
     elif problem == "truncated":
         cluster.discovery.list_namespaced_endpoint_slice.return_value.metadata._continue = "another"
     else:
-        cluster.client.wait_connect_server_ready.side_effect = lambda *a, **k: setattr(
-            cluster.endpoint.conditions, "terminating", True
-        )
+        cluster.probe.side_effect = lambda *a, **k: setattr(cluster.endpoint.conditions, "terminating", True)
     cluster.store.next_task.return_value = task("create")
     cluster.runner.step()
     cluster.store.ready.assert_not_called()
@@ -214,7 +236,7 @@ def test_verify_requires_quiescence_and_never_opens_a_new_session(cluster):
     ]
     cluster.runner.step()
     assert cluster.activity.call_count == 5
-    cluster.client.wait_connect_server_ready.assert_not_called()
+    cluster.probe.assert_not_called()
     cluster.store.ready.assert_called_once_with(
         task("verify"), "spark-abc-connect.compute.svc:15002", "spark-abc"
     )

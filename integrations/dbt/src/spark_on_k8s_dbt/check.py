@@ -492,6 +492,23 @@ def run_checks(
     if credentials is None:
         report.skip_remaining("the profile is invalid")
         return report
+    if credentials.gateway is not None:
+        from spark_on_k8s_dbt.gateway import GatewayConfig
+
+        try:
+            gateway = GatewayConfig.parse(credentials.method, credentials.gateway)
+            gateway.token()
+            if gateway.ca_file:
+                import ssl
+
+                ssl.create_default_context(cafile=gateway.ca_file)
+        except Exception:
+            report.add("compute", "fail", "Cannot read gateway credentials or CA file.")
+        else:
+            report.add("compute", "pass", "Gateway files validated locally. Access has not been tested.")
+        _check_client_libraries(report, credentials.method)
+        report.skip_remaining("The gateway manages Kubernetes access.")
+        return report
     config = _check_compute(report, credentials)
     _check_client_libraries(report, credentials.method)
     if config is None:

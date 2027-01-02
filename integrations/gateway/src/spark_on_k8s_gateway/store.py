@@ -50,6 +50,17 @@ def _public(lease, driver):
     }
 
 
+def _operator_lease(row):
+    return {
+        **_public(row, row),
+        "principal": row["principal"],
+        "profile": row["profile"],
+        "driver_uid": row["driver_uid"],
+        "created_at": _iso(row["created_at"]),
+        "ended_at": _iso(row["ended_at"]) if row["ended_at"] else None,
+    }
+
+
 def _driver(db, driver_id):
     driver = db.execute(
         """SELECT *, claim_until <= clock_timestamp() AS stale
@@ -100,7 +111,8 @@ def _retire(db, driver, *, expired=False, absent=False):
     lease_id = driver["lease_id"]
     if lease_id:
         db.execute(
-            "UPDATE gateway_leases SET state=%s WHERE id=%s AND state IN ('starting','ready')",
+            """UPDATE gateway_leases SET state=%s,ended_at=clock_timestamp()
+               WHERE id=%s AND state IN ('starting','ready')""",
             ("expired" if expired else "failed", lease_id),
         )
         db.execute(
@@ -126,7 +138,9 @@ def _complete(db, driver, lease, success):
     if not success or unclosed or lease["state"] != "ready":
         _retire(db, driver)
         return
-    db.execute("UPDATE gateway_leases SET state='released' WHERE id=%s", (lease["id"],))
+    db.execute(
+        "UPDATE gateway_leases SET state='released',ended_at=clock_timestamp() WHERE id=%s", (lease["id"],)
+    )
     if driver["draining"] or not driver["idle_seconds"]:
         _transition(db, driver, "deleting")
     else:
@@ -193,10 +207,18 @@ class Store:
         )
 
     @contextmanager
-    def _db(self):
+    def _db(self, deadline: float | None = None):
         try:
-            with self._pool.connection() as db:
-                db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '3s'")
+            timeout = None if deadline is None else max(0, deadline - time.monotonic())
+            with self._pool.connection(timeout=timeout) as db:
+                if deadline is None:
+                    db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '3s'")
+                else:
+                    # A blocked checkout or driver lock must consume the retry budget.
+                    ms = int((deadline - time.monotonic()) * 1000)
+                    if ms < 1:
+                        raise GatewayError("unavailable", "Registry write timed out.")
+                    db.execute("SELECT set_config('statement_timeout', %s, true)", (str(ms),))
                 yield db
         except psycopg.errors.UniqueViolation:
             raise GatewayError("conflict", "This identity is already in use.") from None
@@ -209,7 +231,8 @@ class Store:
     def ping(self):
         with self._db() as db:
             db.execute(
-                """SELECT namespace_uid,delete_attempts,reconciled_by,reconciled_at
+                """SELECT driver_uid,ended_at,namespace_uid,delete_attempts,
+                          reconciled_by,reconciled_at,attempt_id
                    FROM gateway_drivers, gateway_leases, gateway_sessions, gateway_operations
                    LIMIT 0"""
             )
@@ -422,6 +445,7 @@ class Store:
                 session_id,
                 session["server_id"] if session else None,
                 session is None,
+                _confirmed_until(db, lease_id),
             )
 
     def activate(self, route: Route, server_id: str):
@@ -443,18 +467,24 @@ class Store:
 
             return _confirmed_until(db, route.lease_id)
 
-    def begin(self, route: Route, operation_id: str) -> float:
-        with self._db() as db:
+    def begin(self, route: Route, operation_id: str, *, attempt_id=None, deadline=None) -> float:
+        with self._db(deadline) as db:
             _session(db, route)
-            db.execute(
-                "INSERT INTO gateway_operations(lease_id,session_id,id) VALUES (%s,%s,%s)",
-                (route.lease_id, route.session_id, _uuid(operation_id)),
-            )
-
+            # Only the original handler can resolve a lost commit reply before
+            # dispatch. A different RPC (or an old row with NULL) cannot match.
+            if not db.execute(
+                """INSERT INTO gateway_operations(lease_id,session_id,id,attempt_id)
+                   VALUES (%s,%s,%s,%s)
+                   ON CONFLICT (lease_id,session_id,id) DO UPDATE SET attempt_id=EXCLUDED.attempt_id
+                   WHERE gateway_operations.attempt_id=EXCLUDED.attempt_id
+                     AND NOT gateway_operations.finished""",
+                (route.lease_id, route.session_id, _uuid(operation_id), attempt_id),
+            ).rowcount:
+                raise GatewayError("conflict", "This operation is already registered.")
             return _confirmed_until(db, route.lease_id)
 
-    def finish(self, route: Route, operation_id: str, *, success: bool):
-        with self._db() as db:
+    def finish(self, route: Route, operation_id: str, *, success: bool, deadline=None):
+        with self._db(deadline) as db:
             _session(db, route, ("active", "closing"))
             first = db.execute(
                 """UPDATE gateway_operations SET finished=true
@@ -595,8 +625,9 @@ class Store:
                     raise _lost()
                 return
             db.execute(
-                "UPDATE gateway_drivers SET receipt=%s,updated_at=clock_timestamp() WHERE id=%s",
-                (Jsonb(receipt), task.driver_id),
+                """UPDATE gateway_drivers SET receipt=%s,driver_uid=%s #>> '{server,run,driver_uid}',
+                   updated_at=clock_timestamp() WHERE id=%s""",
+                (Jsonb(receipt), Jsonb(receipt), task.driver_id),
             )
             if driver["stale"] or driver["state"] == "quarantined":
                 driver["receipt"] = receipt
@@ -664,6 +695,30 @@ class Store:
             else:
                 _retire(db, driver, absent=not uncertain)
 
+    def run(self, lease_id: str, after: str | None = None):
+        """Look up one recorded run even when it has left the recent overview."""
+        with self._db() as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            row = db.execute(
+                """SELECT l.*,d.app_id,d.driver_uid FROM gateway_leases l
+                   JOIN gateway_drivers d ON d.id=l.driver_id WHERE l.id=%s""",
+                (_uuid(lease_id),),
+            ).fetchone()
+            if not row:
+                raise _lost()
+            sessions = db.execute(
+                """SELECT id,lease_id,state,created_at FROM gateway_sessions
+                   WHERE lease_id=%s AND id>%s ORDER BY id LIMIT 101""",
+                (row["id"], _uuid(after) if after else ""),
+            ).fetchall()
+            for session in sessions:
+                session["created_at"] = _iso(session["created_at"])
+            return {
+                "lease": _operator_lease(row),
+                "sessions": sessions[:100],
+                "next_after": sessions[99]["id"] if len(sessions) > 100 else None,
+            }
+
     def snapshot(self, limit: int = 100):
         """Bound each list, expose active totals and omit control material."""
         limit = max(1, min(100, limit))
@@ -676,7 +731,7 @@ class Store:
                            WHERE state IN ('opening','active','closing')) AS sessions"""
             ).fetchone()
             drivers = db.execute(
-                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,
+                """SELECT id,profile,principal,state,app_id,created_at,updated_at,draining,driver_uid,
                           CASE WHEN state='quarantined' THEN
                             CASE WHEN receipt IS NULL THEN 'verify_absence' ELSE 'retry_delete' END
                           END AS recovery
@@ -684,7 +739,8 @@ class Store:
                 (limit,),
             ).fetchall()
             leases = db.execute(
-                """SELECT l.*,d.app_id FROM gateway_leases l JOIN gateway_drivers d ON d.id=l.driver_id
+                """SELECT l.*,d.app_id,d.driver_uid FROM gateway_leases l
+                   JOIN gateway_drivers d ON d.id=l.driver_id
                    ORDER BY l.created_at DESC LIMIT %s""",
                 (limit,),
             ).fetchall()
@@ -700,8 +756,5 @@ class Store:
                 "counts": counts,
                 "drivers": drivers,
                 "sessions": sessions,
-                "leases": [
-                    {**_public(row, row), "principal": row["principal"], "profile": row["profile"]}
-                    for row in leases
-                ],
+                "leases": [_operator_lease(row) for row in leases],
             }

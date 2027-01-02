@@ -22,3 +22,6 @@ test = ["pytest>=9.2,<10", "httpx>=0.28.1,<0.29"]
 [build-system]
 requires = ["uv_build==0.13.7"]
 build-backend = "uv_build"
+
+[project.scripts]
+spark-on-k8s-gateway = "spark_on_k8s_gateway.server:main"

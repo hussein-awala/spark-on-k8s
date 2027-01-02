@@ -331,3 +331,49 @@ def test_closing_fences_dispatch_and_uncertain_release_forces_deletion(store, re
     store.end_session(route, success=reason != "missing_ack")
     store.release(USER, lease, success=True)
     assert store.next_task().action == "delete"
+
+
+def test_run_evidence_survives_driver_cleanup_without_the_receipt(store):
+    lease = store.acquire(USER, POLICY, uid(), 1)["id"]
+    task = store.next_task()
+    physical = uid()
+    store.created(task, {"namespace_uid": "private", "server": {"run": {"driver_uid": physical}}})
+    store.ready(task, BACKEND, APP)
+    session = open_session(store, lease)
+    assert "driver_uid" not in store.get(USER, lease)
+    assert store.run(lease)["lease"]["ended_at"] is None
+    store.end_session(session, success=True)
+    store.drain(task.driver_id)
+    store.release(USER, lease, success=True)
+    store.deleted(store.next_task())
+    store.migrate()
+    evidence = store.run(lease)
+    record = evidence["lease"]
+    assert record["driver_uid"] == physical == store.snapshot()["drivers"][0]["driver_uid"]
+    assert record["created_at"] <= record["ended_at"]
+    assert record["state"] == "released"
+    assert evidence["sessions"][0]["id"] == session.session_id
+    assert "private" not in json.dumps(evidence) and BACKEND not in json.dumps(evidence)
+    assert evidence["next_after"] is None
+    assert store.release(USER, lease, success=False)["state"] == "released"
+    assert store.run(lease) == evidence
+
+
+def test_run_history_is_bounded_and_scoped_to_the_lease(store, dsn):
+    lease = reserve(store)
+    with psycopg.connect(dsn) as db:
+        with db.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO gateway_sessions(principal, id, lease_id, state)
+                   VALUES (%s, %s, %s, 'closed')""",
+                [(USER.name, uid(), lease) for _ in range(101)],
+            )
+    store.release(USER, lease, success=False)
+    first = store.run(lease)
+    assert first["lease"]["ended_at"] and first["lease"]["state"] == "failed"
+    assert len(first["sessions"]) == 100
+    second = store.run(lease, first["next_after"])
+    assert len(second["sessions"]) == 1 and second["next_after"] is None
+    assert len({s["id"] for s in first["sessions"] + second["sessions"]}) == 101
+    with pytest.raises(GatewayError):
+        store.run(uid())

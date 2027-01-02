@@ -17,10 +17,19 @@ PARAMETERS = {"spark.sql.ansi.enabled": "false"}
 APP_ID = "dbt-app"
 
 
+class NativeError(Exception):
+    """Foundry can use the same exception class for SQL and network failures."""
+
+    sqlstate = None
+    details = None
+
+
 @pytest.fixture
 def driver(monkeypatch):
     # Exercise real Arrow streams and Spark protobufs even in the base environment.
-    manager = SimpleNamespace(AdbcStatement=MagicMock(), dbapi=Mock(), AdbcDatabase=MagicMock())
+    manager = SimpleNamespace(
+        AdbcStatement=MagicMock(), dbapi=Mock(), AdbcDatabase=MagicMock(), Error=NativeError
+    )
     monkeypatch.setitem(sys.modules, "adbc_driver_manager", manager)
     manager.statement = manager.AdbcStatement.return_value.__enter__.return_value
     manager.native = MagicMock()
@@ -434,3 +443,190 @@ def test_adbc_deadline_discards_late_results_and_prevents_reuse(driver, monkeypa
     driver.stub.GetStatus.side_effect = status
     cursor.close()
     driver.stub.ReleaseSession.assert_called_once()
+
+
+@pytest.fixture
+def gateway(driver):
+    from spark_on_k8s_dbt.gateway import GatewayLease
+
+    lease = Mock(spec=GatewayLease)
+    lease.id = "843ac7cf-1a97-402e-a381-46a81aebb709"
+    lease.endpoint = "sc://spark.example.org:443"
+    lease.config = SimpleNamespace(ca_file=None)
+    lease.channel.return_value = driver.channel
+    lease.token.return_value = "synthetic-credential"
+    return lease
+
+
+def test_gateway_authenticates_native_and_control_calls(driver, gateway):
+    import grpc
+
+    cursor = AdbcConnectionWrapper(gateway, PARAMETERS, expected_app_id=APP_ID)
+    options = driver.dbapi.connect.call_args.kwargs["db_kwargs"]
+    assert options["spark.host"] == "spark.example.org"
+    assert options["spark.port"] == "443"
+    assert options["spark.tls"] == options["spark.validate_server_certificate"] == "true"
+    assert options["spark.auth_type"] == "token"
+    assert options["password"] == gateway.token.return_value
+    assert options["spark.connect.call_header.x-spark-reservation"] == gateway.id
+    assert options["spark.connect.release_session"] == "false"
+    driver.statement.execute_query.return_value = stream()
+    cursor.execute("SELECT 1")
+    assert len(cursor.fetchall()) == 4
+    cursor.close()
+    gateway.channel.assert_called_once_with()
+    grpc.insecure_channel.assert_not_called()
+    driver.stub.Config.assert_called_once()
+    driver.stub.ReleaseSession.assert_called_once()
+    gateway.invalidate.assert_not_called()
+
+
+def test_gateway_rejects_custom_ca_before_native_open(driver, gateway):
+    gateway.config.ca_file = "/custom/root.pem"
+    with pytest.raises(DbtRuntimeError, match="native system TLS trust"):
+        AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    driver.dbapi.connect.assert_not_called()
+    gateway.invalidate.assert_called_once_with()
+
+
+@pytest.mark.parametrize("event", ["rotation", "unreadable", "expired"])
+def test_gateway_blocks_new_sql_but_still_closes_on_credential_or_lease_failure(driver, gateway, event):
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    if event == "rotation":
+        gateway.token.return_value = "changed-credential"
+    elif event == "unreadable":
+        gateway.token.side_effect = RuntimeError("sensitive credential path")
+    else:
+        gateway.require_active.side_effect = DbtRuntimeError("Lease expired")
+    with pytest.raises(DbtRuntimeError) as exc:
+        cursor.execute("INSERT INTO t VALUES (1)")
+    assert "sensitive" not in str(exc.value)
+    assert "changed-credential" not in str(exc.value)
+    gateway.invalidate.assert_called_once_with()
+    driver.statement.execute_query.assert_not_called()
+    cursor.close()
+    driver.stub.ReleaseSession.assert_called_once()
+
+
+def test_rotation_during_status_check_stops_native_submission(driver, gateway):
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    reply = driver.stub.GetStatus.side_effect
+
+    def rotate(*args, **kwargs):
+        gateway.token.return_value = "another-test-token"
+        return reply(*args, **kwargs)
+
+    driver.stub.GetStatus.side_effect = rotate
+    with pytest.raises(DbtRuntimeError, match="credential changed"):
+        cursor.execute("SELECT 1")
+    gateway.invalidate.assert_called_once_with()
+    driver.statement.execute_query.assert_not_called()
+    cursor.close()
+    driver.stub.ReleaseSession.assert_called_once()
+
+
+def test_gateway_cancel_after_rotation_uses_live_control_channel(driver, gateway):
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    gateway.token.return_value = "new-credential"
+    cursor.cancel()
+    cursor.close()
+    gateway.invalidate.assert_called_once_with()
+    driver.stub.Interrupt.assert_called_once()
+    driver.stub.ReleaseSession.assert_called_once()
+
+
+@pytest.mark.parametrize("phase", ["open", "probe", "query", "release"])
+def test_gateway_failure_disables_reuse_without_exposing_credentials(driver, gateway, phase):
+    failure = RuntimeError("synthetic-credential")
+    if phase == "open":
+        driver.dbapi.connect.side_effect = failure
+    elif phase == "probe":
+        driver.probe.execute.side_effect = failure
+    elif phase == "query":
+        driver.statement.execute_query.side_effect = failure
+    else:
+        driver.stub.ReleaseSession.side_effect = failure
+
+    with pytest.raises(DbtRuntimeError) as exc:
+        cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+        try:
+            if phase == "query":
+                cursor.execute("INSERT INTO t VALUES (1)")
+        finally:
+            cursor.close()
+    assert "synthetic-credential" not in str(exc.value)
+    gateway.invalidate.assert_called_once_with()
+    if phase == "query":
+        driver.statement.execute_query.assert_called_once()
+
+
+def spark_error(state, condition, *, domain="org.apache.spark"):
+    from google.rpc import code_pb2, error_details_pb2, status_pb2
+
+    status = status_pb2.Status(code=code_pb2.INTERNAL, message=f"[{condition}] Spark SQL failed")
+    info = error_details_pb2.ErrorInfo(domain=domain, metadata={"sqlState": state, "errorClass": condition})
+    status.details.add().Pack(info)
+    error = NativeError("IO: [spark] synthetic-credential")
+    error.sqlstate = state
+    error.details = [(b"spark.connect.grpc_status", status.SerializeToString())]
+    return error
+
+
+@pytest.mark.parametrize(
+    ("state", "condition"),
+    [
+        ("42704", "SCHEMA_NOT_FOUND"),
+        ("42703", "UNRESOLVED_COLUMN.WITH_SUGGESTION"),
+        ("22012", "DIVIDE_BY_ZERO"),
+    ],
+)
+def test_gateway_sql_error_allows_independent_models(driver, gateway, state, condition):
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    driver.statement.execute_query.side_effect = [stream(), spark_error(state, condition), stream(), stream()]
+    cursor.execute("SELECT 1")
+    with pytest.raises(DbtRuntimeError) as caught:
+        cursor.execute("SELECT typo FROM broken")
+    assert f"[{condition}]" in caught.value.msg
+    assert "synthetic-credential" not in str(caught.value)
+    assert cursor.description is None and not cursor.fetchall()
+    cursor.execute("SELECT 2")
+    assert len(cursor.fetchall()) == 4
+    cursor.close()
+    # Open a new session on the same invocation reservation.
+    driver.events.clear()
+    second = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    second.execute("SELECT 3")
+    assert len(second.fetchall()) == 4
+    second.close()
+    assert driver.statement.execute_query.call_count == 4
+    assert driver.stub.ReleaseSession.call_count == 2
+    gateway.invalidate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "defect", ["session", "cancelled", "unavailable", "untrusted", "corrupt", "missing", "mismatch"]
+)
+def test_gateway_ambiguous_sql_result_still_invalidates(driver, gateway, defect):
+    error = spark_error("42703", "UNRESOLVED_COLUMN.WITH_SUGGESTION")
+    if defect == "session":
+        error = spark_error("56K00", "CONNECT")
+    elif defect == "cancelled":
+        error = spark_error("HY008", "OPERATION_CANCELED")
+    elif defect == "unavailable":
+        error = NativeError("IO: [spark] synthetic-credential SQLSTATE: 42703")
+    elif defect == "untrusted":
+        error = spark_error("42703", "UNRESOLVED_COLUMN", domain="other")
+    elif defect == "corrupt":
+        error.details = [(b"spark.connect.grpc_status", b"malformed")]
+    elif defect == "missing":
+        error.details = None
+    else:
+        error.sqlstate = "22012"
+    cursor = AdbcConnectionWrapper(gateway, expected_app_id=APP_ID)
+    driver.statement.execute_query.side_effect = error
+    with pytest.raises(DbtRuntimeError, match="Verify the outcome") as caught:
+        cursor.execute("INSERT INTO t VALUES (1)")
+    assert "synthetic-credential" not in str(caught.value)
+    gateway.invalidate.assert_called_once_with()
+    driver.statement.execute_query.assert_called_once_with()
+    cursor.close()

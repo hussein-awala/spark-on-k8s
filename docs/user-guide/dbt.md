@@ -6,6 +6,8 @@ it across dbt worker threads and across the commands of one invocation, and
 deletes its driver, executors and private Services when the invocation ends.
 Choose **Thrift** (the default) or **Spark Connect** in the profile. The development
 version also supports [ADBC over Spark Connect](#adbc-over-spark-connect).
+If a platform team runs the optional gateway, [reserve a driver through the gateway](dbt_gateway.md)
+without giving the dbt process Kubernetes credentials.
 
 !!! warning "Experimental, separately installed integration"
     This feature lives in `integrations/dbt` and is not part of a normal

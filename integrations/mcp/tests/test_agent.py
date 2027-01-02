@@ -188,7 +188,7 @@ def test_stdio_decision_then_independent_check(case):
     journal = (case.directory / "audit.jsonl").read_text()
     assert "private-token" not in journal
     states = [json.loads(line)["state"] for line in journal.splitlines()]
-    assert states == ["authorized", "submitting", "accepted", "awaiting_check", "authorized", "verified"]
+    assert states == ["authorized", "submitting", "accepted", "awaiting_check", "verified"]
 
 
 def test_cli_lost_ack_reuses_exact_request_and_waits_for_check(case):
@@ -262,6 +262,106 @@ def test_poll_timeout_never_creates_another_job(case):
     case.job["state"] = "failed"
     assert execute(case) == "job_failed"
     assert len(case.posts) == 1 and len(case.reads) >= 2
+
+
+def test_repeated_observations_can_still_verify_after_restart(case, monkeypatch):
+    async def run():
+        # Advance only the observation clock after each missing check. The
+        # scheduler, file locks and durable journal remain real across restarts.
+        loop = asyncio.get_running_loop()
+        clock, elapsed = loop.time, 0
+        original = Runner._check
+
+        def observe(runner, job):
+            nonlocal elapsed
+            result = original(runner, job)
+            if result.state == "awaiting_check":
+                elapsed += case.policy["wait_seconds"]
+            return result
+
+        monkeypatch.setattr(loop, "time", lambda: clock() + elapsed)
+        monkeypatch.setattr(Runner, "_check", observe)
+        decision = Decision.model_validate(case.decision)
+        for _ in range(70):
+            assert (await Runner(case.directory).execute(decision)).state == "awaiting_check"
+        check(case)
+        for _ in range(2):
+            assert (await Runner(case.directory).execute(decision)).state == "verified"
+
+    asyncio.run(run())
+    assert len(case.posts) == 1
+    states = [json.loads(line)["state"] for line in (case.directory / "audit.jsonl").read_text().splitlines()]
+    assert states == ["authorized", "submitting", "accepted", "awaiting_check", "verified"]
+
+
+def test_full_legacy_journal_is_resumable_without_rewriting_history(case):
+    case.job["state"] = "unknown"
+    assert execute(case) == "unknown"
+    path = case.directory / "audit.jsonl"
+    first, _, _, pending = path.read_bytes().splitlines(keepends=True)
+    repeat = json.dumps({**json.loads(first), "job_id": case.job["id"]}).encode() + b"\n"
+    history = path.read_bytes() + (repeat + pending) * 30
+    assert len(history.splitlines()) == 64
+    path.write_bytes(history)
+    case.job["state"] = "succeeded"
+    check(case)
+    assert execute(case) == "verified"
+    assert len(case.posts) == 1 and path.read_bytes().startswith(history)
+    assert len(path.read_bytes().splitlines()) == 65
+
+
+@pytest.mark.parametrize("change", [{"binding": "0" * 64}, {"job_id": str(uuid4())}, {"decision": "hold"}])
+def test_conflicting_legacy_authorization_cannot_be_coalesced(case, change):
+    case.job["state"] = "unknown"
+    assert execute(case) == "unknown"
+    path = case.directory / "audit.jsonl"
+    first = json.loads(path.read_bytes().splitlines()[0])
+    with path.open("a") as log:
+        log.write(json.dumps({**first, "job_id": case.job["id"], **change}) + "\n")
+    with pytest.raises(ValueError):
+        execute(case)
+    assert len(case.posts) == 1 and case.reads == ["/v1/templates/coverage"]
+
+
+def test_late_check_resolves_in_same_call_while_other_runner_is_locked_out(case, monkeypatch):
+    async def run():
+        waiting = asyncio.Event()
+        original = case.runner._check
+
+        def observe(job):
+            result = original(job)
+            if result.state == "awaiting_check":
+                waiting.set()
+            return result
+
+        monkeypatch.setattr(case.runner, "_check", observe)
+        decision = Decision.model_validate(case.decision)
+        first = asyncio.create_task(case.runner.execute(decision))
+        await asyncio.wait_for(waiting.wait(), timeout=5)
+        with pytest.raises(BlockingIOError):
+            await Runner(case.directory).execute(decision)
+        check(case)
+        assert (await first).state == "verified"
+
+    asyncio.run(run())
+    assert len(case.posts) == 1 and case.reads == ["/v1/templates/coverage"]
+
+
+@pytest.mark.parametrize("filename", ["approval.json", "ca.pem", "token"])
+def test_authority_change_while_waiting_withholds_late_verdict(case, monkeypatch, filename):
+    original = case.runner._check
+
+    def observe(job):
+        result = original(job)
+        if result.state == "awaiting_check":
+            (case.directory / filename).unlink()
+            check(case)
+        return result
+
+    monkeypatch.setattr(case.runner, "_check", observe)
+    assert execute(case) == "unknown"
+    assert len(case.posts) == 1
+    assert "verified" not in (case.directory / "audit.jsonl").read_text()
 
 
 def test_withdrawn_grant_stops_inspection_and_suppresses_late_verdict(case):

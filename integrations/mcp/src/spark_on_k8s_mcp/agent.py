@@ -165,7 +165,19 @@ class Runner:
         _require(_timestamp(job["ended_at"]) <= _timestamp(check.checked_at) <= datetime.now(UTC))
         return Outcome(state="verified" if check.result == "passed" else "check_failed")
 
-    async def _run(self, client, job_id, record) -> Outcome:
+    async def _wait_for_check(self, job, deadline) -> Outcome:
+        # The job is terminal. Poll only the independent observer's file with
+        # the time left from this call, while retaining the approval lock.
+        while True:
+            self._revalidate()
+            result = self._check(job)
+            remaining = deadline - asyncio.get_running_loop().time()
+            if result.state != "awaiting_check" or remaining <= 0:
+                self._revalidate()
+                return result
+            await asyncio.sleep(min(remaining, 0.25))
+
+    async def _run(self, client, job_id, record) -> Outcome | dict:
         p = self.policy
         if not job_id:
             await self._request(client, f"templates/{p.template}")
@@ -192,13 +204,37 @@ class Runner:
             _require(job_id == job["id"])
             state = job["state"]
             if state == "succeeded":
-                return self._check(job)
+                return job
             if state in ("failed", "cancelled", "blocked"):
                 return Outcome(state="job_failed")
             if state not in ("queued", "dispatching", "running", "cancelling"):
                 return Outcome(state="unknown")
             await asyncio.sleep(1)
             job = await self._request(client, f"jobs/{job_id}")
+
+    def _history(self, raw):
+        # Older journals repeated "authorized" with the accepted ID before
+        # every poll. Count transitions in memory, never rewrite the locked file.
+        events = []
+        accepted = None
+        for line in raw.splitlines():
+            event = _json(line)
+            _require(event["binding"] == self.fingerprint and event["request_id"] == self.policy.request_id)
+            event.pop("at")
+            if event["state"] != "declined":
+                _require(event["decision"] == ("hold" if event["state"] == "held" else "verify_output"))
+            if event["state"] == "accepted":
+                accepted_id = event["job_id"]
+                _require(events and events[-1]["state"] == "submitting")
+                _require(accepted is None and accepted_id and str(UUID(accepted_id)) == accepted_id)
+                accepted = accepted_id
+            elif event["job_id"] is not None:
+                _require(event["state"] == "authorized" and event["job_id"] == accepted)
+                continue
+            if event["state"] == "submitting" or not events or events[-1] != event:
+                events.append(event)
+        _require(len(events) < 64)
+        return events
 
     async def execute(self, decision: Decision) -> Outcome:
         # One durable directory per approval. A competing process cannot submit
@@ -215,23 +251,25 @@ class Runner:
             log.seek(0)
             raw = log.read(65537)
             _require(len(raw) <= 65536 and (not raw or raw.endswith(b"\n")))
-            events = [_json(line) for line in raw.splitlines()]
-            _require(len(events) < 64 and all(e["binding"] == self.fingerprint for e in events))
+            events = self._history(raw)
 
             def record(state, job_id=None):
                 entry = {
-                    "at": datetime.now(UTC).isoformat(),
                     "request_id": self.policy.request_id,
                     "binding": self.fingerprint,
                     "decision": decision.decision,
                     "state": state,
                     "job_id": job_id,
                 }
-                log.write(json.dumps(entry).encode() + b"\n")
+                if state != "submitting" and events and events[-1] == entry:
+                    return
+                log.write(json.dumps({"at": datetime.now(UTC).isoformat(), **entry}).encode() + b"\n")
                 log.flush()
                 os.fsync(log.fileno())
+                events.append(entry)
 
             committed = [e for e in events if e["state"] != "declined"]
+            _require(not committed or committed[0]["state"] in ("held", "authorized"))
             if (
                 decision.case_id != self.case.case_id
                 or (committed and committed[0]["decision"] != decision.decision)
@@ -244,11 +282,11 @@ class Runner:
                 return Outcome(state="held")
 
             job_id = next((e["job_id"] for e in committed if e["job_id"]), None)
-            if job_id:
-                _require(str(UUID(job_id)) == job_id)
-            record("authorized", job_id)
+            if not committed:
+                record("authorized")
             try:
-                async with asyncio.timeout(self.policy.wait_seconds):
+                deadline = asyncio.get_running_loop().time() + self.policy.wait_seconds
+                async with asyncio.timeout_at(deadline):
                     context = ssl.create_default_context(cadata=self.trust)
                     async with httpx2.AsyncClient(
                         verify=context,
@@ -258,6 +296,8 @@ class Runner:
                         headers={"Authorization": f"Bearer {self.token}", "Accept-Encoding": "identity"},
                     ) as client:
                         result = await self._run(client, job_id, record)
+                if isinstance(result, dict):
+                    result = await self._wait_for_check(result, deadline)
             except (TimeoutError, httpx2.HTTPError, OSError, ValueError, TypeError, KeyError, RecursionError):
                 result = Outcome(state="unknown")
             record(result.state)

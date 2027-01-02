@@ -115,21 +115,28 @@ assertion. The verdict applies to the selected snapshot at the check time.
 
 - `verified` is the only success from `run` (exit 0). Publication remains separate.
 - `held`, `declined`, `job_failed`, `unknown`, `awaiting_check` and `check_failed`
-  all exit 1. A successful driver alone returns `awaiting_check` without the
-  assertion. Invalid inputs and unavailable execution return exit 2.
-- A wait of 1–60 seconds bounds each observation. A timeout, missing reply or
-  lost connection leaves the outcome unknown. It never requests cancellation.
-  The scheduler enforces the start deadline and the job's runtime separately.
+  all exit 1. Invalid inputs and unavailable execution return exit 2.
+- Each call shares one `wait_seconds` budget (1–60 seconds) across scheduling,
+  status reads and the independent check. After a successful job the runner
+  keeps the lock and polls only the local file. If the file is still absent
+  at the deadline, it returns `awaiting_check`. Repeat the same decision to
+  resume. A missing scheduler reply or an invalid assertion yields `unknown`.
+  Timing out never requests cancellation. The scheduler enforces the start
+  deadline and the job's runtime separately.
 
 Withdrawing the approval stops subsequent inspection and dispatch. The
-runner rechecks the approved files before and after each scheduler call,
-including the token and optional CA bundle. It withholds a late verdict if
-the approval changes. Work already accepted by the scheduler can continue.
+runner rechecks the approved files before and after each scheduler call and
+while waiting for evidence, including the token and optional CA bundle. It
+withholds a late verdict if the approval changes. Work already accepted by
+the scheduler can continue.
 Use operator-side cancellation and independent reconciliation when needed.
 
 Keep `audit.jsonl` private and preserve it across restarts. It records
-authorization before scheduling and the accepted job ID before polling.
-Calls stop at 64 or more prior events. A missing submission reply permits
+authorization before scheduling, every submission attempt and the accepted
+job ID before polling. Repeated identical observations add no entries. The
+runner counts older repeated polls as one observation without rewriting the
+file. It stops at 64 prior transitions, a file over 64 KiB or an incomplete
+record. A missing submission reply permits
 resending only the identical scheduler request ID. Once the job ID is known,
 the runner performs status reads only. Never copy or replace a used approval,
 rotate credentials in place, or automatically generate a new request ID.

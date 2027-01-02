@@ -428,3 +428,28 @@ body {
 .gateway .gw-placement small {
   color: var(--muted);
 }
+.gateway .gw-queue {
+  width: min(580px, 94vw);
+}
+.gateway .gw-queue .gw-actions {
+  margin: 18px 0;
+}
+.gateway .gw-queue .button[aria-pressed="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent);
+  background: var(--subtle);
+}
+.gateway .gw-queue .gw-member {
+  padding-bottom: 10px;
+}
+.gateway .gw-uncertain {
+  margin-top: 16px;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: var(--subtle);
+  border-inline-start: 3px solid var(--accent);
+}
+.gateway .gw-uncertain p {
+  margin: 8px 0;
+}

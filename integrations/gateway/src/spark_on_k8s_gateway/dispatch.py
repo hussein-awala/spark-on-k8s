@@ -473,6 +473,47 @@ class Scheduler:
                 (state, state, Jsonb(receipt) if receipt else None, deleted, state, row["id"], row["claim"]),
             )
 
+    def snapshot(self, *, unknown, after):
+        # Match claim's accounting without holding the admission lock or
+        # trusting stale limits during a rolling policy change.
+        with self.store._db() as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            if not db.execute(
+                "SELECT 1 FROM scheduler_config WHERE singleton AND fingerprint=%s", (self.fingerprint,)
+            ).fetchone():
+                raise GatewayError("unavailable", "Scheduler configuration changed.")
+            totals = db.execute(
+                """SELECT now() AS observed_at,
+                          count(*) FILTER (WHERE state IN ('queued','dispatching')) AS queued,
+                          count(*) FILTER (WHERE state='queued' AND run_at>now()) AS scheduled,
+                          count(*) FILTER (WHERE state IN ('dispatching','running','cancelling')) AS active,
+                          count(*) FILTER (WHERE state='unknown') AS unresolved,
+                          coalesce(sum(cpu_millis) FILTER (WHERE state<>'queued'),0) AS held_cpu_millis,
+                          coalesce(sum(memory_mib) FILTER (WHERE state<>'queued'),0) AS held_memory_mib
+                   FROM scheduler_jobs WHERE state IN ('queued','dispatching','running','cancelling')
+                   OR (state='unknown' AND reconciled_at IS NULL)"""
+            ).fetchone()
+            # Sort just the bounded held set. A primary-key scan for the first
+            # 51 matching IDs could otherwise walk the entire terminal history.
+            rows = db.execute(
+                """WITH held AS MATERIALIZED (
+                       SELECT id, state, coalesce(ended_at,started_at) AS since, cpu_millis, memory_mib
+                       FROM scheduler_jobs WHERE id>%s AND (
+                           (%s AND state='unknown' AND reconciled_at IS NULL)
+                           OR (NOT %s AND state IN ('dispatching','running','cancelling')))
+                   ) SELECT * FROM held ORDER BY id LIMIT 51""",
+                (after, unknown, unknown),
+            ).fetchall()
+        return {
+            **totals,
+            "max_running": self.config.max_running,
+            "max_queued": self.config.max_queued,
+            "cpu_millis": self.config.cpu_millis,
+            "memory_mib": self.config.memory_mib,
+            "jobs": rows[:50],
+            "next_after": rows[49]["id"] if len(rows) > 50 else None,
+        }
+
     def unresolved(self):
         with self.store._db() as db:
             rows = db.execute(

@@ -478,3 +478,63 @@ def test_cancel_after_completion_before_delete_preserves_success(queue):
     assert worker.step()
     sdk.cancel_run.assert_not_called()
     assert queue.get(USER, job["id"])["state"] == "succeeded"
+
+
+def test_operator_queue_is_opt_in_redacted_and_tracks_held_capacity(queue):
+    def identity(header):
+        return OPERATOR if header == "Bearer op" else USER
+
+    auth = {"authorization": "Bearer op"}
+    path = "/v1/operator/queue"
+    with TestClient(make_app(queue.store, {"batch": POLICY}, identity), headers=auth) as disabled:
+        assert disabled.get(path).status_code == 404
+        assert not disabled.get("/v1/overview").json()["scheduler_enabled"]
+    with TestClient(make_app(queue.store, {"batch": POLICY}, identity, scheduler=queue), headers=auth) as api:
+        assert api.get("/v1/overview").json()["scheduler_enabled"]
+        assert api.get(path, headers={"authorization": "Bearer user"}).status_code == 403
+        assert api.get(path + "?view=queued").status_code == 400
+        first = queue.submit(USER, request())
+        claim = queue.claim()
+        # A grant check in progress reserves both an admission and a run slot.
+        pending = api.get(path).json()
+        assert pending["queued"] == pending["active"] == 1
+        assert pending["scheduled"] == 0
+        queue.record(claim, "unknown", receipt={"app_id": "sensitive", "driver_uid": uid()})
+        second = queue.submit(BOB, request())
+        queue.record(queue.claim(), "running")
+        queue.submit(USER, request(run_at=datetime.now(UTC) + timedelta(days=1)))
+        queue.submit(USER, request())
+        response = api.get(path)
+        assert response.headers["cache-control"] == "no-store"
+        info = response.json()
+        assert info["max_running"] == 2 and info["max_queued"] == 8
+        assert info["active"] == info["unresolved"] == 1
+        assert info["held_cpu_millis"] == 6000
+        assert info["queued"] == 2 and info["scheduled"] == 1
+        assert [j["id"] for j in info["jobs"]] == [first["id"]]
+        for hidden in ["alice", "bob", "sensitive", "daily", "batch", first["request_id"], claim["claim"]]:
+            assert hidden not in response.text
+        active = api.get(path + "?view=active").json()
+        assert [j["id"] for j in active["jobs"]] == [second["id"]]
+        assert not api.get(path + "?view=active&after=" + second["id"]).json()["jobs"]
+        queue.reconcile(OPERATOR, first["id"])
+        released = api.get(path).json()
+        assert released["held_cpu_millis"] == 3000 and not released["jobs"]
+        Scheduler(queue.store, config(max_running=3)).configure()
+        assert api.get(path).status_code == 503
+
+
+def test_unresolved_queue_pages_preserve_global_totals(store):
+    scheduler = Scheduler(
+        store, config(max_running=60, max_per_principal=60, cpu_millis=200000, memory_mib=300000)
+    )
+    scheduler.configure()
+    ids = []
+    for _ in range(51):
+        ids.append(scheduler.submit(USER, request())["id"])
+        scheduler.record(scheduler.claim(), "unknown")
+    first = scheduler.snapshot(unknown=True, after="")
+    second = scheduler.snapshot(unknown=True, after=first["next_after"])
+    assert first["unresolved"] == second["unresolved"] == 51
+    assert len(first["jobs"]) == 50 and second["next_after"] is None
+    assert [job["id"] for job in first["jobs"] + second["jobs"]] == sorted(ids)

@@ -490,3 +490,84 @@ test("placement fetches driver membership only on demand and disconnects on revo
   expect(await page.content()).not.toContain("internal details");
   expect(calls).toBe(2);
 });
+
+test("batch scheduler requires opt-in and keeps unresolved job review read-only on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  let enabled = false;
+  let count = 0;
+  let revoked = false;
+  await page.route(api, (route) =>
+    route.fulfill({ json: { ...snapshot, scheduler_enabled: enabled } }),
+  );
+  await page.route("**/v1/operator/**", (route) => {
+    count++;
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().headers().authorization).toBe("Bearer " + token);
+    if (revoked) return route.fulfill({ status: 403, body: "private failure" });
+    const params = new URL(route.request().url()).searchParams;
+    const active = params.get("view") === "active";
+    const next = params.has("after");
+    if (next) expect(params.get("after")).toBe(driver.id);
+    return route.fulfill({
+      json: {
+        observed_at: now,
+        queued: 10,
+        scheduled: 2,
+        max_queued: 12,
+        active: 1,
+        unresolved: 1,
+        max_running: 2,
+        cpu_millis: 6000,
+        memory_mib: 12288,
+        held_cpu_millis: 4000,
+        held_memory_mib: 8192,
+        jobs: next
+          ? []
+          : [
+              {
+                id: active ? lease.id : driver.id,
+                since: now,
+                state: active ? "running" : "unknown",
+                cpu_millis: 2000,
+                memory_mib: 4096,
+                principal: "private owner",
+              },
+            ],
+        next_after: active || next ? null : driver.id,
+      },
+    });
+  });
+  await open(page);
+  await expect(page.getByText("Fleet overview")).toBeVisible();
+  const button = page.getByRole("button", { name: "Batch scheduler" });
+  await expect(button).toHaveCount(0);
+  enabled = true;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(button).toBeVisible();
+  expect(count).toBe(0);
+  await button.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("Fence the original worker");
+  await expect(modal).toContainText(
+    "spark-on-k8s.io/scheduler-job=" + driver.id,
+  );
+  await expect(modal).toContainText("4000 / 6000");
+  await expect(modal).not.toContainText("private owner");
+  expect(
+    await modal.evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await modal.getByText("Next jobs").click();
+  await expect(modal).toContainText("No more jobs.");
+  await modal.getByText("Active (1)").click();
+  await expect(modal).toContainText("running");
+  revoked = true;
+  await modal.getByText("Refresh list").click();
+  await expect(page.getByRole("alert")).toContainText("Access denied");
+  expect(await page.content()).not.toContain("private failure");
+  expect(count).toBe(4);
+});

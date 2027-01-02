@@ -169,6 +169,7 @@ class _Overview(BaseModel):
     sessions: list[_Session]
     counts: _Counts
     telemetry: Fleet | None = None
+    scheduler_enabled: bool = False
 
 
 def make_app(
@@ -235,7 +236,7 @@ def make_app(
     @router.get("/v1/overview", response_model=_Overview)
     def overview(request: Request):
         authorize(request, operator=True)
-        return store.snapshot(limit=100, policies=policies)
+        return {**store.snapshot(limit=100, policies=policies), "scheduler_enabled": scheduler is not None}
 
     @router.get("/v1/drivers/{driver_id}/placement", response_model=Placement)
     def inspect_placement(request: Request, driver_id: UUID):

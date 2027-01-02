@@ -15,7 +15,12 @@ from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import MaxRetryError, NewConnectionError, TimeoutError as TransportTimeoutError
 
 from spark_on_k8s.client import ExecutorInstances, PodResources
-from spark_on_k8s.connect import ConnectClientUnavailable, ConnectError, ConnectProfile
+from spark_on_k8s.connect import (
+    ConnectClientUnavailable,
+    ConnectError,
+    ConnectProfile,
+    _validate_probe_method,
+)
 from spark_on_k8s.utils.receipts import read_receipt, receipt_writer
 from spark_on_k8s.utils.run import RunHandle, WaitDeadline, is_transport_timeout, validate_max_runtime
 from spark_on_k8s.utils.spark_app_status import driver_container_image
@@ -932,8 +937,10 @@ def wait_connect_server_ready(
     profile: ConnectProfile,
     timeout: float = 60,
     poll_interval: float = 1,
+    probe_method: str = "pyspark",
 ) -> dict:
     """Require a real query against this application, then revalidate Kubernetes identity."""
+    _validate_probe_method(probe_method)
     if not isinstance(profile, ConnectProfile):
         raise ValueError("profile must be a reachable ConnectProfile")
     deadline = _wait_deadline(timeout, poll_interval)
@@ -953,9 +960,14 @@ def wait_connect_server_ready(
         while True:
             if observe()["status"] == "running":
                 try:
-                    # The same per-check budget as `connect check`: a slower client start is not unreadiness.
+                    # Preserve the PySpark polling budget. Give a native check the remaining
+                    # window so a slow query is not killed midway and its session abandoned.
                     result = profile.probe(
-                        timeout=min(15, deadline.remaining()), expected_app_id=handle.run.app_id
+                        timeout=deadline.remaining()
+                        if probe_method == "adbc"
+                        else min(15, deadline.remaining()),
+                        expected_app_id=handle.run.app_id,
+                        **({"method": probe_method} if probe_method == "adbc" else {}),
                     )
                 except ConnectClientUnavailable:
                     # A missing local client is not a server state; polling cannot make it ready.

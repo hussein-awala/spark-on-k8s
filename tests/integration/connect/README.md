@@ -58,4 +58,14 @@ status/readiness/deletion results, exact Kubernetes metadata, driver/executor lo
 and CLI stdout/stderr. Each CI matrix row uploads these artifacts even on failure.
 
 Use `--case execution`, `--case pending`, or `--case startup-failure` for a focused
-rerun after a change. CI uses the default `all` and runs every scenario.
+rerun after a change. CI uses the default `all` for the PySpark scenarios.
+
+### Standalone ADBC
+
+The Spark 4.3 row also runs `--case adbc` in a separate Python 3.12 environment
+with an installed SDK wheel, the `adbc` extra and `dbc install spark=0.5.0`.
+Use the same arguments above with a 4.3.0 image, version and JAR, and a fresh
+artifacts directory. The native case provisions a private driver on first use,
+rejects a wrong application ID, checks executor hostnames, isolates temporary
+views, streams a million rows through a typed read, and verifies idle cleanup.
+The default `all` covers the PySpark scenarios without requiring native libraries.

@@ -287,3 +287,37 @@ def test_database_rolls_back_first_write_then_recovers(server, ledger):
     with ledger._transaction() as db:
         assert db.execute("SELECT last_value FROM writes").fetchone()["last_value"] == 2
     api.create_namespaced_pod.assert_called_once()
+
+
+def test_migration_then_expired_receipt_does_not_change_reservation(ledger):
+    import runpy
+
+    from spark_on_k8s.api import submission_ledger as module
+    from spark_on_k8s.utils.run import RunHandle
+
+    with ledger._transaction() as db:
+        db.execute("DROP TABLE remote_submission_v1")
+    runpy.run_path(module.__file__, run_name="__main__")
+    key = str(uuid4())
+    plan = RunHandle(namespace="analytics", app_id="first", driver_pod="first-driver")
+    assert ledger.resolve(key, "content", plan=plan) is None
+    with pytest.raises(LedgerError) as expired:
+        ledger.record(key, "content", replace(plan, driver_uid="uid"), accepted=True, deadline=0)
+    assert not expired.value.retryable
+    with pytest.raises(LedgerError) as pending:
+        ledger.resolve(key, "content")
+    assert pending.value.attempt == plan.to_dict()
+
+
+def test_invalid_accepted_uid_cannot_be_returned_or_replaced(server, ledger):
+    client, api, _, _ = server
+    key, job = headers(), job_document()
+    assert client.post(SUBMIT, headers=key, json=job).status_code == 201
+    with ledger._transaction() as db:
+        db.execute("UPDATE remote_submission_v1 SET driver_uid='bad,uid'")
+    for route in (LOOKUP, SUBMIT):
+        result = client.post(route, headers=key, json=job)
+        assert result.status_code == 503
+        assert result.json()["error"]["code"] == "ledger_unavailable"
+        assert "bad,uid" not in result.text
+    api.create_namespaced_pod.assert_called_once()

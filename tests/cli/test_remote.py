@@ -730,8 +730,14 @@ def test_keyed_client_and_lookup_command(http_server, tmp_path, monkeypatch):
     assert all(r[1]["Idempotency-Key"] == key for r in requests)
     with pytest.raises(ValueError):
         client.lookup_run(DOCUMENT, request_id=None)
-    with pytest.raises(ValueError):
-        client.submit_run(DOCUMENT, request_id="invalid")
+    for invalid in (
+        "invalid",
+        "x" * 36,
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".upper(),
+        "00000000-0000-0000-0000-000000000000",
+    ):
+        with pytest.raises(ValueError):
+            client.submit_run(DOCUMENT, request_id=invalid)
     assert len(requests) == 3
     for change in ({"request_id": str(uuid4())}, {"fingerprint": "other"}, {"run": RECEIPT["run"]}):
         body = state["body"]

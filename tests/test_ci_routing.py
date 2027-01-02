@@ -97,3 +97,9 @@ def test_remote_postgres_is_an_explicit_installed_wheel_profile():
     assert "job.services.postgres.ports" in step["env"]["REMOTE_TEST_DSN"]
     assert "-I tests/run_installed_tests.py tests/api/postgres_submission.py" in step["run"]
     assert 'case.find("skipped") is None' in step["run"]
+    assert '--cov="$installed_package"' in step["run"]
+    assert "remote-postgres" in jobs["coverage"]["needs"]
+    artifact = job["steps"][-1]["with"]
+    assert artifact["name"] == "coverage-remote-postgres"
+    assert artifact["path"] == job["env"]["COVERAGE_FILE"] == ".coverage.remote-postgres"
+    assert artifact["include-hidden-files"] and artifact["if-no-files-found"] == "error"

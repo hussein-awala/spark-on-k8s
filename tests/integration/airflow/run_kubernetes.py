@@ -58,6 +58,40 @@ def diagnostics(api, namespace, destination):
             (destination / f"{resource}-error.txt").write_text(str(error))
 
 
+def verify_driver(api, namespace, result):
+    from spark_on_k8s.utils.console_models import (
+        AIRFLOW_TASK_ANNOTATION,
+        AIRFLOW_TASK_KEY_LABEL,
+        AirflowTaskContext,
+    )
+
+    assert result["trigger"] == "spark_on_k8s.airflow.triggers.SparkOnK8STrigger"
+    assert result["task_try_number"] == 2 and result["submission_worker_signal"] == "SIGKILL"
+    assert result["submission_task_instance"] != result["resumed_task_instance"]
+    pods = api.list_namespaced_pod(namespace, _request_timeout=REQUEST_TIMEOUT).items
+    drivers = [pod for pod in pods if (pod.metadata.labels or {}).get("spark-role") == "driver"]
+    assert len(drivers) == 1, "Expected exactly one retained driver"
+    driver = drivers[0]
+    assert driver.metadata.uid and driver.metadata.uid == result["driver_uid"]
+    assert driver.status.phase == "Succeeded"
+    owner = AirflowTaskContext.model_validate_json(driver.metadata.annotations[AIRFLOW_TASK_ANNOTATION])
+    expected = AirflowTaskContext(
+        dag_id="spark_worker_loss", run_id=result["run_id"], task_id="spark", try_number=1
+    )
+    assert owner.try_number == 1 and owner.owns_same_task(expected)
+    assert driver.metadata.labels[AIRFLOW_TASK_KEY_LABEL] == expected.task_key()
+    executors = [
+        pod
+        for pod in pods
+        if (pod.metadata.labels or {}).get("spark-role") == "executor"
+        and any(ref.uid == driver.metadata.uid for ref in pod.metadata.owner_references or [])
+    ]
+    assert executors, "No executor owned by the submitted driver"
+    logs = read_logs(api, namespace, driver.metadata.name, container="driver")
+    assert logs.count("AIRFLOW_SPARK_EXECUTORS_OK ") == 1 and logs.count("AIRFLOW_SPARK_SUCCESS") == 1
+    result.update(executors=len(executors), driver_try_number=owner.try_number, task_key=owner.task_key())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kubeconfig", required=True)
@@ -68,7 +102,10 @@ def main():
     parser.add_argument("--spark-version", default="4.0.5")
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=1500)
+    parser.add_argument("--scheduler", action="store_true", help="Run the Airflow 3.4.1 lost-worker case")
     args = parser.parse_args()
+    if args.scheduler and (args.airflow_version != "3.4.1" or not __debug__):
+        parser.error("--scheduler requires Airflow 3.4.1 and Python assertions")
     contexts, _ = config.list_kube_config_contexts(config_file=args.kubeconfig)
     selected = next(context for context in contexts if context["name"] == args.context)
     assert args.context.startswith("kind-") and selected["context"]["cluster"].startswith("kind-"), (
@@ -79,8 +116,10 @@ def main():
     summary = {
         "airflow": args.airflow_version,
         "spark": args.spark_version,
-        "execution": "Airflow DAG.test in a Kubernetes pod with service account",
-        "scheduler_coverage": False,
+        "execution": "LocalExecutor and separate triggerer"
+        if args.scheduler
+        else "Airflow DAG.test in a Kubernetes pod with service account",
+        "scheduler_coverage": args.scheduler,
         "mocked_triggers": False,
         "results": [],
         "passed": False,
@@ -122,10 +161,18 @@ def main():
                             k8s.V1Container(
                                 name="airflow",
                                 image=args.airflow_image,
+                                command=[
+                                    "python",
+                                    "-I",
+                                    "/opt/airflow/tests/deployed/run_scheduler.py",
+                                    "--in-cluster",
+                                ]
+                                if args.scheduler
+                                else None,
                                 image_pull_policy="Never",
                                 resources=k8s.V1ResourceRequirements(
-                                    requests={"cpu": "250m", "memory": "512Mi"},
-                                    limits={"cpu": "2", "memory": "1536Mi"},
+                                    requests={"cpu": "250m", "memory": "1Gi" if args.scheduler else "512Mi"},
+                                    limits={"cpu": "2", "memory": "3Gi" if args.scheduler else "1536Mi"},
                                 ),
                                 env=[
                                     k8s.V1EnvVar(name=name, value=value)
@@ -160,10 +207,13 @@ def main():
                     output.write_text(json.dumps(summary, indent=2) + "\n")
             assert pod.status.phase == "Succeeded", "Airflow runner failed; inspect airflow.log"
             results = summary["results"]
-            assert len(results) == len(CASES) and {item["scenario"] for item in results} == CASES, results
+            cases = {"scheduler-reattach"} if args.scheduler else CASES
+            assert len(results) == len(cases) and {item["scenario"] for item in results} == cases, results
             assert all(item["passed"] and item["airflow"] == args.airflow_version for item in results), (
                 results
             )
+            if args.scheduler:
+                verify_driver(api, namespace, results[0])
             summary["passed"] = True
             print(json.dumps(summary), flush=True)
         except Exception as error:

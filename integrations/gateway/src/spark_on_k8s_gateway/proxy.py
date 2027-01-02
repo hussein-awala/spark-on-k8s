@@ -190,8 +190,12 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 channel.close()
 
         def timer():
-            while not stopped.is_set():
+            while True:
+                # Check the stop flag after clearing the wake-up. A shutdown
+                # between those steps must never sleep for the whole lease.
                 changed.clear()
+                if stopped.is_set():
+                    return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     expire()

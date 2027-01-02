@@ -224,3 +224,27 @@ def test_fixed_history_session_over_stdio(tmp_path):
         finally:
             server.shutdown()
             thread.join(5)
+
+
+@pytest.mark.skipif(find_spec("spark_on_k8s.stage_analysis") is None, reason="Requires the checkout SDK")
+def test_completed_read_releases_slot_before_next_call(monkeypatch):
+    from spark_on_k8s import stage_analysis
+
+    monkeypatch.setattr(stage_analysis, "analyze_stages", lambda *_, **__: report())
+    call = bind_stages(RUN, history_url=URL, stages=["3:1"])
+
+    async def verify():
+        loop = asyncio.get_running_loop()
+
+        # A fast worker may finish before the reader starts awaiting the result.
+        # Done callbacks on an already resolved Future run on the next loop turn.
+        def immediate(_executor, function, *args):
+            future = loop.create_future()
+            future.set_result(function(*args))
+            return future
+
+        monkeypatch.setattr(loop, "run_in_executor", immediate)
+        first = await call()
+        assert await call() == first
+
+    asyncio.run(verify())

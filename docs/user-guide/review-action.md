@@ -81,7 +81,7 @@ Java, an AI provider or a kubeconfig.
   numbers. Equality passes. For an unknown peak, check the dynamic allocation
   maximum, templates and resource overrides before assuming spare capacity.
 - `invalid` means the candidate could not be reviewed, or the baseline path was
-  missing or not allowed.
+  missing, unreadable or not allowed.
   Resolve unsupported settings, missing files or validation failures first.
   On **trusted** files, run `spark-on-k8s job validate --all-profiles FILE`
   to see detailed errors. A baseline file that exists but fails validation or

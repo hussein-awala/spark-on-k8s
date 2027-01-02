@@ -50,8 +50,10 @@ and capture again while the driver still exists. Other codes match
 | `invalid_output_check` | Correct the assertion file. Its fields or run identity do not match. |
 | `output_check_rejected` | The driver finish time is unknown, or the check falls outside the allowed window. Omit the option to keep the Kubernetes evidence. |
 
-All but the last are found before the cluster is contacted, unless the
-destination changes during the capture.
+Receipt and assertion file errors, an existing destination and a missing or
+unwritable directory are found before the cluster is contacted. Publication
+happens after the cluster reads. A filesystem without hard links, a full disk
+or a file created at the destination during the capture fails at that point.
 
 ## Review and compare
 

@@ -231,6 +231,22 @@ def test_assertions_fail_closed_before_publication(api, tmp_path, case):
     assert not list(tmp_path.iterdir())
 
 
+def test_changes_to_the_supplied_check_during_capture_are_ignored(api, tmp_path):
+    check, path = owner_check(), tmp_path / "bundle"
+    original = json.loads(json.dumps(check))
+
+    def events(**_):
+        check["run"]["driver_uid"] = "changed"
+        check["result"] = "changed"
+        return k8s.CoreV1EventList(items=[])
+
+    api.list_namespaced_event.side_effect = events
+    bundle = capture_run(RUN, path, output_check=check)
+    assert check != original
+    assert bundle["output_check"] == original
+    assert load_bundle(path) == bundle
+
+
 @pytest.mark.parametrize(
     "case, code",
     [
@@ -242,6 +258,8 @@ def test_assertions_fail_closed_before_publication(api, tmp_path, case):
         ("fields", "invalid_output_check"),
         ("other_run", "invalid_output_check"),
         ("unreadable", "invalid_output_check"),
+        ("nested_receipt", "invalid_receipt"),
+        ("nested_check", "invalid_output_check"),
         ("early", "output_check_rejected"),
     ],
 )
@@ -268,6 +286,9 @@ def test_capture_names_the_local_problem_without_details(api, tmp_path, case, co
     elif case == "early":
         check["checked_at"] = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     owner.write_text("hidden" if case == "unreadable" else json.dumps(check))
+    if case.startswith("nested"):
+        # Valid sizes can still exceed the JSON parser's recursion limit.
+        (receipt if case == "nested_receipt" else owner).write_text("[" * 60_000)
     assert invoke("capture", receipt, path, "--output-check", owner, exit_code=1) == {
         "schema_version": 1,
         "operation": "run_capture",

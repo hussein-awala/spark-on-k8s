@@ -152,7 +152,7 @@ def _failure(code):
     """Attach a fixed code for the CLI. The exception type and message stay unchanged for callers."""
     try:
         yield
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         error.capture_code = "destination_exists" if isinstance(error, FileExistsError) else code
         raise
 
@@ -346,8 +346,8 @@ def capture_run(
         _require(valid_driver_uid(run.driver_uid))
     if output_check is not None:
         with _failure("invalid_output_check"):
-            if not isinstance(output_check, dict):
-                output_check = _read(output_check)
+            # Copy a supplied dictionary so later changes by the caller cannot bypass these checks.
+            output_check = deepcopy(output_check) if isinstance(output_check, dict) else _read(output_check)
             _validate_check(output_check, run.to_dict())
     with ExitStack() as stack:
         with _failure("destination_unavailable"):

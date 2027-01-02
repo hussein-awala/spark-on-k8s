@@ -8,7 +8,9 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from runpy import run_path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import yaml
 
@@ -154,6 +156,33 @@ class ReviewTests(unittest.TestCase):
                 # The candidate still has to meet its own budget.
                 self.review("budget_failed", 1, REVIEW_BASELINE=baseline.name, REVIEW_CPU="1")
         self.assertIn("Baseline", self.review("invalid", 1, REVIEW_BASELINE="missing.yaml"))
+
+    def test_unreadable_baseline_still_fails(self):
+        from spark_on_k8s.jobs import JobSpec
+
+        baseline = self.workspace / "before.json"
+        for path in (self.candidate, baseline):
+            path.write_text(json.dumps(self.job))
+        read = JobSpec._read_file
+
+        def deny(path):
+            if Path(path).name == baseline.name:
+                raise PermissionError("private storage details")
+            return read(path)
+
+        env = {
+            "GITHUB_WORKSPACE": str(self.workspace),
+            "REVIEW_FILE": self.candidate.name,
+            "REVIEW_BASELINE": baseline.name,
+            "REVIEW_CPU": "",
+            "REVIEW_MEMORY": "",
+        }
+        # Patch the reader because file modes do not restrict a runner with root access.
+        with patch.object(JobSpec, "_read_file", deny):
+            status, report = run_path(str(ACTION / "review.py"))["_review"](env)
+        self.assertEqual(status, "invalid")
+        self.assertIn("**Baseline** — Check that the job file is readable", report)
+        self.assertNotIn("private", report)
 
     def test_bad_configuration_always_fails(self):
         for overrides in ({"REVIEW_CPU": "nan"}, {"REVIEW_MEMORY": "0"}, {"REVIEW_ENFORCE": "private"}):

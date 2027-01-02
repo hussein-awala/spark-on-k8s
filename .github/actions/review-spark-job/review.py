@@ -38,8 +38,10 @@ def _plans(workspace, value):
     # before the caller can check them, so plan only from the inspected mapping.
     try:
         _, document = JobSpec._read_file(_file(workspace, value))
-    except (OSError, ValueError, RecursionError):
-        raise InvalidJob("Check permissions, the 1 MiB limit, syntax and duplicate YAML/JSON keys.") from None
+    except OSError:
+        raise InvalidPath("Check that the job file is readable.") from None
+    except (ValueError, RecursionError):
+        raise InvalidJob("Check the 1 MiB limit, syntax and duplicate YAML/JSON keys.") from None
     profiles = document.get("profiles", {}) if isinstance(document, dict) else None
     if not isinstance(profiles, dict) or not all(isinstance(name, str) for name in profiles):
         raise InvalidJob("Use one SparkJob object with an optional profiles mapping.")

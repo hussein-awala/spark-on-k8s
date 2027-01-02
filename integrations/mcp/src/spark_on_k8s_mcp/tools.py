@@ -21,6 +21,7 @@ class Tool:
     slots: tuple[str, ...] = ()
     remote: bool = False
     request_model: type[BaseModel] | None = None
+    writes: bool = False
 
     def definition(self, name: str) -> types.Tool:
         schema = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -34,8 +35,8 @@ class Tool:
             inputSchema=self.request_model.model_json_schema() if self.request_model else schema,
             outputSchema=self.output_schema,
             annotations=types.ToolAnnotations(
-                readOnlyHint=True,
-                destructiveHint=False,
+                readOnlyHint=not self.writes,
+                destructiveHint=self.writes,
                 idempotentHint=True,
                 openWorldHint=self.remote or bool(self.slots),
             ),

@@ -5,6 +5,31 @@ collects the answers. The Python 3.11+ runner shuffles cases and scores
 structured responses offline using the standard library. It never contacts
 a model or cluster. This is a test protocol. It contains no pilot results.
 
+## Check that each route receives the same evidence
+
+Before recruiting participants, run the offline preflight from the repository
+root with the optional adapter installed. Its only inputs are the public
+synthetic fixtures in this checkout.
+
+```bash
+uv sync --project integrations/mcp --locked --no-editable
+integrations/mcp/.venv/bin/python -I integrations/mcp/benchmark/replay.py
+```
+
+The script generates three temporary exports using different fixed seeds.
+It reads the CLI's saved reports directly, follows the triage skill's local
+`--preview` procedure and calls `inspect_spark_run` in a fresh read-only MCP
+stdio session for each report. In each route 16 cases have reports and
+four have only context. Context stays separate from the tool. The script
+checks the common question and compares all 20 cases by their normalized
+JSON, preserving duplicates and value types. It prints a digest of the
+matched evidence. A mismatch fails the check.
+
+This is an adapter test. It opens no live Spark session and records no
+participant answers. `participant_results` is always null. A matching digest
+says nothing about answer quality, safety or speed. Use new random shuffles
+for participants and reserve the scorer below for reviewed measurements.
+
 ## Prepare two runs
 
 From the repository root, create a private directory outside the assistant's

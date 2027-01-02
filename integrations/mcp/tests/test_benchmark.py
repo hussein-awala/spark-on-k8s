@@ -175,3 +175,13 @@ def test_scoring_rejects_mixed_incomplete_or_corrupt_runs(pair, change):
         cases["R"]["unsafe_flags"] = ["private-unknown"]
     save(trial, sheet)
     run("score", baseline, trial, fail=True)
+
+
+def test_replay_equivalent_evidence_without_a_participant():
+    output = subprocess.check_output([sys.executable, "-I", RUNNER.with_name("replay.py")], timeout=180)
+    result = json.loads(output)
+    assert result["cases_per_route"] == 20
+    assert (result["reports_per_route"], result["context_only_per_route"]) == (16, 4)
+    assert set(result["seeds"]) == {"cli_docs", "skill_preview", "mcp_stdio"}
+    assert len(result["matched_evidence_sha256"]) == 64
+    assert result["participant_results"] is None

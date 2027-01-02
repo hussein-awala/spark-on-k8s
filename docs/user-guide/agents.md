@@ -47,6 +47,8 @@ that the report may be shared with the chosen assistant.
 - [Review a SparkJob in CI](review-action.md) — Review SparkJob profiles and budgets in GitHub Actions.
 - [Approved workspace checks](workspace-checks.md) — Plan named synthetic checks for separate operator execution.
 - [Specialist skills and evaluation](investigation-skills.md) — Choose an investigation skill and measure decisions on a fixed set of cases.
+- [Reproduction and notifications](reproduction.md) — Prepare a reproduction plan and a redacted notification without sending it.
+- [AI workload templates](ai-workloads.md) — Try the local Spark templates for embedding preparation, inference and dataset splitting.
 
 ### Preserve evidence on a CI failure
 

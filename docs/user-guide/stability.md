@@ -97,6 +97,8 @@ release that knows it.
 | [Review a SparkJob in CI](review-action.md) | Experimental | Review SparkJob profiles and budgets in GitHub Actions. |
 | [Approved workspace checks](workspace-checks.md) | Experimental | Plan named synthetic checks for separate operator execution. |
 | [Specialist skills and evaluation](investigation-skills.md) | Experimental | Choose an investigation skill and measure decisions on a fixed set of cases. |
+| [Reproduction and notifications](reproduction.md) | Experimental | Prepare a reproduction plan and a redacted notification without sending it. |
+| [AI workload templates](ai-workloads.md) | Internal | Try the local Spark templates for embedding preparation, inference and dataset splitting. |
 | [Agent skills and MCP tools](agents.md) | Experimental | Offline guidance and optional local adapter with operator-selected [live inspection](live-investigation.md). Tool names, accepted inputs and projections may change. |
 | `dbt-spark-on-k8s` adapter: profile fields, commands and Python modules | Experimental | Separate distribution with its own versions from 0.1.0; any release may change it; [managed dbt](dbt.md) |
 | Examples, starters and test fixtures | Internal | Copy and adapt them; their assertions describe what was tested |

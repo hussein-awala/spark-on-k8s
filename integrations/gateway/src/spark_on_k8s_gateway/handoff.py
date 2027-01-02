@@ -11,6 +11,17 @@ from spark_on_k8s import connect_activity as activity
 # Use the same response bounds as the pinned SDK. Never store raw REST data,
 # including statement text, plan details, job tags or Spark error messages.
 _LIMIT = 1000
+RETENTION = {
+    "spark.sql.connect.ui.retainedStatements": str(_LIMIT),
+    "spark.sql.connect.ui.retainedSessions": str(_LIMIT),
+}
+# At the next handoff leave a 10% margin in each history. Never interrupt a
+# reservation or drop old records to fit a larger driver into the window.
+_ROLLOVER = _LIMIT * 9 // 10
+
+
+class HistoryFull(RuntimeError):
+    """The released driver has reached its normal retirement threshold."""
 
 
 @dataclass(frozen=True)
@@ -39,8 +50,10 @@ def expected(db, driver_id: str) -> Evidence:
         """SELECT s.principal,s.id,s.state,s.server_id,s.lease_id,l.state AS lease_state
            FROM gateway_leases l JOIN gateway_sessions s ON l.id=s.lease_id
            WHERE l.driver_id=%s LIMIT %s""",
-        (driver_id, _LIMIT),
+        (driver_id, _ROLLOVER - 1),  # One session is reserved for the readiness probe.
     ).fetchall()
+    if len(rows) >= _ROLLOVER - 1:
+        raise HistoryFull
     sessions = {}
     for row in rows:
         key = row["principal"], row["id"]
@@ -55,11 +68,10 @@ def expected(db, driver_id: str) -> Evidence:
     rows = db.execute(
         """SELECT principal,session_id,operation_id,lease_id FROM gateway_handoff_operations
            WHERE driver_id=%s LIMIT %s""",
-        (driver_id, _LIMIT + 1),
+        (driver_id, _ROLLOVER),  # Operations already include the readiness probe.
     ).fetchall()
-    # Reserve one of Spark's retained session rows for the readiness probe.
-    if len(sessions) >= _LIMIT or len(rows) > _LIMIT:
-        raise RuntimeError("Gateway history exceeds the handoff evidence limit")
+    if len(rows) >= _ROLLOVER:
+        raise HistoryFull
     probe = None
     operations = set()
     for row in rows:

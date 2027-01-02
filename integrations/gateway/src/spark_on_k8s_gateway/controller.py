@@ -222,6 +222,8 @@ class KubernetesBackend:
             deadline = WaitDeadline(policy.startup_seconds)
             client = self._client(deadline)
             config = server_config(policy.compute)
+            if policy.strict_handoff:
+                config = replace(config, spark_conf={**config.spark_conf, **handoff.RETENTION})
             # A correlation hint for investigating an uncertain create. A name is never a receipt.
             prefix = config.app_name[:5].rstrip("-")
             config = replace(config, app_name=f"{prefix}-{_marker(driver_id)}")
@@ -401,7 +403,14 @@ class Controller:
                     record_probe=lambda session, op: self.store.record_probe(task, session, op),
                 )
             elif task.action == "verify":
-                expected = self.store.expected_handoff(task) if policy.strict_handoff else None
+                try:
+                    expected = self.store.expected_handoff(task) if policy.strict_handoff else None
+                except handoff.HistoryFull:
+                    # The last reservation has ended. Use the fenced deletion
+                    # path without publishing the driver or failing a run.
+                    _LOG.info("Retiring driver %s at the Connect history threshold", task.driver_id)
+                    self.store.failed(task)
+                    return
                 result = self.backend.verify(policy, task.receipt, expected=expected)
             else:
                 raise RuntimeError("Invalid gateway task")

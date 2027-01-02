@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from spark_on_k8s_gateway import handoff
 from spark_on_k8s_gateway.contracts import GatewayError
+from spark_on_k8s_gateway.controller import Controller
 from test_store import (
     APP,
     BACKEND,
@@ -164,3 +165,51 @@ def test_legacy_driver_with_missing_probe_cannot_pass_strict_verification(store)
     store.release(USER, lease["id"], success=True)
     with pytest.raises(RuntimeError, match="Missing readiness history"):
         store.expected_handoff(store.next_task())
+
+
+@pytest.mark.parametrize("kind", ["sessions", "operations"])
+def test_rollover_at_900_records_waits_for_release(store, kind):
+    policy = replace(POLICY, strict_handoff=True)
+    backend = Mock()
+    backend.verify.return_value = BACKEND, APP
+    controller = Controller(store, {policy.name: policy}, backend)
+    first = store.acquire(USER, policy, uid(), 1)
+    create = store.next_task()
+    store.created(create, RECEIPT)
+    store.record_probe(create, uid(), uid())
+    store.ready(create, BACKEND, APP)
+    route = open_session(store, first["id"])
+    # Include the startup probe and first client session in cumulative history.
+    with store._db() as db:
+        if kind == "sessions":
+            db.execute(
+                """INSERT INTO gateway_sessions(principal,id,lease_id,state,server_id)
+                   SELECT %s,gen_random_uuid()::text,%s,'closed',gen_random_uuid()::text
+                   FROM generate_series(1,897)""",
+                (USER.name, first["id"]),
+            )
+        else:
+            db.execute(
+                """INSERT INTO gateway_handoff_operations
+                   (driver_id,principal,session_id,operation_id,lease_id)
+                   SELECT %s,%s,%s,gen_random_uuid()::text,%s FROM generate_series(1,898)""",
+                (create.driver_id, USER.name, route.session_id, first["id"]),
+            )
+    store.end_session(route, success=True)
+    store.release(USER, first["id"], success=True)
+    assert controller.step()
+    expected = backend.verify.call_args.kwargs["expected"]
+    assert len(getattr(expected, kind)) == 899
+    second = store.acquire(USER, policy, uid(), 1)
+    route = open_session(store, second["id"])
+    assert route.driver_id == create.driver_id
+    operation = uid()
+    store.begin(route, operation, retain=True)
+    assert not controller.step()
+    store.finish(route, operation, success=True)
+    store.end_session(route, success=True)
+    store.release(USER, second["id"], success=True)
+    assert controller.step()
+    backend.verify.assert_called_once()
+    assert store.get(USER, second["id"])["state"] == "released"
+    assert store.next_task().action == "delete"

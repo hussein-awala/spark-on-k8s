@@ -42,10 +42,27 @@ and state `CLOSED`. A finished query can still have outstanding results.
 The controller allows the asynchronous listener to catch up within the
 15-second verification budget. Extra identities, duplicate records, missing
 or evicted history, inaccessible UI, or an incomplete release prevent reuse.
-The pinned SDK limits each response to 1 MiB and 1,000 records. A busy
-driver may retire early under these limits. The registry discards the
+
+## Driver history and retirement
+
+Spark 4.3 normally retains 200 statements and 200 sessions. Strict profiles
+override both `spark.sql.connect.ui.retainedStatements` and
+`spark.sql.connect.ui.retainedSessions` with `1000` at driver creation,
+including when the profile supplies different values in `spark_conf`.
+Roll the profile revision and drain older drivers to apply these settings.
+Allow for additional driver memory and keep the Spark UI private because it
+can contain query text. The registry stores identifiers and discards the
 extra operation identifiers after verified physical deletion. It never
 persists the REST payload, SQL, tokens, plans or result data.
+
+At the end of the last reservation, the controller retires a driver with
+**900 or more operations or sessions**. Each count covers the driver's
+entire life, including the readiness probe. This leaves a 10% margin in
+each history. One PySpark `spark.sql(...).collect()` can generate two
+ExecutePlan operations. A long run can cross the threshold and finish
+normally. The next run then needs a different driver. The pinned SDK also
+limits each response to 1 MiB and 1,000 records. Large records can prevent
+reuse sooner. The gateway never compares just a recent slice of history.
 
 The check cannot prove the client application consumed each row, a table
 write committed, or application-wide caches and global views were cleared.

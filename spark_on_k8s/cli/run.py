@@ -14,7 +14,7 @@ from spark_on_k8s.cli.receipts import read_receipt
 
 @click.group(name="run")
 def run_cli():
-    """Observe a saved run receipt using the selected Kubernetes cluster."""
+    """Observe a saved receipt or review captured evidence offline."""
 
 
 receipt_argument = click.argument("receipt", type=click.Path(exists=True, dir_okay=False, path_type=Path))
@@ -133,9 +133,13 @@ def diagnose(receipt, timeout, pod_limit, event_limit, output):
     display_report(report, output)
 
 
+_json_output = click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+_evidence_input = click.Path(exists=True, dir_okay=False, path_type=Path)
+
+
 @run_cli.command(name="inspect")
 @receipt_argument
-@click.option("--output", type=click.Choice(["json"]), default="json", show_default=True)
+@_json_output
 @click.option("--omit-time", is_flag=True, help="Omit the snapshot time when sharing the report.")
 @_timeout(maximum=30)
 @click.option("--pod-limit", type=click.IntRange(1, 50), default=20, show_default=True)
@@ -151,6 +155,53 @@ def inspect_run(receipt, timeout, pod_limit, event_limit, omit_time, output):
                 run, timeout=timeout, pod_limit=pod_limit, event_limit=event_limit, include_time=not omit_time
             )
         )
+
+
+@run_cli.command()
+@receipt_argument
+@click.argument("destination", type=click.Path(dir_okay=False, path_type=Path))
+@click.option("--output-check", type=_evidence_input, help="Optional owner assertion for this exact run.")
+@_json_output
+@_timeout(maximum=30)
+@click.option("--pod-limit", type=click.IntRange(1, 50), default=20, show_default=True)
+@click.option("--event-limit", type=click.IntRange(1, 200), default=100, show_default=True)
+def capture(receipt, destination, output_check, timeout, pod_limit, event_limit, output):
+    """Save a private driver observation to a NEW file before cleanup (experimental)."""
+    from spark_on_k8s.evidence import capture_run
+
+    with execution("run_capture", "", output) as result:
+        bundle = capture_run(
+            read_receipt(receipt),
+            destination,
+            output_check=output_check,
+            timeout=timeout,
+            pod_limit=pod_limit,
+            event_limit=event_limit,
+        )
+        result["captured_at"] = bundle["incident"]["captured_at"]
+
+
+@run_cli.command()
+@click.argument("bundle", type=_evidence_input)
+@_json_output
+def review(bundle, output):
+    """Review saved run evidence offline without the run identifiers (experimental)."""
+    from spark_on_k8s.evidence import load_bundle, review_run
+
+    with execution("run_review", "", output) as result:
+        result.update(review_run(load_bundle(bundle)))
+
+
+@run_cli.command()
+@click.argument("before", type=_evidence_input)
+@click.argument("after", type=_evidence_input)
+@_json_output
+def compare(before, after, output):
+    """Compare two saved observations offline in the supplied order (experimental)."""
+    from spark_on_k8s.evidence import compare_runs, load_bundle
+
+    with execution("run_compare", "", output) as result:
+        result.update(compare_runs(load_bundle(before), load_bundle(after)))
 
 
 @run_cli.command()

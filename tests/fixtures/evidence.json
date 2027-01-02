@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "kind": "spark_run_evidence",
+  "run": {
+    "namespace": "demo",
+    "app_id": "manifest-audit-1",
+    "driver_pod": "manifest-audit-1-driver",
+    "driver_uid": "recorded-driver-uid"
+  },
+  "incident": {
+    "schema_version": 1,
+    "operation": "run_inspect",
+    "error": null,
+    "captured_at": "2026-12-01T10:12:00+00:00",
+    "driver_phase": "Succeeded",
+    "output_verification": "unknown",
+    "coverage": {
+      "pods": 1,
+      "events": 0,
+      "incomplete": false,
+      "gaps": []
+    },
+    "findings": [],
+    "next_checks": []
+  },
+  "facts": {
+    "app_name_sha256": "76c15ee24cf8b6a285e752701c86d7513c0ddbb91efe72e4df35888de03be3ee",
+    "app_path_sha256": "e98ef06bf57cf93ac63e24398b4347c23df5fac87a0ff04a102695ffcf2b9dfc",
+    "driver_cpu_limit_cores": 1.0,
+    "driver_cpu_request_cores": 1.0,
+    "driver_image_id_sha256": null,
+    "driver_image_sha256": "0c8bb768259bfc398241bc78c9ff3e62aa6348a4b0340e526b5d977a7393347a",
+    "driver_memory_limit_mib": 1536.0,
+    "driver_memory_request_mib": 1536.0,
+    "max_runtime_seconds": 600,
+    "spark.driver.memory": 1024.0,
+    "spark.dynamicAllocation.enabled": null,
+    "spark.dynamicAllocation.initialExecutors": null,
+    "spark.dynamicAllocation.maxExecutors": null,
+    "spark.dynamicAllocation.minExecutors": null,
+    "spark.executor.cores": 1,
+    "spark.executor.instances": 2,
+    "spark.executor.memory": 1024.0,
+    "spark.executor.memoryOverhead": 1024.0,
+    "spark.sql.adaptive.enabled": null,
+    "spark.sql.shuffle.partitions": null
+  },
+  "provenance": {
+    "source": "kubernetes",
+    "started_at": "2026-12-01T10:11:59+00:00",
+    "completed_at": "2026-12-01T10:12:01+00:00",
+    "driver_created_at": "2026-12-01T10:05:00+00:00",
+    "driver_finished_at": "2026-12-01T10:10:00+00:00",
+    "pod_limit": 20,
+    "event_limit": 100
+  },
+  "output_check": {
+    "schema_version": 1,
+    "run": {
+      "namespace": "demo",
+      "app_id": "manifest-audit-1",
+      "driver_pod": "manifest-audit-1-driver",
+      "driver_uid": "recorded-driver-uid"
+    },
+    "source": "commit_manifest",
+    "checked_at": "2026-12-01T10:11:00+00:00",
+    "result": "passed"
+  }
+}

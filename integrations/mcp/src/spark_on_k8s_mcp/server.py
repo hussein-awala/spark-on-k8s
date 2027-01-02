@@ -13,6 +13,7 @@ from mcp import types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
+from spark_on_k8s_mcp.bundles import compare_spark_runs
 from spark_on_k8s_mcp.plans import compare
 from spark_on_k8s_mcp.reports import REPORT
 from spark_on_k8s_mcp.tools import Tool
@@ -21,6 +22,10 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 DESCRIPTIONS = {
+    "compare_spark_runs": (
+        "Compare two approved saved run observations. Unknown facts cannot establish a change. "
+        "Owner assertions do not verify a data commit. No live lookup."
+    ),
     "inspect_spark_run": (
         "Read one saved Spark inspection or 0.14 summary. No live lookup. A summary lacks role and phase. "
         "Neither report verifies data output, run identity or scheduler state."
@@ -119,6 +124,8 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, help="Baseline job plan JSON with both budgets")
     parser.add_argument("--candidate", type=Path, help="Candidate job plan JSON with the same budgets")
     parser.add_argument("--preview", action="store_true", help="Print the tool results and exit")
+    parser.add_argument("--before-bundle", type=Path, help="Private evidence bundle for the earlier run")
+    parser.add_argument("--after-bundle", type=Path, help="Private evidence bundle for the later run")
     live = parser.add_argument_group("live mode (separate from saved artifacts)")
     live.add_argument("--live", action="store_true", help="Enable receipt-bound live inspection")
     live.add_argument("--kubeconfig", type=Path, help="Trusted static kubeconfig with embedded credentials")
@@ -127,8 +134,9 @@ def main() -> None:
     live.add_argument("--receipt", type=Path, action="append", help="Approved receipt, repeat up to 10 times")
     args = parser.parse_args()
     live_args = (args.kubeconfig, args.context, args.namespace, args.receipt)
+    saved = any((args.report, args.baseline, args.candidate, args.before_bundle, args.after_bundle))
     if args.live:
-        if not all(live_args) or args.report or args.baseline or args.candidate or args.preview:
+        if not all(live_args) or saved or args.preview:
             parser.error("Live mode requires its own inputs.")
         try:
             asyncio.run(_serve_live(args))
@@ -137,11 +145,15 @@ def main() -> None:
         return
     if any(value is not None for value in live_args):
         parser.error("Live flags require --live.")
-    if bool(args.baseline) != bool(args.candidate) or not (args.report or args.baseline):
+    if not saved or bool(args.before_bundle) != bool(args.after_bundle):
+        parser.error("Select saved artifacts. Run comparisons require both bundles.")
+    if bool(args.baseline) != bool(args.candidate):
         parser.error("Provide --report and/or the pair --baseline and --candidate.")
 
     results = {}
     try:
+        if args.before_bundle:
+            results["compare_spark_runs"] = compare_spark_runs(args.before_bundle, args.after_bundle)
         if args.report:
             results["inspect_spark_run"] = REPORT.validate_python(_load(args.report, 64 * 1024))
         if args.baseline:

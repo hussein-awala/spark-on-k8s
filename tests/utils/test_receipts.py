@@ -151,3 +151,12 @@ assert RunHandle.from_receipt(run_path) == server.run
 """
     flags = ["-I"] if sys.flags.isolated else []
     subprocess.run([sys.executable, *flags, "-B", "-c", code, str(path)], check=True)
+
+
+def test_receipt_writer_cannot_append_to_a_published_inode(tmp_path):
+    path = tmp_path / "receipt.json"
+    with receipt_writer(path) as publish:
+        publish(RUN)
+        with pytest.raises(FileExistsError):
+            publish(RUN)
+    assert RunHandle.from_receipt(path) == RUN

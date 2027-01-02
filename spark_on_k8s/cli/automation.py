@@ -10,6 +10,8 @@ import click
 from spark_on_k8s.utils.run import WaitDeadline, is_transport_timeout
 from spark_on_k8s.utils.spark_app_status import DriverIdentityMismatch, SparkAppDeletedError, SparkAppStatus
 
+_INCIDENT_OPERATIONS = {"run_inspect", "run_capture", "run_review", "run_compare"}
+
 output_option = click.option(
     "--output", type=click.Choice(["text", "json"]), default="text", show_default=True
 )
@@ -119,7 +121,7 @@ def execution(operation: str, namespace: str, output: str):
             }
         else:
             code = 1
-            mismatch = operation == "run_inspect" and isinstance(error, DriverIdentityMismatch)
+            mismatch = operation in _INCIDENT_OPERATIONS and isinstance(error, DriverIdentityMismatch)
             result["error"] = {
                 "code": "identity_mismatch" if mismatch else "operation_error",
                 "message": str(error),
@@ -127,7 +129,7 @@ def execution(operation: str, namespace: str, output: str):
     else:
         if operation in {"wait", "submit", "run_wait"} and result.get("status") is not None:
             code = outcome_code(result["status"])
-    if operation == "run_inspect":
+    if operation in _INCIDENT_OPERATIONS:
         # The report can leave the cluster. Never include a receipt, namespace,
         # exception message, or any partial result on an unsuccessful inspection.
         result.pop("namespace", None)

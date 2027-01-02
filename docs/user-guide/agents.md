@@ -39,6 +39,10 @@ that the report may be shared with the chosen assistant.
 | The driver is gone | Prefer a saved report. An operator can [check recorded metadata](run-history.md#look-up-a-saved-run-after-cleanup) using the namespace and original driver UID. Check collector freshness. If the record is missing or ambiguous, leave the result unknown. |
 | A different launcher | Use [`inspect_driver`](run-inspection.md#collect-from-python) with an independently recorded driver UID. Never select a replacement by name. |
 
+## More workflows
+
+- [Capture and compare run evidence](evidence.md) — Save private evidence and compare two attempts after the drivers have gone away.
+
 ### Preserve evidence on a CI failure
 
 In a trusted runner, set `attempt_dir` to a fresh, private directory for this

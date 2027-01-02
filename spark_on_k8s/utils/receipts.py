@@ -20,18 +20,30 @@ def receipt_writer(destination: Path | None, *, field: str = "run"):
     if destination is None:
         yield lambda run: None
         return
+    with private_json_writer(destination, "Receipt", _MAX_RECEIPT_BYTES) as publish:
+        yield lambda run: publish({"schema_version": 1, field: run.to_dict()})
+
+
+@contextmanager
+def private_json_writer(destination: Path, label: str, limit: int):
+    """Preflight a new path and publish one private document atomically."""
     destination = destination.expanduser().absolute()
     if os.path.lexists(destination):
-        raise FileExistsError("Receipt destination already exists; choose a new file")
-    descriptor, temporary = tempfile.mkstemp(prefix=".spark-receipt-", dir=destination.parent)
+        raise FileExistsError(f"{label} destination already exists; choose a new file")
+    descriptor, temporary = tempfile.mkstemp(prefix=f".spark-{label.lower()}-", dir=destination.parent)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            attempted = False
 
-            def write(run):
-                json.dump({"schema_version": 1, field: run.to_dict()}, stream)
+            def write(document):
+                nonlocal attempted
+                if attempted:
+                    raise FileExistsError("Publication already attempted")
+                attempted = True
+                json.dump(document, stream, allow_nan=False)
                 stream.write("\n")
-                if stream.tell() > _MAX_RECEIPT_BYTES:
-                    raise ValueError("Receipt exceeds 64 KiB")
+                if stream.tell() > limit:
+                    raise ValueError(f"{label} exceeds {limit // 1024} KiB")
                 stream.flush()
                 os.fsync(stream.fileno())
                 # Hard-link publication is atomic and never replaces an existing path.

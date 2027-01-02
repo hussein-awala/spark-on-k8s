@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spark Data Quality"
+  short_description: "Reconcile validation results with an output contract"
+  default_prompt: "Use $spark-data-quality to decide whether these aggregate checks support accepting this batch."

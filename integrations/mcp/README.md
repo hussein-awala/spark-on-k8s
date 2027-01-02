@@ -10,5 +10,15 @@ Experimental read-only tools for a local MCP stdio host.
   cluster identity and one or more approved run receipts. The host can request
   fresh observations only for the selected slots.
 
+With the matching SDK installed, file-only sessions can also compare
+[private run captures](../../docs/user-guide/evidence.md) and review
+[resource and cost assumptions](../../docs/user-guide/tuning.md).
+Two further session types run separately.
+
+- [Stage analysis](../../docs/user-guide/stage-analysis.md) reads fixed stage
+  attempts on a trusted Spark History Server.
+- [Workspace planning](../../docs/user-guide/workspace-checks.md) previews one
+  named synthetic check at a time. Execution stays outside MCP.
+
 Keep the process and its input files private to one trusted operator. Review the
 categories, counts and times the host may forward to its model provider.

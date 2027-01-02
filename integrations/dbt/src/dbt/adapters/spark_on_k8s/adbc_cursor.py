@@ -71,6 +71,40 @@ def _bound_plan(sql, bindings):
     return plan.SerializeToString()
 
 
+def _spark_sql_message(error: BaseException) -> str | None:
+    """Return only a structured Spark statement error, never a native transport diagnostic."""
+    from adbc_driver_manager import Error
+    from google.protobuf.message import DecodeError
+    from google.rpc import code_pb2, error_details_pb2, status_pb2
+
+    # Foundry 0.5.0 reports even an unresolved column as ADBC IO. Distinguish
+    # SQL syntax, catalog, constraint and data errors using Spark's SQLSTATE.
+    # Session, cancellation, connection and unknown outcomes stay fail-closed.
+    if not isinstance(error, Error) or not re.fullmatch(
+        r"(?:07|0A|21|22|23|24|2B|38|39|3F|42|46|51|54|P0)[A-Z0-9]{3}", error.sqlstate or ""
+    ):
+        return None
+    try:
+        raw = dict(error.details or ()).get(b"spark.connect.grpc_status")
+        if not raw:
+            return None
+        status = status_pb2.Status.FromString(raw)
+        if status.code != code_pb2.INTERNAL:
+            return None
+        info = error_details_pb2.ErrorInfo()
+        for detail in status.details:
+            if (
+                detail.Unpack(info)
+                and info.domain == "org.apache.spark"
+                and info.metadata.get("sqlState") == error.sqlstate
+                and info.metadata.get("errorClass")
+            ):
+                return status.message or None
+    except (DecodeError, TypeError, ValueError):
+        return None
+    return None
+
+
 class AdbcConnectionWrapper(SparkConnectionWrapper):
     """One native SQL connection and bounded control RPCs for the same session."""
 
@@ -248,12 +282,15 @@ class AdbcConnectionWrapper(SparkConnectionWrapper):
             self._ensure_active()
             self._table = table
         except BaseException as error:
+            if self._gateway is None:
+                raise
+            message = _spark_sql_message(error)
+            if message:
+                # dbt handles missing schemas and can continue independent
+                # models. The gateway still decides whether to retire the driver.
+                raise DbtRuntimeError(message) from None
             self._invalidate()
-            if (
-                self._gateway is not None
-                and isinstance(error, Exception)
-                and not isinstance(error, DbtRuntimeError)
-            ):
+            if isinstance(error, Exception) and not isinstance(error, DbtRuntimeError):
                 raise DbtRuntimeError(
                     "Gateway ADBC statement failed. Verify the outcome before retrying."
                 ) from None

@@ -23,6 +23,18 @@ if TYPE_CHECKING:
 
 _CREATE = {"Config", "AnalyzePlan", "ArtifactStatus", "ExecutePlan"}
 _STREAM = {"ExecutePlan", "ReattachExecute"}
+# Spark can also send a plain application error without a google.rpc.Status.
+# Do not relay transport diagnostics such as connection targets on UNAVAILABLE.
+_APPLICATION_ERRORS = {
+    grpc.StatusCode.INVALID_ARGUMENT,
+    grpc.StatusCode.NOT_FOUND,
+    grpc.StatusCode.ALREADY_EXISTS,
+    grpc.StatusCode.FAILED_PRECONDITION,
+    grpc.StatusCode.ABORTED,
+    grpc.StatusCode.OUT_OF_RANGE,
+    grpc.StatusCode.INTERNAL,
+    grpc.StatusCode.DATA_LOSS,
+}
 _STATUS = {
     "invalid": grpc.StatusCode.INVALID_ARGUMENT,
     "unauthenticated": grpc.StatusCode.UNAUTHENTICATED,
@@ -39,6 +51,16 @@ _BACKEND_OPTIONS = (
     ("grpc.max_receive_message_length", 128 << 20),
     ("grpc.max_send_message_length", 128 << 20),
 )
+
+
+class _SparkFailure(Exception):
+    """Diagnostics for the authenticated caller of a pinned Spark RPC only."""
+
+    def __init__(self, error, trailers):
+        super().__init__("Spark application error.")
+        self.code = error.code()
+        self.details = error.details()
+        self.trailers = trailers
 
 
 def _identifier(value: str) -> str:
@@ -70,6 +92,14 @@ def _remaining(context, limit):
 
 
 def _verify(route: Route, reply, operation_id: str | None = None):
+    # Spark 4.3 omits both IDs on this one lookup. Its request still carries
+    # the pinned server ID. Reject a partial identity or an explicit mismatch.
+    if (
+        isinstance(reply, pb.FetchErrorDetailsResponse)
+        and not reply.session_id
+        and not reply.server_side_session_id
+    ):
+        return
     if (
         reply.session_id != route.session_id
         or not reply.server_side_session_id
@@ -142,32 +172,85 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             raise
 
     @contextmanager
-    def _watch(self, channel, route, credential, user, policy):
-        # A long query may produce no batches between lease renewals. Bound the
-        # watchdog lifetime to its call, including on cancellation or disconnect.
+    def _watch(self, channel, route, credential, user, policy, confirmed_until):
+        # Only a successful read of both authorities can move this deadline.
+        # A separate timer must close the stream even if a pool checkout or a
+        # filesystem read is blocked beyond the last confirmed lease.
+        deadline = min(confirmed_until, user.valid_until)
+        if deadline <= time.monotonic():
+            raise GatewayError("lost", "Lease or credential expired before dispatch.")
         stopped = Event()
+        changed = Event()
         lost = Event()
 
-        def watch():
-            while not stopped.wait(min(30, max(0.1, policy.lease_seconds / 3))):
-                try:
-                    if self.authenticate(credential) != user:
-                        raise GatewayError("unauthenticated", "Grant changed.")
-                    self.store.touch(route)
-                except Exception:
-                    lost.set()
-                    channel.close()
-                    return
+        def expire():
+            if not stopped.is_set():
+                lost.set()
+                stopped.set()
+                channel.close()
 
-        thread = Thread(target=watch, daemon=True)
-        thread.start()
+        def timer():
+            while True:
+                # Check the stop flag after clearing the wake-up. A shutdown
+                # between those steps must never sleep for the whole lease.
+                changed.clear()
+                if stopped.is_set():
+                    return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    expire()
+                    return
+                changed.wait(remaining)
+
+        def watch():
+            nonlocal deadline
+            interval = min(30, policy.lease_seconds / 3)
+            retry = 0.1
+            delay = interval
+            while not stopped.wait(min(delay, max(0.05, (deadline - time.monotonic()) / 3))):
+                if time.monotonic() >= deadline:
+                    expire()
+                    return
+                try:
+                    current = self.authenticate(credential)
+                    if current != user:
+                        raise GatewayError("unauthenticated", "Grant changed.")
+                    if stopped.is_set():
+                        return
+                    renewed = self.store.touch(route)
+                except GatewayError as error:
+                    if error.code == "unavailable":
+                        delay = retry
+                        retry = min(2, retry * 2)
+                        continue
+                    expire()
+                    return
+                except Exception:
+                    expire()
+                    return
+                # A late response cannot resurrect an expired call.
+                if time.monotonic() >= min(deadline, current.valid_until, renewed):
+                    expire()
+                    return
+                deadline = min(current.valid_until, renewed)
+                changed.set()
+                delay, retry = interval, 0.1
+
+        guard = Thread(target=timer, daemon=True)
+        worker = Thread(target=watch, daemon=True)
+        guard.start()
+        worker.start()
         try:
             yield
         finally:
             stopped.set()
-            thread.join()
-        if lost.is_set():
-            raise GatewayError("lost", "Session authorization or ownership lost.")
+            changed.set()
+            guard.join()
+            # A stalled check can no longer extend this call. Its registry
+            # mutation is independently fenced by the session and lease IDs.
+            worker.join(timeout=0.1)
+            if lost.is_set() or time.monotonic() >= deadline:
+                raise GatewayError("lost", "Session authorization or ownership lost.") from None
 
     def _release(self, route, request, context, stub):
         # ReleaseSession has no observed-server field. Fence later admissions
@@ -205,7 +288,8 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 route = self._bootstrap(stub, route, request, context)
             if not route.server_id:
                 raise GatewayError("lost", "Missing Spark session identity.")
-            if self.authenticate(credential) != user:
+            current = self.authenticate(credential)
+            if current != user:
                 raise GatewayError("unauthenticated", "Grant changed during startup.")
             if method == "ReleaseSession":
                 yield self._release(route, request, context, stub)
@@ -215,11 +299,11 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             # A second ExecutePlan with this key is rejected even on a different
             # replica. Reattachment is a new transport call to the original plan.
             call_id = request.operation_id if method == "ExecutePlan" else str(uuid4())
-            self.store.begin(route, call_id)
+            confirmed_until = self.store.begin(route, call_id)
             success = False
             terminal = None
             try:
-                with self._watch(channel, route, credential, user, policy):
+                with self._watch(channel, route, credential, current, policy, confirmed_until):
                     result = getattr(stub, method)(request, timeout=_remaining(context, 3600))
                     if method in _STREAM:
                         # Stream batches directly. Hold only the terminal marker:
@@ -249,6 +333,17 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                         ):
                             raise GatewayError("lost", "Unexpected operation release response.")
                 success = True
+            except grpc.RpcError as error:
+                # PySpark needs the original message and binary Status together
+                # to reconstruct typed errors and fetch their enriched details.
+                trailers = tuple(
+                    (key, value)
+                    for key, value in error.trailing_metadata() or ()
+                    if key == "grpc-status-details-bin"
+                )
+                if trailers or error.code() in _APPLICATION_ERRORS:
+                    raise _SparkFailure(error, trailers) from None
+                raise
             except GatewayError as error:
                 if error.code == "lost":
                     self.store.poison(route)
@@ -269,9 +364,11 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 yield from self._dispatch(method, request, context)
         except GatewayError as error:
             context.abort(_STATUS[error.code], str(error))
+        except _SparkFailure as error:
+            context.set_trailing_metadata(error.trailers)
+            context.abort(error.code, error.details)
         except grpc.RpcError as error:
-            # Spark's status details and binary trailers can contain SQL text,
-            # JVM traces or backend addresses. Preserve the code, never those bytes.
+            # Keep bootstrap, release probes and transport failures private.
             context.abort(error.code(), "Spark RPC failed. Verify write outcomes before retrying.")
         except Exception:
             context.abort(grpc.StatusCode.UNAVAILABLE, "Gateway unavailable. Verify pending writes.")

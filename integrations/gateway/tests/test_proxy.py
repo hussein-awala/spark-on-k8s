@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event
@@ -11,6 +12,8 @@ from uuid import uuid4
 
 import grpc
 import pytest
+from google.rpc import error_details_pb2, status_pb2
+from grpc_status import rpc_status
 from pyspark.sql.connect import proto as pb
 from pyspark.sql.connect.proto import base_pb2_grpc as rpc
 from spark_on_k8s_gateway.contracts import GatewayError, Policy, Principal, Route
@@ -20,6 +23,7 @@ AUTH = (("authorization", "Bearer client"),)
 USER = Principal("alice", "batch")
 POLICY = Policy("batch", "v1", 1, 4, 60, 3, 5, {})
 SPOOF = pb.UserContext(user_id="bob", user_name="bob")
+SQL_ERROR = "[SCHEMA_NOT_FOUND] The schema 'missing_database' cannot be found."
 
 
 def authenticate(header):
@@ -44,6 +48,16 @@ class Spark(rpc.SparkConnectServiceServicer):
         name = request.DESCRIPTOR.name.removesuffix("Request")
         if name == "ReattachExecute":
             name = "ExecutePlan"
+        if self.failure in {"sql", "plain"} and name in {"AnalyzePlan", "ExecutePlan", "Config"}:
+            metadata = [("private", "sensitive")]
+            if self.failure == "sql":
+                status = status_pb2.Status(code=grpc.StatusCode.INTERNAL.value[0], message=SQL_ERROR)
+                status.details.add().Pack(
+                    error_details_pb2.ErrorInfo(metadata={"errorClass": "SCHEMA_NOT_FOUND", "errorId": "id"})
+                )
+                metadata.extend(rpc_status.to_status(status).trailing_metadata)
+            context.set_trailing_metadata(metadata)
+            context.abort(grpc.StatusCode.INTERNAL, SQL_ERROR)
         if name == self.failure:
             context.set_trailing_metadata((("private", "sensitive"),))
             context.abort(grpc.StatusCode.UNAVAILABLE, "sensitive details")
@@ -55,6 +69,20 @@ class Spark(rpc.SparkConnectServiceServicer):
 
     def Config(self, request, context):
         return self.reply(request, context, pairs=[pb.KeyValue(key="spark.app.id", value=self.app_id)])
+
+    def AnalyzePlan(self, request, context):
+        return self.reply(request, context)
+
+    def FetchErrorDetails(self, request, context):
+        response = self.reply(request, context)
+        response.errors.add(message=SQL_ERROR)
+        if self.failure == "mismatch":
+            response.server_side_session_id = str(uuid4())
+        else:
+            response.session_id = ""
+            if self.failure != "partial":
+                response.server_side_session_id = ""
+        return response
 
     def ExecutePlan(self, request, context):
         try:
@@ -108,6 +136,7 @@ def relay():
     endpoint = f"127.0.0.1:{server.add_insecure_port('127.0.0.1:0')}"
     route = Route(str(uuid4()), str(uuid4()), endpoint, backend.app_id, str(uuid4()), None, True)
     store.bind.return_value = route
+    store.begin.return_value = store.touch.return_value = time.monotonic() + POLICY.lease_seconds
 
     def activate(bound, server_id):
         store.bind.return_value = replace(bound, bootstrap=False, server_id=server_id)
@@ -255,6 +284,61 @@ def test_ambiguous_release_blocks_handoff(relay):
         )
     assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
     relay.store.end_session.assert_called_once_with(relay.store.bind.return_value, success=False)
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("failure", ["sql", "plain"])
+def test_spark_application_diagnostics_reach_only_the_calling_client(relay, caplog, streaming, failure):
+    relay.stub.Config(pb.ConfigRequest(session_id=relay.session), metadata=AUTH, timeout=5)
+    relay.backend.failure = failure
+    with pytest.raises(grpc.RpcError) as raised:
+        if streaming:
+            list(relay.stub.ExecutePlan(plan(relay), metadata=AUTH, timeout=5))
+        else:
+            relay.stub.AnalyzePlan(pb.AnalyzePlanRequest(session_id=relay.session), metadata=AUTH, timeout=5)
+    error = raised.value
+    assert error.code() == grpc.StatusCode.INTERNAL and error.details() == SQL_ERROR
+    assert "private" not in dict(error.trailing_metadata())
+    assert "missing_database" not in caplog.text
+    status = rpc_status.from_call(error)
+    if failure == "plain":
+        assert status is None
+        return
+    info = error_details_pb2.ErrorInfo()
+    assert status.details[0].Unpack(info)
+    assert info.metadata["errorClass"] == "SCHEMA_NOT_FOUND"
+    details = pb.FetchErrorDetailsRequest(session_id=relay.session, error_id=info.metadata["errorId"])
+    result = relay.stub.FetchErrorDetails(details, metadata=AUTH, timeout=5)
+    assert not result.session_id and not result.server_side_session_id
+    assert result.errors[0].message == SQL_ERROR
+    relay.store.bind.assert_called_with(USER, POLICY, relay.session, None, create=False, observed=None)
+    assert relay.backend.calls[-1][0].client_observed_server_side_session_id == relay.backend.server_id
+    relay.stub.ReleaseSession(pb.ReleaseSessionRequest(session_id=relay.session), metadata=AUTH, timeout=5)
+    relay.store.end_session.assert_called_once_with(relay.store.bind.return_value, success=True)
+    relay.store.poison.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["mismatch", "partial"])
+def test_error_lookup_rejects_an_inconsistent_identity(relay, failure):
+    relay.stub.Config(pb.ConfigRequest(session_id=relay.session), metadata=AUTH, timeout=5)
+    relay.backend.failure = failure
+    with pytest.raises(grpc.RpcError) as error:
+        relay.stub.FetchErrorDetails(
+            pb.FetchErrorDetailsRequest(session_id=relay.session, error_id="id"), metadata=AUTH, timeout=5
+        )
+    assert error.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    relay.store.poison.assert_called_once_with(relay.store.bind.return_value)
+
+
+def test_forwarding_never_exposes_unverified_bootstrap_errors(relay):
+    relay.backend.failure = "sql"
+    with pytest.raises(grpc.RpcError) as error:
+        list(relay.stub.ExecutePlan(plan(relay), metadata=AUTH, timeout=5))
+    assert error.value.code() == grpc.StatusCode.INTERNAL
+    assert "missing_database" not in error.value.details()
+    assert not error.value.trailing_metadata()
+    relay.store.poison.assert_called_once_with(relay.route)
+    relay.store.begin.assert_not_called()
 
 
 def test_wrong_application_never_receives_user_plan(relay):

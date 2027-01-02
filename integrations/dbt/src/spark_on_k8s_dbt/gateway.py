@@ -20,6 +20,14 @@ from dbt_common.exceptions import DbtRuntimeError
 _CONTROL_TIMEOUT = 5
 
 
+class _Unavailable(DbtRuntimeError):
+    """A temporary control-plane failure gives no new ownership evidence."""
+
+
+class _Busy(_Unavailable):
+    """The gateway rejected admission before assigning capacity."""
+
+
 @dataclass(frozen=True)
 class GatewayConfig:
     api_url: str
@@ -115,8 +123,18 @@ class GatewayLease:
                 )
                 response = client.getresponse()
                 if not 200 <= response.status < 300:
-                    raise DbtRuntimeError(f"Gateway reservation request failed (HTTP {response.status})")
+                    message = f"Gateway reservation request failed (HTTP {response.status})"
+                    if response.status == 429:
+                        raise _Busy(message)
+                    if response.status in (408, 502, 503, 504):
+                        raise _Unavailable(message)
+                    raise DbtRuntimeError(message)
                 data = response.read(65537)
+            except ssl.SSLError:
+                # Never turn a TLS verification failure into a renewal grace period.
+                raise
+            except OSError:
+                raise _Unavailable("Gateway control request interrupted") from None
             finally:
                 client.close()
             if len(data) > 65536:
@@ -124,6 +142,7 @@ class GatewayLease:
             lease = json.loads(data)
             if (
                 lease["request_id"] != self.request_id
+                or type(lease["slots"]) is not int
                 or lease["slots"] != self.config.slots
                 or str(UUID(lease["id"])) != lease["id"]
                 or str(UUID(lease["driver_id"])) != lease["driver_id"]
@@ -138,6 +157,7 @@ class GatewayLease:
 
     def _ready(self, lease):
         try:
+            observed = time.monotonic()
             expires = datetime.fromisoformat(lease["expires_at"])
             remaining = (expires - datetime.now(UTC)).total_seconds()
             if (
@@ -145,12 +165,14 @@ class GatewayLease:
                 or remaining <= 0
                 or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", lease["app_id"])
                 or (self.app_id and self.app_id != lease["app_id"])
+                # A delayed reply cannot revive a previously expired lease.
+                or (self.app_id and time.monotonic() >= self._expires)
             ):
                 raise ValueError
         except (KeyError, ValueError, TypeError):
             raise DbtRuntimeError("Gateway did not confirm a live reservation for this driver") from None
         self.app_id = lease["app_id"]
-        self._expires = time.monotonic() + remaining
+        self._expires = observed + remaining
 
     def acquire(self, cancelled, record):
         deadline = time.monotonic() + self.config.startup_timeout
@@ -163,9 +185,17 @@ class GatewayLease:
                 raise DbtRuntimeError("Gateway startup timed out")
             return min(remaining, _CONTROL_TIMEOUT)
 
-        lease = self._call(
-            "POST", payload={"request_id": self.request_id, "slots": self.config.slots}, timeout=budget()
-        )
+        intent = {"request_id": self.request_id, "slots": self.config.slots}
+        delay = 1.0
+        while True:
+            try:
+                lease = self._call("POST", payload=intent, timeout=budget())
+                break
+            except _Busy:
+                # The last run may still be returning this profile's only driver.
+                # Retry only admission, with the original idempotency key and deadline.
+                cancelled.wait(min(delay, budget()))
+                delay = min(4.0, delay * 2)
         self.id, self.driver_id = lease["id"], lease["driver_id"]
         record()
         while lease.get("state") == "starting":
@@ -177,10 +207,23 @@ class GatewayLease:
         self._thread.start()
 
     def _renew(self):
-        while not self._stop.wait(max(0.1, min(30, (self._expires - time.monotonic()) / 3))):
+        retry = 0.0
+        while True:
+            remaining = max(0.0, self._expires - time.monotonic())
+            delay = retry or max(0.1, min(30, remaining / 3))
+            if self._stop.wait(min(delay, remaining)):
+                return
+            remaining = self._expires - time.monotonic()
+            if remaining <= 0 or self._failed.is_set():
+                self.invalidate()
+                return
             try:
-                self.require_active()
-                self._ready(self._call("POST", f"/{self.id}/renew"))
+                lease = self._call("POST", f"/{self.id}/renew", timeout=min(_CONTROL_TIMEOUT, remaining))
+                self._ready(lease)
+                retry = 0.0
+            except _Unavailable:
+                # Workers remain bounded by the previous confirmed expiry.
+                retry = min(2.0, retry * 2) if retry else 0.25
             except Exception:
                 self.invalidate()
                 return

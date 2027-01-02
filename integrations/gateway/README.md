@@ -21,11 +21,13 @@ trusted workload identity. A profile caps all drivers across principals,
 including pending, deleting and quarantined generations.
 
 If creation is ambiguous, the controller never resubmits that generation.
-A delayed receipt permits cleanup only. A missing receipt or failed delete
-can leave a quarantined driver consuming capacity. Investigate with the
-operator's original cluster and ownership evidence. Never adopt or delete a
-same-name replacement. The driver's Kubernetes runtime limit is a final
-backstop independent of lease renewal.
+Only a proven rejection before creation releases the slot immediately.
+A delayed receipt permits cleanup only. Failed UID-checked deletes retry
+after 2, 4, 8 and 16 seconds. After five attempts, quarantine holds the
+slot until an operator requests another verified cleanup. Missing receipts
+require a separate absence check after fencing the original submitter.
+Never adopt or delete a same-name replacement. The driver's Kubernetes
+runtime limit is a final backstop independent of lease renewal.
 
 Keep terminal request and session records to reject delayed retries. Monitor
 PostgreSQL size and back it up. A restored or lagging database cannot safely
@@ -164,6 +166,7 @@ management API returns no backend addresses or credentials.
 | `GET /v1/overview` | Operator view of active totals and at most 100 recent records per resource, including history. |
 | `GET /v1/runs/{lease_id}` | Operator lookup of a reservation, its time window, Spark app ID, driver Pod UID and up to 100 sessions. Follow `?after=<next_after>` until null. |
 | `POST /v1/drivers/{id}/drain` | Operator request to retire the generation after the current run. The controller confirms deletion separately. |
+| `POST /v1/drivers/{id}/reconcile` | Operator request to recheck a quarantined generation. HTTP 202 queues the check and keeps capacity reserved. |
 | `GET /metrics` | Operator-only aggregate driver, lease and session gauges. |
 | `GET /healthz`, `GET /readyz` | Public process liveness and registry availability. Neither proves Spark or Kubernetes readiness. |
 
@@ -190,6 +193,36 @@ Run `migrate` before updating existing deployments. It adds nullable evidence
 fields, preserving earlier records. Rebuild the packaged console with
 `npm ci && npm run build` in `frontend/` before building the wheel.
 
+## Recover quarantined capacity
+
+Use an operator credential on the management origin. The driver ID is the
+registry generation UUID. Inspect `recovery` on the overview or locate the
+generation from its reservation. Drain returns HTTP 409 for quarantine.
+
+- For `retry_delete`, confirm **Retry cleanup** in the console or send `{"action":"retry_delete"}` to
+  `POST /v1/drivers/{id}/reconcile`. This starts another bounded series of
+  cleanup attempts with the stored ownership receipt. The controller checks
+  UIDs and waits for dependents to disappear.
+- For `verify_absence`, pause admission and stop every controller that could
+  still submit the original attempt. Confirm outstanding Kubernetes requests
+  have settled using the original cluster's audit records. Verify the exact
+  namespace and profile revision, investigate resources with the generation
+  marker (first 16 hex digits of the driver UUID), and resolve any remaining
+  ownership uncertainty. A name match alone never authorizes deletion.
+  If these steps cannot be verified, keep the generation quarantined.
+  Otherwise obtain the original namespace UID with
+  `kubectl get namespace <compute-namespace> -o jsonpath='{.metadata.uid}'`
+  and send `{"action":"verify_absence","namespace_uid":"<original-uid>","fenced":true}`
+  to the same endpoint. The flag attests that the original submitter and
+  outstanding writes are fenced. Start a fresh controller. It performs a
+  read-only inventory of Pods, Services and ConfigMaps and checks the
+  namespace UID before and after the scan. Any match or failed check keeps
+  the generation quarantined. Older records without a stored namespace UID
+  require the operator to establish it from the original audit evidence.
+
+Only a confirmed `gone` state frees capacity. Check the registry if an HTTP
+reply is lost. Each accepted request records the latest operator and time.
+
 ## Scale and recovery
 
 Scale edge replicas for concurrent streams and network traffic. Each instance
@@ -214,8 +247,18 @@ its temporary objects. Control calls cannot provision replacement compute.
 The gateway never resends an execution to recover a missing result. A new
 operation ID is a new request. Verify table commits independently before
 retrying any interrupted write. SQL, plans and Arrow bytes are never stored
-in the registry. The proxy sanitizes backend errors and strips their trailers,
-so detailed troubleshooting may require private driver logs.
+in the registry. The authenticated caller receives Spark application error
+messages and the binary status trailer needed to interpret typed SQL errors.
+Treat client logs as sensitive. The gateway keeps SQL diagnostics out of its
+own logs and hides bootstrap and transport details. Even a handled statement
+error currently disqualifies this driver from the next warm handoff.
+
+In-flight calls retry a temporarily unavailable registry or identity file
+only within the last confirmed lease and credential lifetime. A revocation,
+changed grant, lost session or expiry stops the call. A missed check never
+extends that deadline. New calls still require live authorization and
+registry access. If final accounting cannot be confirmed, check the write
+outcome before retrying.
 
 This service assumes trusted client code. It does not sandbox arbitrary Spark
 SQL or provide row-level authorization. Only gateway and controller Pods should

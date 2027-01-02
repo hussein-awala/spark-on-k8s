@@ -164,6 +164,14 @@ def test_trust_must_be_explicit(client, config):
             ConnectEngine(client, config, idle_timeout=5, **kwargs)
 
 
+def test_invalid_access_and_config_rejected_even_on_trusted_network(client, config):
+    with pytest.raises(ValueError, match="context manager factory"):
+        ConnectEngine(client, config, idle_timeout=5, allow_insecure=True, access="tunnel")
+    with pytest.raises(ValueError, match="ConnectServerConfig"):
+        ConnectEngine(client, {"max_runtime": 3600}, idle_timeout=5, allow_insecure=True)
+    client.create_connect_server.assert_not_called()
+
+
 def test_concurrent_first_use_and_draining(engine, client, timers, config):
     assert engine.handle is None
     client.create_connect_server.assert_not_called()
@@ -257,11 +265,30 @@ def test_timeout_retains_receipt_and_retries_same_server(engine, client, timers)
     assert client.wait_connect_server_ready.call_count == 2
 
 
-def test_uncertain_create_stops_automatic_resubmission(client, engine):
-    client.create_connect_server.side_effect = ConnectServerCreateError("uncertain", run=handle("first").run)
-    with pytest.raises(ConnectServerCreateError) as failure, engine.lease():
+def test_starting_status_invalidates_cached_readiness_until_rechecked(client, engine):
+    client.connect_server_status.side_effect = [{"status": "starting"}, {"status": "running"}]
+    client.wait_connect_server_ready.side_effect = [{}, ConnectServerTimeout(handle("first")), {}]
+    with engine.lease():
+        pass
+    with pytest.raises(ConnectServerTimeout), engine.lease():
         pytest.fail()
-    assert failure.value.run == handle("first").run
+    with engine, engine.lease():
+        assert engine.handle == handle("first")
+        assert client.wait_connect_server_ready.call_count == 3
+    client.create_connect_server.assert_called_once()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_uncertain_create_stops_automatic_resubmission(client, engine, interrupted):
+    error = (
+        KeyboardInterrupt() if interrupted else ConnectServerCreateError("uncertain", run=handle("first").run)
+    )
+    client.create_connect_server.side_effect = error
+    with pytest.raises(type(error)) as failure, engine.lease():
+        pytest.fail()
+    assert failure.value is error
+    if not interrupted:
+        assert failure.value.run == handle("first").run
     with pytest.raises(ConnectServerError, match="closed"), engine.lease():
         pytest.fail()
     client.create_connect_server.assert_called_once()
@@ -314,6 +341,19 @@ def test_application_error_survives_cleanup_failure(engine, client):
         raise KeyError("query")
     assert "cleanup also failed" in original.value.__notes__[0]
     assert engine.handle == handle("first")
+
+
+def test_clean_exit_reports_deletion_timeout_and_keeps_receipt_for_retry(engine, client):
+    client.wait_connect_server_deleted.side_effect = [
+        TimeoutError("still deleting"),
+        {"status": "absent", "remaining_resources": []},
+    ]
+    with pytest.raises(TimeoutError, match="still deleting"), engine, engine.lease():
+        pass
+    assert engine.handle == handle("first")
+    engine.close()
+    assert client.wait_connect_server_deleted.call_args_list == [call(handle("first"))] * 2
+    assert engine.handle is None
 
 
 def test_missing_native_driver_before_provisioning(client, engine, dbapi):
@@ -493,6 +533,24 @@ def test_raw_sql_can_retry_connection_before_dispatch_only(dbapi):
     connection.cursor.return_value.__enter__.return_value.execute.assert_called_once_with(sql)
 
 
+@pytest.mark.parametrize("failure", [TimeoutError("private"), RuntimeError("private")])
+def test_failed_app_id_read_never_dispatches_sql_and_retries_only_transport_errors(dbapi, failure):
+    profile = ConnectProfile(endpoint="sc://localhost", tls=False)
+    connection = dbapi.connect.return_value
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchall.side_effect = failure
+    with (
+        patch("spark_on_k8s.adbc.time.sleep"),
+        pytest.raises(ConnectError, match="Could not read the ADBC application ID") as caught,
+        stream(profile, "INSERT INTO items VALUES (1)", retries=1, expected_app_id="first"),
+    ):
+        pytest.fail()
+    assert "private" not in str(caught.value)
+    attempts = 2 if isinstance(failure, TimeoutError) else 1
+    assert cursor.execute.call_args_list == [call("SET spark.app.id")] * attempts
+    assert dbapi.connect.call_count == connection.close.call_count == attempts
+
+
 @pytest.mark.parametrize(
     ("statement", "retries", "calls"),
     [
@@ -532,6 +590,8 @@ def test_stream_never_replays_errors_after_reader_delivery(dbapi):
 @pytest.mark.parametrize(
     ("statement", "retries"),
     [
+        (TableRead(None), 1),
+        (TableRead("items", ["id"]), 1),
         (TableRead("items; DROP TABLE products"), 1),
         (TableRead("items", ("id AS name",)), 1),
         (TableRead("items", ("x`",)), 1),

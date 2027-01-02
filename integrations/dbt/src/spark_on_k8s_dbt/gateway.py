@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, IncompleteRead
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -133,7 +133,7 @@ class GatewayLease:
             except ssl.SSLError:
                 # Never turn a TLS verification failure into a renewal grace period.
                 raise
-            except OSError:
+            except (OSError, IncompleteRead):
                 raise _Unavailable("Gateway control request interrupted") from None
             finally:
                 client.close()
@@ -147,6 +147,7 @@ class GatewayLease:
                 or str(UUID(lease["id"])) != lease["id"]
                 or str(UUID(lease["driver_id"])) != lease["driver_id"]
                 or (self.id and (lease["id"], lease["driver_id"]) != (self.id, self.driver_id))
+                or (self.app_id and lease["app_id"] != self.app_id)
             ):
                 raise ValueError
             return lease
@@ -191,16 +192,22 @@ class GatewayLease:
             try:
                 lease = self._call("POST", payload=intent, timeout=budget())
                 break
-            except _Busy:
-                # The last run may still be returning this profile's only driver.
-                # Retry only admission, with the original idempotency key and deadline.
+            except _Unavailable:
+                # A reply can be lost after allocation. The registry resolves
+                # the original request under the same identity, including on
+                # another replica. Never generate a new request ID here.
                 cancelled.wait(min(delay, budget()))
                 delay = min(4.0, delay * 2)
         self.id, self.driver_id = lease["id"], lease["driver_id"]
         record()
+        delay = 0.5
         while lease.get("state") == "starting":
-            cancelled.wait(min(0.5, budget()))
-            lease = self._call("GET", f"/{self.id}", timeout=budget())
+            cancelled.wait(min(delay, budget()))
+            try:
+                lease = self._call("GET", f"/{self.id}", timeout=budget())
+                delay = 0.5
+            except _Unavailable:
+                delay = min(4.0, delay * 2)
         budget()
         self._ready(lease)
         self._thread = threading.Thread(target=self._renew, name="dbt-gateway-renew", daemon=True)
@@ -237,12 +244,35 @@ class GatewayLease:
         if not self.id:
             raise DbtRuntimeError("Reservation acquisition unconfirmed. Verify expiry at the gateway.")
         clean = success and not self._failed.is_set() and time.monotonic() < self._expires
-        lease = self._call("POST", f"/{self.id}/release", {"success": clean})
+        lease = self._confirm_release(clean)
         if lease.get("state") not in {"released", "failed", "expired"}:
             raise DbtRuntimeError("Gateway release unconfirmed")
         if success and (not clean or lease["state"] != "released"):
             raise DbtRuntimeError("Gateway reservation ended without a confirmed clean return")
         return lease["state"]
+
+    def _confirm_release(self, clean):
+        # A failed cleanup reply does not tell us whether the run committed.
+        # Look up the original reservation before repeating its terminal intent.
+        deadline = time.monotonic() + 2 * _CONTROL_TIMEOUT
+        delay = 0.25
+        lookup = False
+        while (remaining := deadline - time.monotonic()) > 0:
+            timeout = min(_CONTROL_TIMEOUT, remaining)
+            try:
+                if not lookup:
+                    return self._call("POST", f"/{self.id}/release", {"success": clean}, timeout=timeout)
+                state = self._call("GET", f"/{self.id}", timeout=timeout)
+                if state.get("state") not in {"starting", "ready"}:
+                    return state
+                if clean and time.monotonic() >= self._expires:
+                    break
+                lookup = False
+            except _Unavailable:
+                lookup = True
+                time.sleep(min(delay, max(0, deadline - time.monotonic())))
+                delay = min(2.0, delay * 2)
+        raise DbtRuntimeError("Gateway release unconfirmed. Verify write outcomes before retrying.")
 
     def _metadata(self, context, callback):
         try:

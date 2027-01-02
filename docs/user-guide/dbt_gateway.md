@@ -72,12 +72,17 @@ reserving compute. Kubernetes checks are skipped. The wrapper requests capacity
 on the first connection. `slots` defaults to 4 and must cover workers and any
 concurrent metadata or hook sessions. `startup_timeout` defaults to 180 seconds
 and accepts whole seconds from 1 through 3600. A full pool can reject a request
-with HTTP 429. The wrapper retries that admission request with the same
-request ID and bounded backoff until cancellation or the startup deadline.
+with HTTP 429. The wrapper retries temporary admission and readiness failures
+with the same request ID and bounded backoff until cancellation or the
+original startup deadline. Keep the same principal during token rotation.
 It never falls back to private compute or retries a SQL plan.
 
 The wrapper renews the reservation while dbt runs and requests release after
-the last command. A temporary renewal outage can recover only within the
+the last command. If the release reply is lost, the wrapper checks that
+reservation before repeating the same release intent. Recovery has a
+ten-second request budget. A cleanup error can still turn a successful
+command into exit 2. Verify the destination before retrying any write.
+A temporary renewal outage can recover only within the
 last confirmed lease. A revoked credential or changed lease identity ends
 access immediately. A definite Spark SQL error fails the statement and
 allows dbt to keep building independent models. Keep client logs private

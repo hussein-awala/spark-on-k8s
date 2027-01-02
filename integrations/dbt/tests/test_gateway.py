@@ -5,6 +5,7 @@ import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -168,6 +169,66 @@ def test_failed_acquisition_cannot_start_another_driver(api, settings, owner):
     with pytest.raises(RuntimeError, match="cleanup failed"):
         owner.close(dbt_exit_code=1)
     assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize("phase", ["admission", "poll"])
+@pytest.mark.parametrize("failure", [503, TimeoutError(), ConnectionResetError(), IncompleteRead(b"")])
+def test_lost_startup_response_keeps_original_request(api, owner, settings, monkeypatch, phase, failure):
+    api.first = "starting" if phase == "poll" else "ready"
+    if phase == "admission":
+        api.status = failure
+
+    def wait(delay):
+        api.status = failure if phase == "poll" and len(api.calls) == 1 else 200
+
+    monkeypatch.setattr(owner._cancelled, "wait", wait)
+    lease = owner.ensure_gateway("connect", settings).connect_profile
+    assert api.calls[-2] == api.calls[-1]
+    assert api.calls[-1][0] == ("GET" if phase == "poll" else "POST")
+    assert api.calls[0][2]["request_id"] == lease.request_id
+    assert lease.id == api.lease_id
+    owner.close(dbt_exit_code=0)
+
+
+@pytest.mark.parametrize("success", [True, False])
+@pytest.mark.parametrize("committed", [True, False])
+def test_lost_release_requires_lookup_before_repeating_intent(manual_lease, monkeypatch, success, committed):
+    calls = []
+    terminal = "released" if success else "failed"
+
+    def call(method, suffix, payload=None, *, timeout):
+        calls.append((method, suffix, payload))
+        if len(calls) <= 2:
+            raise gateway._Unavailable("Outage")
+        return {"state": terminal if committed or method == "POST" else "ready"}
+
+    monkeypatch.setattr(manual_lease, "_call", call)
+    monkeypatch.setattr(gateway.time, "sleep", lambda delay: None)
+    assert manual_lease.release(success) == terminal
+    intent = ("POST", f"/{manual_lease.id}/release", {"success": success})
+    lookup = ("GET", f"/{manual_lease.id}", None)
+    assert calls == [intent, lookup, lookup] + ([] if committed else [intent])
+
+
+def test_release_outage_has_a_single_bounded_recovery_budget(manual_lease, monkeypatch):
+    delays = []
+    clock = SimpleNamespace(monotonic=lambda: sum(delays), sleep=delays.append)
+    monkeypatch.setattr(gateway, "time", clock)
+    call = Mock(side_effect=gateway._Unavailable("Outage"))
+    monkeypatch.setattr(manual_lease, "_call", call)
+    with pytest.raises(DbtRuntimeError, match="Verify write outcomes"):
+        manual_lease.release(True)
+    assert sum(delays) == 10
+    assert [c.args[0] for c in call.call_args_list].count("POST") == 1
+    assert call.call_args.kwargs["timeout"] <= 1
+
+
+@pytest.mark.parametrize("failure", [401, 403, 409, ssl.SSLError("TLS verification")])
+def test_release_definitive_error_is_not_retried(api, manual_lease, failure):
+    api.status = failure
+    with pytest.raises(DbtRuntimeError):
+        manual_lease.release(True)
+    assert len(api.calls) == 2
 
 
 def test_busy_admission_reuses_the_original_request(api, settings, owner, monkeypatch):

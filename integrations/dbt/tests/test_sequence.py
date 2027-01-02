@@ -198,6 +198,14 @@ def test_interrupt_during_a_command_starts_no_later_command(tmp_path, monkeypatc
     ]
 
 
+def test_returned_interrupt_stops_keep_going_without_a_signal(tmp_path, monkeypatch):
+    session = Session(monkeypatch, SimpleNamespace(success=False, exception=KeyboardInterrupt()), OK)
+    result = session.run(tmp_path, "--keep-going", "--", "build", "--", "seed")
+    assert result.exit_code == 130
+    assert session.events == [("invoke", "build"), ("close", 130)]
+    assert "1 interrupted, 1 not run" in result.stderr
+
+
 def test_interrupt_escaping_dbt_still_cleans_up_once(tmp_path, monkeypatch):
     session = Session(monkeypatch, OK)
     session.on_invoke[2] = lambda: signal.raise_signal(signal.SIGINT)

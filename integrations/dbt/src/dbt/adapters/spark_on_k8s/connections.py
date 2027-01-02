@@ -56,7 +56,10 @@ class SparkOnK8SConnectionManager(SparkConnectionManager):
             self._opening.add(pending)
         try:
             self._ensure_not_cancelled(pending)
-            endpoint = self.owner.ensure_endpoint(credentials.method, credentials.compute)
+            if credentials.gateway is not None:
+                endpoint = self.owner.ensure_gateway(credentials.method, credentials.gateway)
+            else:
+                endpoint = self.owner.ensure_endpoint(credentials.method, credentials.compute)
             self._ensure_not_cancelled(pending)
             if credentials.method == "thrift":
                 # dbt initially shares profile.credentials across worker threads.

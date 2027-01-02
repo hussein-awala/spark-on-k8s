@@ -14,6 +14,8 @@ from dbt.adapters.spark.connections import SparkConnectionWrapper
 from dbt.adapters.spark_on_k8s.query_timeout import statement_timer
 
 if TYPE_CHECKING:
+    from spark_on_k8s_dbt.gateway import GatewayLease
+
     from spark_on_k8s.connect import ConnectProfile
 
 
@@ -88,7 +90,7 @@ class ConnectConnectionWrapper(SparkConnectionWrapper):
 
     def __init__(
         self,
-        profile: ConnectProfile,
+        profile: ConnectProfile | GatewayLease,
         parameters: dict[str, str] | None = None,
         *,
         expected_app_id: str,

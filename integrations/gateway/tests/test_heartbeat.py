@@ -8,6 +8,7 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
+from spark_on_k8s_gateway import proxy
 from spark_on_k8s_gateway.contracts import GatewayError
 from spark_on_k8s_gateway.proxy import _Proxy
 from test_proxy import AUTH, POLICY, USER, plan, relay as relay
@@ -16,7 +17,8 @@ from test_proxy import AUTH, POLICY, USER, plan, relay as relay
 def test_temporary_registry_failure_does_not_cancel_or_replay_sql(relay):
     recovered = Event()
     relay.backend.failure = "wait"
-    relay.store.begin.side_effect = lambda *_: time.monotonic() + 1.5
+    relay.store.begin.side_effect = lambda *_, **__: time.monotonic() + 1.5
+    relay.store.finish.side_effect = [GatewayError("unavailable", "Failover"), None]
 
     def heartbeat(_):
         if relay.store.touch.call_count == 1:
@@ -31,8 +33,58 @@ def test_temporary_registry_failure_does_not_cancel_or_replay_sql(relay):
     relay.backend.resume.set()
     assert [r.arrow_batch.data for r in stream] == [b"second"]
     relay.store.begin.assert_called_once()
+    assert relay.store.finish.call_count == 2
+    assert relay.store.finish.call_args.kwargs["deadline"] > time.monotonic() + 1
     assert relay.store.finish.call_args.kwargs["success"] is True
     relay.store.poison.assert_not_called()
+
+
+@pytest.mark.parametrize("finishing", [False, True])
+@pytest.mark.parametrize("lease,client", [(1.0, 10.0), (10.0, 0.5), (10.0, 10.0)])
+def test_write_retries_stop_at_the_earliest_deadline(monkeypatch, finishing, lease, client):
+    clock = Mock()
+    clock.monotonic.return_value = 10.0
+
+    def advance(delay):
+        clock.monotonic.return_value += delay
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr(proxy, "time", clock)
+    context = Mock()
+    context.time_remaining.return_value = client
+    context.is_active.return_value = True
+    write = Mock(side_effect=GatewayError("unavailable", "Registry unavailable."))
+    with pytest.raises(GatewayError) as error:
+        proxy._registry_write(context, 10 + lease, write, finishing=finishing)
+    assert error.value.code == "unavailable"
+    assert ("Verify write outcomes" in str(error.value)) is finishing
+    deadline = 10 + min(lease, client, 3.0)
+    assert write.call_count > 1
+    assert all(call.args == (deadline,) for call in write.call_args_list)
+    assert deadline - 0.4 <= clock.monotonic() < deadline
+
+
+@pytest.mark.parametrize("reason", ["lost", "conflict", "unauthenticated", "forbidden"])
+def test_permanent_registry_failure_is_never_retried(reason):
+    context = Mock()
+    context.time_remaining.return_value = None
+    write = Mock(side_effect=GatewayError(reason, "Denied"))
+    with pytest.raises(GatewayError, match="Denied"):
+        proxy._registry_write(context, time.monotonic() + 10, write)
+    write.assert_called_once()
+
+
+def test_disconnect_stops_retries_but_permits_one_cleanup_attempt():
+    context = Mock()
+    context.is_active.return_value = False
+    context.time_remaining.return_value = 0
+    write = Mock(side_effect=GatewayError("unavailable", "Outage"))
+    with pytest.raises(GatewayError, match="disconnected"):
+        proxy._registry_write(context, time.monotonic() + 10, write)
+    write.assert_not_called()
+    with pytest.raises(GatewayError, match="Verify write outcomes"):
+        proxy._registry_write(context, time.monotonic() + 10, write, finishing=True)
+    write.assert_called_once()
 
 
 def test_temporary_identity_reload_and_later_explicit_renewal():

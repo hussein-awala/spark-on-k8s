@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS gateway_operations (
     finished boolean NOT NULL DEFAULT false,
     PRIMARY KEY (lease_id, session_id, id)
 );
+-- Existing rows have no recoverable dispatch attempt and stay fenced.
+ALTER TABLE gateway_operations ADD COLUMN IF NOT EXISTS attempt_id text;
 
 -- Keep the physical driver ID after retiring the private receipt. An older
 -- release may already have removed it. Never guess an end time from expiry.

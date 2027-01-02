@@ -41,6 +41,43 @@ def test_confirmed_lease_uses_database_deadline_and_only_implicit_heartbeat_exte
     assert store.touch(route) > start + 50
 
 
+def test_upgrade_preserves_legacy_operations_and_fences_completed_attempts(store, dsn):
+    route = open_session(store, reserve(store))
+    legacy, operation, attempt = uid(), uid(), uid()
+    with psycopg.connect(dsn) as db:
+        db.execute("ALTER TABLE gateway_operations DROP COLUMN attempt_id")
+        db.execute(
+            "INSERT INTO gateway_operations(lease_id,session_id,id) VALUES (%s,%s,%s)",
+            (route.lease_id, route.session_id, legacy),
+        )
+    with pytest.raises(GatewayError):
+        store.ping()
+    store.migrate()
+    store.ping()
+    with pytest.raises(GatewayError, match="already registered"):
+        store.begin(route, legacy, attempt_id=attempt)
+    store.finish(route, legacy, success=True)
+    store.begin(route, operation, attempt_id=attempt)
+    store.finish(route, operation, success=True)
+    with pytest.raises(GatewayError, match="already registered"):
+        store.begin(route, operation, attempt_id=attempt)
+
+
+def test_dispatch_budget_limits_waiting_on_the_driver_lock(store, dsn):
+    lease = reserve(store)
+    route = open_session(store, lease)
+    assert 0 < route.confirmed_until - time.monotonic() <= POLICY.lease_seconds
+    operation = uid()
+    with psycopg.connect(dsn) as db:
+        db.execute("SELECT id FROM gateway_drivers WHERE id=%s FOR UPDATE", (route.driver_id,))
+        start = time.monotonic()
+        with pytest.raises(GatewayError) as error:
+            store.begin(route, operation, deadline=start + 0.2)
+        assert error.value.code == "unavailable"
+        assert time.monotonic() - start < 1.5
+    store.begin(route, operation)
+
+
 def test_rejected_create_releases_capacity_and_fences_old_claim(store):
     previous = store.acquire(USER, POLICY, uid(), 1)
     task = store.next_task()

@@ -1,0 +1,36 @@
+# Build and pin your own gateway image. No public image is assumed.
+image: registry.example.invalid/spark-on-k8s-gateway:dev
+imagePullPolicy: IfNotPresent
+imagePullSecrets: []
+existingSecret: gateway-credentials
+tlsSecret: gateway-tls
+
+serve:
+  replicas: 2
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+controller:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+
+# Both the isolated compute namespace and driver service account must already exist.
+spark:
+  namespace: spark
+  serviceAccount: spark-driver
+  # Only needed where NetworkPolicy applies to the API server's Spark UI proxy requests.
+  apiServerCIDRs: []
+
+profiles:
+  analytics:
+    revision: "1"
+    max_drivers: 4
+    max_sessions: 8
+    idle_seconds: 300
+    lease_seconds: 120
+    startup_seconds: 180
+    # Public SDK settings only. The chart supplies namespace, service account and ports.
+    compute:
+      image: apache/spark:4.3.0-scala2.13-java21-python3-ubuntu@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63
+      server_jar: local:///opt/spark/jars/spark-connect_2.13-4.3.0.jar
+      max_runtime: 3600

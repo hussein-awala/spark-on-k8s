@@ -1,4 +1,4 @@
-"""Profiles for invocation-owned Spark compute, without a user-supplied endpoint."""
+"""Spark dbt profiles for private compute or an explicit gateway reservation."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ class SparkOnK8SCredentials(SparkCredentials):
     user: str = "dbt"
     auth: str = "NONE"
     compute: dict[str, Any] = field(default_factory=dict)
+    gateway: dict[str, Any] | None = None
     query_retries: int = 0
 
     @classmethod
@@ -36,7 +37,13 @@ class SparkOnK8SCredentials(SparkCredentials):
             )
         if not isinstance(self.schema, str) or not self.schema.strip():
             raise DbtRuntimeError("Specify a non-empty schema in the spark_on_k8s profile")
-        if not isinstance(self.compute, dict) or not self.compute:
+        if self.gateway is not None:
+            from spark_on_k8s_dbt.gateway import GatewayConfig
+
+            if self.compute != {}:
+                raise DbtRuntimeError("A gateway profile cannot also supply compute")
+            GatewayConfig.parse(self.method, self.gateway)
+        elif not isinstance(self.compute, dict) or not self.compute:
             raise DbtRuntimeError("Specify the managed server settings in the profile's compute mapping")
         if self.host != "managed" or self.port != 0:
             raise DbtRuntimeError("Do not set host or port: spark-on-k8s-dbt manages the endpoint")

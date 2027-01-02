@@ -1,0 +1,35 @@
+{{- $namespace := required "spark.namespace is required" .Values.spark.namespace -}}
+{{- $account := required "spark.serviceAccount is required" .Values.spark.serviceAccount -}}
+{{- if eq $namespace .Release.Namespace -}}
+  {{- fail "spark.namespace must be separate from the gateway namespace" -}}
+{{- end -}}
+{{- $profiles := deepCopy (required "At least one profile is required" .Values.profiles) -}}
+{{- range $name, $profile := $profiles -}}
+  {{- $compute := required (printf "profiles.%s.compute is required" $name) $profile.compute -}}
+  {{- range $key := list "namespace" "service_account" "port" -}}
+    {{- if hasKey $compute $key -}}
+      {{- fail (printf "profiles.%s.compute.%s is controlled by the chart" $name $key) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set $compute "namespace" $namespace -}}
+  {{- $_ := set $compute "service_account" $account -}}
+  {{- $conf := default dict $compute.spark_conf -}}
+  {{- if hasKey $conf "spark.driver.blockManager.port" -}}
+    {{- fail "spark.driver.blockManager.port is controlled by the driver NetworkPolicy" -}}
+  {{- end -}}
+  {{- $_ := set $compute "spark_conf" (set $conf "spark.driver.blockManager.port" "7078") -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gw-{{ .Release.Name }}
+  namespace: {{ .Release.Namespace | quote }}
+data:
+  config.json: |
+    {
+      "database_file": "/etc/gateway/secrets/database",
+      "identity_file": "/etc/gateway/secrets/identities.json",
+      "cert_file": "/etc/gateway/tls/tls.crt",
+      "key_file": "/etc/gateway/tls/tls.key",
+      "profiles": {{ $profiles | mustToJson }}
+    }

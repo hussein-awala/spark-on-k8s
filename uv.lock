@@ -1272,7 +1272,7 @@ wheels = [
 
 [[package]]
 name = "diff-cover"
-version = "11.0.1"
+version = "12.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chardet" },
@@ -1280,9 +1280,9 @@ dependencies = [
     { name = "pluggy" },
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/38/a9/7c3c637f7c4913ee66a40ac5d2821fe1ee3859f54e626954d4f812eb7950/diff_cover-11.0.1.tar.gz", hash = "sha256:18fff3b9df6f28c62953859fb16302d1dec0189d79f3ea437c0bcad5cc60dcf3", size = 110057, upload-time = "2026-11-04T02:31:08.188Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/7c/2eacf48c132ca9a11e3186aaedc9d70b62b8abab4b9e911f7d57d74e5000/diff_cover-12.0.0.tar.gz", hash = "sha256:2781d647f53f05745fda6e429de4de8d4c21acac423daa9914c94b564f5d4b83", size = 113122, upload-time = "2026-12-04T01:20:35.868Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/e5/a12bcf82fe8930a4faeadba8afd60798010c5a1d9e5e374cd89ca27001ba/diff_cover-11.0.1-py3-none-any.whl", hash = "sha256:40d559e47ee9bcec35194fd9726d408a242608c54fbd0cdab244ae4324c1c7da", size = 63836, upload-time = "2026-11-04T02:31:06.805Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/f0/4dafb213a9a28715084a5d9f6feed0e8946e42d6347e68a78e7dfefc2f0c/diff_cover-12.0.0-py3-none-any.whl", hash = "sha256:c42473c76db8d8e78477e8562988aab1dcfa4da9637dda7e09df746e2383ad55", size = 64928, upload-time = "2026-12-04T01:20:34.646Z" },
 ]
 
 [[package]]

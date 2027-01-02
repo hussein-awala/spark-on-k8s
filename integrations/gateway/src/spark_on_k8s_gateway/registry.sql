@@ -101,3 +101,13 @@ ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS ended_at timestamptz;
 UPDATE gateway_drivers SET driver_uid = receipt #>> '{server,run,driver_uid}'
     WHERE driver_uid IS NULL AND receipt IS NOT NULL AND state <> 'gone';
 CREATE INDEX IF NOT EXISTS gateway_run_sessions ON gateway_sessions (lease_id, id);
+
+-- A named reservation keeps one stable Spark session. A fresh holder UUID
+-- fences each attachment. Lost names stay reserved until explicitly ended.
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS named_name text;
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS named_team text;
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS holder_hash text;
+ALTER TABLE gateway_leases ADD COLUMN IF NOT EXISTS named_ended boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS gateway_live_names ON gateway_leases
+    (principal, profile, coalesce(named_team,''), named_name)
+    WHERE named_name IS NOT NULL AND state <> 'released' AND NOT named_ended;

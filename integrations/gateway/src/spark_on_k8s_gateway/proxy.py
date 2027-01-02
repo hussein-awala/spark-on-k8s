@@ -78,11 +78,18 @@ def _headers(context):
     metadata = context.invocation_metadata()
     credentials = [v for k, v in metadata if k == "authorization"]
     leases = [v for k, v in metadata if k == "x-spark-reservation"]
+    holders = [v for k, v in metadata if k == "x-spark-holder"]
     if len(credentials) != 1:
         raise GatewayError("unauthenticated", "One bearer credential is required.")
     if len(leases) > 1:
         raise GatewayError("invalid", "Multiple reservations supplied.")
-    return credentials[0], _identifier(leases[0]) if leases else None
+    if len(holders) > 1 or (holders and not leases):
+        raise GatewayError("invalid", "A holder requires one explicit reservation.")
+    return (
+        credentials[0],
+        _identifier(leases[0]) if leases else None,
+        _identifier(holders[0]) if holders else None,
+    )
 
 
 def _remaining(context, limit):
@@ -155,7 +162,7 @@ class _Proxy(rpc.SparkConnectServiceServicer):
         self.authenticate = authenticate
         self.capacity = BoundedSemaphore(max_streams)
 
-    def _bind(self, method, request, context, user, policy, lease, credential):
+    def _bind(self, method, request, context, user, policy, lease, credential, holder):
         session = _identifier(request.session_id)
         observed = getattr(request, "client_observed_server_side_session_id", "") or None
         if method in _STREAM or method == "ReleaseExecute":
@@ -173,7 +180,13 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                 raise GatewayError("deadline", "Timed out waiting for Spark capacity.")
             try:
                 return self.store.bind(
-                    user, policy, session, lease, create=method in _CREATE, observed=observed
+                    user,
+                    policy,
+                    session,
+                    lease,
+                    create=method in _CREATE,
+                    observed=observed,
+                    **({"holder_id": holder} if holder else {}),
                 )
             except GatewayError as error:
                 if error.code != "busy" or method not in _CREATE or observed:
@@ -304,12 +317,12 @@ class _Proxy(rpc.SparkConnectServiceServicer):
             self.store.end_session(route, success=confirmed)
 
     def _dispatch(self, method, request, context):
-        credential, lease = _headers(context)
+        credential, lease, holder = _headers(context)
         user = self.authenticate(credential)
         policy = self.policies.get(user.profile)
         if user.operator or policy is None:
             raise GatewayError("forbidden", "Spark execution is not permitted.")
-        route = self._bind(method, request, context, user, policy, lease, credential)
+        route = self._bind(method, request, context, user, policy, lease, credential, holder)
         # No client metadata (especially bearer credentials) reaches the private
         # backend. A channel per call lets disconnect cancel blocking unary RPCs.
         with grpc.insecure_channel(route.endpoint, options=_BACKEND_OPTIONS) as channel:
@@ -378,6 +391,13 @@ class _Proxy(rpc.SparkConnectServiceServicer):
                             raise GatewayError("lost", "Unexpected operation release response.")
                 success = True
             except grpc.RpcError as error:
+                if route.holder_id and (
+                    error.code() == grpc.StatusCode.UNAVAILABLE
+                    or "INVALID_HANDLE.SESSION_" in (error.details() or "")
+                ):
+                    lost = True
+                    self.store.poison(route)
+                    raise GatewayError("lost", "Named session lost. Verify pending writes.") from None
                 # PySpark needs the original message and binary Status together
                 # to reconstruct typed errors and fetch their enriched details.
                 trailers = tuple(

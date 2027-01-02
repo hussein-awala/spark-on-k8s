@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse
 
 from spark_on_k8s.api.audit import count_kubernetes_error, note
 from spark_on_k8s.api.namespace_scope import namespace_scope
+from spark_on_k8s.api.submission_ledger import LedgerError, submission_ledger
 from spark_on_k8s.api.submission_policy import (
     MAX_DOCUMENT_BYTES,
     AdmissionError,
@@ -21,15 +22,20 @@ from spark_on_k8s.api.submission_policy import (
 )
 from spark_on_k8s.api.utils import error_body
 from spark_on_k8s.client import SparkOnK8S
+from spark_on_k8s.remote import _fingerprint, _valid_request_id
 
 router = APIRouter(prefix="/jobs/v1", tags=["Remote jobs"])
 logger = logging.getLogger(__name__)
 
 
-def error_response(status, code, message):
+def error_response(status, code, message, *, attempt=None, request_id=None, document=None):
     note(code=code)
+    body = error_body(code, message)
+    if attempt:
+        body.update(attempt=attempt, request_id=request_id, fingerprint=_fingerprint(document))
+        note(**attempt)
     return JSONResponse(
-        error_body(code, message),
+        body,
         status_code=status,
         headers={"Cache-Control": "no-store"},
     )
@@ -110,12 +116,32 @@ def _validate_metadata(plan, pod, options):
         raise AdmissionError("The generated driver pod contains unapproved labels or annotations.")
 
 
-def _execute(document, preview):
+def _receipt(run, operation="submit", **binding):
+    note(**run.to_dict())
+    return {
+        "schema_version": 1,
+        "operation": operation,
+        "run": run.to_dict(),
+        "status": None,
+        "error": None,
+        **binding,
+    }
+
+
+def _execute(document, preview, *, request_id=None, lookup=False):
     settings = get_submission_settings()
     options = settings.policy.admit(document)
     # Startup rejects policies outside the scope; keep the boundary local to each operation too.
     if not namespace_scope().allows(options["namespace"]):
         raise AdmissionError("The namespace is outside this API's namespace scope.")
+    ledger = submission_ledger() if request_id else None
+    binding = {}
+    if request_id:
+        if ledger is None:
+            raise LedgerError(404, "ledger_disabled", "Keyed submission is disabled.")
+        binding = {"request_id": request_id, "fingerprint": _fingerprint(document)}
+        if lookup:
+            return _receipt(ledger.resolve(**binding), "lookup", **binding)
     # Random run identities prevent same-name requests within one second from colliding.
     suffix = "-" + uuid4().hex
     options["app_id_suffix"] = lambda: suffix
@@ -127,25 +153,42 @@ def _execute(document, preview):
     if preview:
         note(namespace=plan.namespace)
         return {"schema_version": 1, "operation": "plan", "plan": plan.to_dict(), "error": None}
+    if ledger is not None:
+        existing = ledger.resolve(**binding, plan=plan)
+        if existing is not None:
+            return _receipt(existing, **binding)
     # Record the identity before creating resources: a failure can leave some of them behind.
     note(namespace=plan.namespace, app_id=plan.app_id, driver_pod=plan.driver_pod)
     try:
         run = client.submit_run(**options)
-    finally:
+    except Exception:
         # The driver can be confirmed before a later Service request fails.
         if (created := client.last_submitted_run) is not None:
             note(driver_pod=created.driver_pod, driver_uid=created.driver_uid)
-    return {"schema_version": 1, "operation": "submit", "run": run.to_dict(), "status": None, "error": None}
+            if ledger is not None:
+                ledger.record(**binding, run=created, accepted=False)
+        raise
+    if ledger is not None:
+        ledger.record(**binding, run=run, accepted=True)
+    return _receipt(run, **binding)
 
 
-async def _handle(request: Request, preview: bool):
+async def _handle(request: Request, preview: bool, *, keyed=False, lookup=False):
     if not get_submission_settings().enabled:
         return error_response(404, "remote_disabled", "Remote submission is disabled.")
-    if "idempotency-key" in request.headers:
+    request_id = None
+    if keyed:
+        if not request.scope.get("spark_on_k8s.remote_authenticated"):
+            return error_response(401, "unauthorized", "Authenticated remote mode is required.")
+        keys = request.headers.getlist("idempotency-key")
+        if len(keys) != 1 or not _valid_request_id(keys[0]):
+            return error_response(400, "invalid_request_id", "Send one canonical UUIDv4 Idempotency-Key.")
+        request_id = keys[0]
+    elif "idempotency-key" in request.headers:
         return error_response(
             400,
             "unsupported_idempotency",
-            "Idempotency-Key is not supported. Do not retry a submission automatically.",
+            "This route does not support Idempotency-Key. Do not retry a submission automatically.",
         )
     if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
         return error_response(415, "invalid_content_type", "Send a JSON job document.")
@@ -174,7 +217,16 @@ async def _handle(request: Request, preview: bool):
     from spark_on_k8s.jobs import JobValidationError
 
     try:
-        result = await run_in_threadpool(_execute, document, preview)
+        result = await run_in_threadpool(_execute, document, preview, request_id=request_id, lookup=lookup)
+    except LedgerError as error:
+        return error_response(
+            error.status,
+            error.code,
+            str(error),
+            attempt=error.attempt,
+            request_id=request_id,
+            document=document,
+        )
     except AdmissionError as error:
         return error_response(403, "policy_denied", str(error))
     except JobValidationError as error:
@@ -196,7 +248,9 @@ async def _handle(request: Request, preview: bool):
             "operation_error",
             "The operation failed; inspect existing runs before retrying a submission.",
         )
-    return JSONResponse(result, status_code=200 if preview else 201, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        result, status_code=200 if preview or lookup else 201, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.post("/plan")
@@ -207,3 +261,15 @@ async def plan_job(request: Request):
 @router.post("/submit", status_code=201)
 async def submit_job(request: Request):
     return await _handle(request, False)
+
+
+@router.post("/submit-keyed", status_code=201)
+async def submit_keyed_job(request: Request):
+    """Separate route so stripping a required header cannot downgrade to an unkeyed launch."""
+    return await _handle(request, False, keyed=True)
+
+
+@router.post("/lookup")
+async def lookup_job(request: Request):
+    """Resolve the original receipt without creating anything, even on a miss."""
+    return await _handle(request, False, keyed=True, lookup=True)

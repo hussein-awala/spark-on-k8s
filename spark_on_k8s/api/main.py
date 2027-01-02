@@ -24,6 +24,7 @@ from spark_on_k8s.api.run_history import (
     stop_history,
 )
 from spark_on_k8s.api.submission import router as submission_router
+from spark_on_k8s.api.submission_ledger import submission_ledger
 from spark_on_k8s.api.submission_policy import get_submission_settings
 from spark_on_k8s.api.utils import install_error_handlers
 from spark_on_k8s.api.watch import router as watch_router
@@ -35,6 +36,8 @@ async def on_start_up() -> None:
     scope = namespace_scope()
     if (policy := get_submission_settings().policy) is not None:
         scope.require_configured(policy.namespaces, "The submission policy")
+        if (ledger := submission_ledger()) is not None:
+            await asyncio.to_thread(ledger.check)
     if (history := get_history_settings()).enabled:
         scope.require_configured(history.namespaces, "SPARK_ON_K8S_RUN_HISTORY_NAMESPACES")
     configure_audit_log()

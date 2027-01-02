@@ -167,6 +167,49 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  remote-postgres:
+    name: Remote submission recovery / Python 3.12 / PostgreSQL 17
+    needs: changed-files
+    if: github.event_name == 'workflow_dispatch' || needs.changed-files.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        env:
+          POSTGRES_USER: remote
+          POSTGRES_PASSWORD: remote-ci
+          POSTGRES_DB: remote
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U remote -d remote"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+      - name: Install the API wheel and optional PostgreSQL driver
+        run: |
+          uv sync --locked --python 3.12 --no-default-groups --group test --extra api --no-install-project
+          uv build --wheel --out-dir "$RUNNER_TEMP/remote-wheels"
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/remote-wheels/*.whl
+          uv pip install --python .venv/bin/python 'psycopg[binary]==3.3.11'
+          uv pip check --python .venv/bin/python
+      - name: Require real PostgreSQL recovery tests against the installed API
+        env:
+          REMOTE_TEST_DSN: postgresql://remote:remote-ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/remote
+        run: |
+          .venv/bin/python -I tests/run_installed_tests.py tests/api/postgres_submission.py --junitxml=postgres.xml
+          .venv/bin/python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = list(ET.parse("postgres.xml").iter("testcase"))
+          assert cases and all(case.find("skipped") is None for case in cases)
+          PY
+
   airflow:
     name: Airflow ${{ matrix.airflow-version }} (Python ${{ matrix.python-version }})
     needs: changed-files

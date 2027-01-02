@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -9,6 +10,7 @@ import ssl
 import threading
 import time
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from spark_on_k8s.diagnostics import validate_target
 from spark_on_k8s.utils.receipts import _receipt_object
@@ -18,13 +20,29 @@ MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 UNCERTAIN_SUBMISSION = "A submission may still have succeeded; inspect existing runs before retrying."
 
 
+def _valid_request_id(value) -> bool:
+    if not isinstance(value, str) or len(value) != 36:
+        return False
+    try:
+        key = UUID(value)
+    except ValueError:
+        return False
+    return key.version == 4 and str(key) == value
+
+
+def _fingerprint(document: dict) -> str:
+    payload = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
 class RemoteError(Exception):
     """A sanitized failure from the remote API or transport."""
 
-    def __init__(self, code: str, message: str, *, status: int | None = None):
+    def __init__(self, code: str, message: str, *, status: int | None = None, attempt: dict | None = None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.attempt = attempt
 
 
 def _api_url(api_url: str):
@@ -60,21 +78,33 @@ class RemoteClient:
             raise ValueError("Remote timeout must be greater than zero and at most 300 seconds.")
         self._url, self._token, self.timeout = url, token, timeout
 
-    def submit_run(self, document: dict) -> RunHandle:
+    def submit_run(self, document: dict, *, request_id: str | None = None) -> RunHandle:
         """Submit one SparkJob and return its confirmed driver identity without waiting.
 
         The API must return a usable driver UID. A RemoteError after submission
         does not establish that the job was rejected. Check before retrying.
-        Use request("submit", document) for older servers that omit the UID.
+        An optional request_id selects the durable route. Save this UUIDv4
+        before sending and use lookup_run with the original document after
+        a disconnect. Unkeyed request("submit", document) supports older
+        servers that omit the UID.
         """
-        return _submitted_run(self.request("submit", document))
+        return _submitted_run(self.request("submit", document, request_id=request_id))
 
-    def request(self, operation: str, document: dict) -> dict:
-        if operation not in {"plan", "submit"}:
+    def lookup_run(self, document: dict, *, request_id: str) -> RunHandle:
+        """Recover an existing submission receipt without launching a driver on a miss."""
+        return _submitted_run(self.request("lookup", document, request_id=request_id))
+
+    def request(self, operation: str, document: dict, *, request_id: str | None = None) -> dict:
+        if operation not in {"plan", "submit", "lookup"}:
             raise ValueError("Unsupported remote operation.")
+        keyed = request_id is not None or operation == "lookup"
+        if keyed and (operation == "plan" or not _valid_request_id(request_id)):
+            raise ValueError("Supply a canonical UUIDv4 request ID only for submit or lookup.")
+        route = "submit-keyed" if keyed and operation == "submit" else operation
         payload = json.dumps(document, allow_nan=False).encode("utf-8")
         if len(payload) > 1024 * 1024:
             raise ValueError("Remote job documents cannot exceed 1 MiB.")
+        fingerprint = _fingerprint(json.loads(payload, object_pairs_hook=_receipt_object)) if keyed else None
         connection_type = (
             http.client.HTTPSConnection if self._url.scheme == "https" else http.client.HTTPConnection
         )
@@ -112,12 +142,13 @@ class RemoteClient:
             timer.start()
             connection.request(
                 "POST",
-                self._url.path.rstrip("/") + "/jobs/v1/" + operation,
+                self._url.path.rstrip("/") + "/jobs/v1/" + route,
                 body=payload,
                 headers={
                     "Authorization": "Bearer " + self._token,
                     "Content-Type": "application/json",
                     "Accept": "application/json",
+                    **({"Idempotency-Key": request_id} if keyed else {}),
                 },
             )
             response = connection.getresponse()
@@ -151,15 +182,31 @@ class RemoteClient:
                     isinstance(error.get(k), str) for k in ("code", "message")
                 ):
                     raise invalid("The API returned an invalid error response.", response.status)
-                raise RemoteError(error["code"], error["message"], status=response.status)
+                attempt = result.get("attempt")
+                if attempt is not None:
+                    if (
+                        not keyed
+                        or error["code"] != "submission_unconfirmed"
+                        or result.get("request_id") != request_id
+                        or result.get("fingerprint") != fingerprint
+                        or not _valid_run(attempt, document)
+                        or set(attempt) - {"namespace", "app_id", "driver_pod", "driver_uid"}
+                        or ("driver_uid" in attempt and not valid_driver_uid(attempt["driver_uid"]))
+                    ):
+                        raise invalid("The API returned an invalid attempt.", response.status)
+                raise RemoteError(error["code"], error["message"], status=response.status, attempt=attempt)
             if (
-                response.status != (200 if operation == "plan" else 201)
+                response.status != (201 if operation == "submit" else 200)
                 or result.get("operation") != operation
                 or result["error"] is not None
             ):
                 raise invalid("The API returned an unexpected operation result.", response.status)
-            if operation == "submit":
-                if not _valid_run(result.get("run"), document):
+            if keyed and (result.get("request_id") != request_id or result.get("fingerprint") != fingerprint):
+                raise invalid("The API returned another submission.", response.status)
+            if operation in {"submit", "lookup"}:
+                if not _valid_run(result.get("run"), document) or (
+                    keyed and not valid_driver_uid(result["run"].get("driver_uid"))
+                ):
                     raise invalid("The API returned an invalid run receipt.", response.status)
             elif not isinstance(result.get("plan"), dict):
                 raise invalid("The API returned an invalid plan.", response.status)

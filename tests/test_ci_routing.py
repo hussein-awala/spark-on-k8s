@@ -84,3 +84,16 @@ def test_core_matrix_for_console_changes(tmp_path, event, extra, pr_size, macos)
     assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
     versions = ("3.11", "3.14", "3.15") if macos else ()
     assert matrix.get("include", []) == [{"os": "macos-26", "python-version": v} for v in versions]
+
+
+def test_remote_postgres_is_an_explicit_installed_wheel_profile():
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    job = jobs["remote-postgres"]
+    assert job["needs"] == "changed-files"
+    assert job["if"] == jobs["core-api"]["if"]
+    assert job["runs-on"].startswith("ubuntu-")
+    assert "@sha256:" in job["services"]["postgres"]["image"]
+    [step] = [step for step in job["steps"] if "REMOTE_TEST_DSN" in step.get("env", {})]
+    assert "job.services.postgres.ports" in step["env"]["REMOTE_TEST_DSN"]
+    assert "-I tests/run_installed_tests.py tests/api/postgres_submission.py" in step["run"]
+    assert 'case.find("skipped") is None' in step["run"]

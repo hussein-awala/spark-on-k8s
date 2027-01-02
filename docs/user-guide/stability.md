@@ -64,6 +64,7 @@ release that knows it.
 | Surface | Level | Contract |
 | --- | --- | --- |
 | Remote submission routes `/jobs/v1/plan` and `/jobs/v1/submit` | Stable | Request document, `schema_version: 1` results, HTTP status and error codes; [HTTP contract](remote-submission.md#http-contract-and-retry-safety) |
+| Remote keyed submission and lookup, including CLI options and database settings | Experimental | [Recovery contract](remote-submission.md#recover-a-submission-after-a-lost-response) |
 | Submission policy files | Stable | `schema_version: 1`; [admission policy](remote-submission.md#admission-policy) |
 | Run history routes `/runs/v1` and `/runs/v1/config` | Stable | `schema_version: 1`, filters and cursor; [read-only HTTP API](run-history.md#read-only-http-api) |
 | `/health`, `/ready` and the documented `/metrics` names and labels | Stable | [Health and Prometheus](run-history.md#health-and-prometheus) |

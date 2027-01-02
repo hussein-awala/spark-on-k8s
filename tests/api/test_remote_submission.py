@@ -8,6 +8,7 @@ import os
 import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, WebSocket
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 from kubernetes.client.exceptions import ApiException
 from spark_on_k8s.api import remote_auth, submission
 from spark_on_k8s.api.remote_auth import RemoteAccessMiddleware
+from spark_on_k8s.api.submission_ledger import submission_ledger
 from spark_on_k8s.api.submission_policy import (
     AdmissionError,
     SettingsSource,
@@ -1088,3 +1090,25 @@ def test_invalid_reload_interval_fails_closed(remote_files, monkeypatch, value):
     monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_RELOAD_INTERVAL", value)
     with pytest.raises(ValueError, match="SPARK_ON_K8S_SUBMISSION_RELOAD_INTERVAL"):
         SubmissionSettings.from_env()
+
+
+def test_keys_fail_closed_before_launch(server, monkeypatch):
+    client, api, _, factory = server
+    monkeypatch.setattr(submission, "submission_ledger", lambda: None)
+    key = {"Idempotency-Key": str(uuid4())}
+    for endpoint in ("/jobs/v1/submit-keyed", "/jobs/v1/lookup"):
+        for invalid in ({}, {"Idempotency-Key": "x"}, [*key.items(), *key.items()]):
+            assert client.post(endpoint, json=job_document(), headers=invalid).status_code == 400
+        assert client.post(endpoint, json=job_document(), headers=key).status_code == 404
+        unauthorized = {"Authorization": "Bearer wrong", **key}
+        assert client.post(endpoint, json=job_document(), headers=unauthorized).status_code == 401
+    factory.assert_not_called()
+    api.create_namespaced_pod.assert_not_called()
+
+
+def test_database_configuration_requires_both_settings(monkeypatch):
+    monkeypatch.delenv("SPARK_ON_K8S_SUBMISSION_DATABASE_FILE", raising=False)
+    monkeypatch.setenv("SPARK_ON_K8S_SUBMISSION_OPERATOR", "one")
+    submission_ledger.cache_clear()
+    with pytest.raises(ValueError, match="both"):
+        submission_ledger()

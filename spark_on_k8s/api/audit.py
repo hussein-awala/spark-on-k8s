@@ -35,6 +35,8 @@ logger = logging.getLogger("spark_on_k8s.audit")
 OPERATIONS = {
     ("POST", "/jobs/v1/plan"): "job.plan",
     ("POST", "/jobs/v1/submit"): "job.submit",
+    ("POST", "/jobs/v1/submit-keyed"): "job.submit",
+    ("POST", "/jobs/v1/lookup"): "job.lookup",
     ("PATCH", "/app/{namespace}/{app_id}"): "app.kill",
     ("DELETE", "/app/{namespace}/{app_id}"): "app.delete",
     ("DELETE", "/webserver/api/connect/{namespace}/{app_id}"): "connect.delete",
